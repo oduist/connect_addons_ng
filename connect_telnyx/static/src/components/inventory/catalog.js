@@ -42,6 +42,13 @@ export class NumberCatalog extends Component {
         })
     }
 
+    async changeCountry(event) {
+        const select = event.target
+        await this.info(select.value)
+        // A failed RPC leaves the option bindings unchanged, so Owl will not reset the DOM.
+        select.value = this.state.country
+    }
+
     reset(kind) {
         Object.assign(this.state, {kind, offers: [], cart: [], searched: false, special: false,
             area: "", starts: "", ends: "", consecutive: "1", comments: ""})

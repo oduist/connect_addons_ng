@@ -18,3 +18,13 @@ charges before wider use. A carrier fallback can differ from the submitted chann
 in Telnyx. Missing acknowledgements, reused message IDs and conflicting sender, channel, profile or
 recipient details leave an offer **unconfirmed**. Check the carrier record before deciding whether
 to send again. Odoo does not automatically retry the submission.
+
+For SMS and RCS delivery updates, the signed report must identify the original
+message and profile. A single recipient can appear as an object or a one-item
+list. A status without a phone number can update the receipt. Any reported
+number must match the customer. RCS read receipts also require a signature
+and the original profile. SMS offers do not track reads.
+
+## Checking the recipient
+
+Check the international destination in the offer preview. Local numbers use the CRM country when formatting is enabled. The product card and its SMS fallback use the same checked destination.

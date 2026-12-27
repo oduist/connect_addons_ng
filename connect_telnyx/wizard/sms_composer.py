@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
-from odoo import api, models, fields
+import re
+
+from odoo import SUPERUSER_ID, api, models, fields
 from odoo.exceptions import UserError
 
 from odoo.addons.connect.models.message import composer_numbers, composer_recipient
 
+from ..models.message import MASS_SMS
 from ..models.mms import LIMIT, MAX_BYTES, MAX_FILES
 from ..models.contact_lookup import USER
 
@@ -12,6 +15,31 @@ class SendSMS(models.TransientModel):
     _inherit = 'sms.composer'
 
     outgoing_callerid = fields.Selection(selection='_list_all_numbers')
+
+    telnyx_choose_sender = fields.Boolean(copy=False)
+
+    @api.model
+    def default_get(self, fields_list):
+        values = super().default_get(fields_list)
+        sender = values.get('outgoing_callerid')
+        if sender and 'telnyx_choose_sender' in fields_list:
+            try:
+                provider = self.env['connect.settings']._get_message_provider()
+            except UserError:
+                return values
+            if provider == 'telnyx' and sender not in dict(self._list_all_numbers()):
+                values.update(outgoing_callerid=False, telnyx_choose_sender=True)
+        return values
+
+    def _get_records(self):
+        records = super()._get_records()
+        # Both native recipient computations and composer_recipient use this
+        # recordset. Keep the operator's company for the actual sender.
+        if (records and records._name == 'crm.lead' and len(records) == 1
+                and self.comment_single_recipient and self.telnyx_can_attach
+                and records.company_id and records.company_id in self.env.companies):
+            return records.with_company(records.company_id)
+        return records
 
     telnyx_uploads = fields.Many2many('ir.attachment', 'connect_telnyx_sms_upload_rel',
                                       'wizard_id', 'attachment_id', string='MMS files', copy=False)
@@ -23,6 +51,27 @@ class SendSMS(models.TransientModel):
     telnyx_provider_missing = fields.Boolean(compute='_compute_telnyx_pool')
     telnyx_pool_available = fields.Boolean(compute='_compute_telnyx_pool')
     telnyx_pool = fields.Boolean('Use sticky sender pool')
+
+    @api.depends('composition_mode', 'telnyx_can_attach', 'numbers', 'res_model', 'res_id')
+    def _compute_sanitized_numbers(self):
+        # A failed onchange can restore the old number. Keep invalid edits visible
+        # and disable Send instead. Never pass an empty number to _phone_format,
+        # which would fall back to the operator's own phone.
+        keypad = self.filtered(lambda w: w.composition_mode == 'numbers' and w.telnyx_can_attach)
+        super(SendSMS, self - keypad)._compute_sanitized_numbers()
+        for wizard in keypad:
+            value = (wizard.numbers or '').strip()
+            wizard.sanitized_numbers = (
+                self.env.user._phone_format(number=value)
+                if re.fullmatch(r'\+?[0-9(). -]+', value) else False)
+
+    @api.depends('composition_mode', 'telnyx_can_attach', 'sanitized_numbers',
+                 'recipient_single_number', 'recipient_single_number_itf')
+    def _compute_recipient_single_valid(self):
+        keypad = self.filtered(lambda w: w.composition_mode == 'numbers' and w.telnyx_can_attach)
+        super(SendSMS, self - keypad)._compute_recipient_single_valid()
+        for wizard in keypad:
+            wizard.recipient_single_valid = bool(wizard.sanitized_numbers)
 
     @api.depends_context('uid', 'company', 'allowed_company_ids')
     @api.depends('telnyx_can_attach', 'telnyx_provider_missing', 'comment_single_recipient', 'res_model', 'res_id',
@@ -134,17 +183,80 @@ class SendSMS(models.TransientModel):
             raise UserError('This draft requires Telnyx. Check your messaging provider before sending.')
         return super().action_send_sms()
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        # SMS Marketing creates one transient per campaign as the system
+        # user. Bind it before any installed adapter selects its provider.
+        if self.env.uid == SUPERUSER_ID and len(vals_list) == 1 and 'mailing_id' in self._fields:
+            vals = vals_list[0]
+            if vals.get('mailing_id') and vals.get('composition_mode') == 'mass':
+                campaign = self.env['mailing.mailing'].browse(vals['mailing_id'])
+                owner = campaign.user_id or campaign.create_uid
+                if self.env['connect.settings']._get_message_provider(user=owner) == 'telnyx':
+                    if not owner.active or owner.id == SUPERUSER_ID:
+                        raise UserError('Assign the campaign to an active employee before sending.')
+                    self = self.with_user(owner).with_context(allowed_company_ids=[owner.company_id.id])
+                    campaign.with_env(self.env).check_access('read')
+        return super().create(vals_list)
+
+    def _prepare_mass_sms_values(self, records):
+        values = super()._prepare_mass_sms_values(records)
+        if self.env.context.get('telnyx_batch') is not MASS_SMS:
+            return values
+        profile = self.env['connect.telnyx.sms.profile']._current()
+        if profile._private():
+            raise UserError('Send individually with a private profile. The SMS queue stores the number and text.')
+        consent = self.env['connect.telnyx.sms.consent']
+        sid = profile._sid()
+        messages = self.env['connect.message']
+        default_sender = False
+        if not self.telnyx_pool and not self.outgoing_callerid:
+            default_sender = messages._telnyx_default_sms_sender()
+        for record_id, item in values.items():
+            if item['state'] == 'outgoing' and consent._send_blocked(item['number'], sid):
+                item.update(state='canceled', failure_type='sms_optout')
+            # Native Retry only changes the state. Keep exclusions on this route.
+            item['telnyx_route'] = {
+                'use_exclusion_list': self.use_exclusion_list,
+                'lists': self.mailing_id.contact_list_ids.ids if 'mailing_id' in self._fields else [],
+                'composer': self.id,
+                'mailing': self.mailing_id.id if 'mailing_id' in self._fields else False,
+                'excluded': item['state'] != 'outgoing',
+                'company': messages.env.company.id, 'sender': self.outgoing_callerid,
+                'sender_user': messages.env.uid,
+                'default_sender': default_sender, 'pool': self.telnyx_pool,
+                'profile': sid, 'model': records._name, 'id': record_id,
+            }
+        return values
+
     def _action_send_sms(self):
         if self.env['connect.settings']._get_message_provider() != 'telnyx':
             return super()._action_send_sms()
+        if self.telnyx_choose_sender and not self.outgoing_callerid and not self.telnyx_pool:
+            raise UserError('The original SMS number is unavailable. Choose a sender.')
         self.env['connect.message']._check_composer_provider(self, 'telnyx')
         if self.telnyx_submitted:
             raise UserError('Open a new message to send another MMS.')
-        number = composer_recipient(self)
+        comment_batch = self.composition_mode == 'comment' and not self.comment_single_recipient and self.res_ids
+        if self.composition_mode == 'mass' or comment_batch:
+            if self.telnyx_uploads:
+                raise UserError('Send MMS attachments to one contact at a time.')
+            self.env['connect.message'].check_access('create')
+            batch = self.with_context(telnyx_batch=MASS_SMS)
+            if comment_batch:
+                # Server actions pass res_ids and request a note even when mass_keep_log is off.
+                batch.mass_keep_log = True
+                return batch._action_send_sms_mass().mail_message_id
+            return super(SendSMS, batch)._action_send_sms()
+        if self.composition_mode == 'numbers':
+            # The shared keypad edits numbers, not the document recipient.
+            number = self.sanitized_numbers
+        else:
+            number = composer_recipient(self)
         if not number:
             raise UserError('Enter a valid recipient number before sending.')
         if self.telnyx_uploads:
             return self._send_telnyx_attachments(number)
-        self.env['connect.message'].send(
+        self.env['connect.message'].with_context(telnyx_single=self).send(
             number, self.body, self.res_id, self.res_model,
             None if self.telnyx_pool else self.outgoing_callerid, telnyx_pool=self.telnyx_pool)

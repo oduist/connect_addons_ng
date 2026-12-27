@@ -86,10 +86,17 @@ export class CallAgenda extends Component {
 
     select(row) {
         this.state.selected = row?.id
-        if (row && !this.draft) {
+        const target = row && JSON.stringify([row.model, row.res_id, row.partner_id, row.number])
+        if (row && this.draft?.target !== target) {
             this.state.drafts[row.id] = {
-                date: row.date, result: row.call?.summary || "", follow: false, task: "", deadline: this.state.today,
+                target,
+                date: row.date, originalDate: row.date, result: row.call?.summary || "", follow: false, task: "", deadline: this.state.today,
             }
+        }
+        if (row && this.draft.originalDate !== row.date) {
+            // Never carry an old deadline across a concurrent reschedule.
+            // Other edits (notes and follow-up tasks) remain local.
+            this.draft.originalDate = this.draft.date = row.date
         }
     }
 
@@ -131,7 +138,9 @@ export class CallAgenda extends Component {
         this.dialog.add(ManualCall, {...options, saved: async id => {
             this.notify.add(_t("Call saved."), {type: "success"})
             await this.load()
-            if (row && this.current?.id === row.id) this.useSummary()
+            if (row && this.current?.id === row.id && this.current.call?.id === id && !this.draft.result) {
+                this.useSummary()
+            }
             if (!row) this.open("connect.call", id)
         }})
     }
@@ -141,8 +150,8 @@ export class CallAgenda extends Component {
         if (summary) this.draft.result = summary
     }
 
-    async newTask() {
-        const row = this.current
+    async newTask(row) {
+        if (row !== this.current) return
         const draft = this.draft
         if (this.state.pending || this.state.loading || !row?.can_create_task || this.state.waiting === row.id) return
         this.state.pending = true
@@ -150,7 +159,7 @@ export class CallAgenda extends Component {
             const {model, context} = await this.orm.call("connect.user", "telnyx_agenda_task", [
                 row.id, row.revision, row.call.id,
             ])
-            if (this.current?.id !== row.id) return
+            if (this.current?.id !== row.id || this.draft !== draft) return
             this.dialog.add(FormViewDialog, {
                 resModel: model, context, title: _t("New task"), preventCreate: true,
                 onRecordSaved: record => {
@@ -163,13 +172,16 @@ export class CallAgenda extends Component {
         }
     }
 
-    async change(command) {
-        if (this.state.pending || !this.current || this.state.loading) return
-        const row = this.current
+    async change(command, row) {
+        // A refresh can select another activity before Owl repaints the form.
+        if (this.state.pending || this.state.loading || !row || row !== this.current) return
         const draft = this.draft
         const args = [row.id, row.revision]
         if (command === "call") args.push(this.state.method)
-        if (command === "reschedule") args.push(draft.date)
+        if (command === "reschedule") {
+            if (!draft.date || draft.date === row.date) return
+            args.push(draft.date)
+        }
         if (command === "finish") args.push(draft.result, row.can_follow && draft.follow ? draft.task : false, draft.deadline)
         this.state.pending = true
         try {

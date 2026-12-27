@@ -3,12 +3,13 @@ from datetime import timedelta
 import logging
 import re
 import secrets
-from urllib.parse import quote, urljoin
+from urllib.parse import quote
 from uuid import uuid4
 
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
+from .utils import callback_url, has_errors
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 from .queue_agent import SIGNED_DOMAIN
 from .texml_response import Dial, VoiceResponse
@@ -17,6 +18,14 @@ _logger = logging.getLogger(__name__)
 ADMIN = 'connect.group_admin'
 CODE = re.compile(r'\*97\*([0-9]{15})')
 IDLE = ('failed', 'ended', 'canceled')
+
+
+def complete_participants(result):
+    """A partial roster cannot prove that a participant is alone."""
+    if (not has_errors(result) and not result.get('next_page_uri')
+            and not result.get('previous_page_uri') and isinstance(result.get('participants'), list)):
+        return result['participants']
+    return None
 
 
 class ConsultUser(models.Model):
@@ -115,7 +124,7 @@ class ConsultChannel(models.Model):
         if not (operator.telnyx_external_transfer and re.fullmatch(r'\+[1-9][0-9]{6,14}', number)):
             return False
         # A local DID could dial straight back into the original route.
-        if self.env['connect.telnyx.number'].search_count([('phone_number', '=', number)], limit=1):
+        if self.env['connect.telnyx.number']._is_local_destination(number):
             return False
         cid = operator.telnyx_outgoing_callerid or self.env['connect.telnyx.outgoing_callerid'].search(
             [('is_default', '=', True)], limit=1)
@@ -128,12 +137,13 @@ class ConsultChannel(models.Model):
         settings = self.env['connect.settings']
         base = settings.get_param('api_url')
         action = 'telnyx/webhook/callaction' if consulting else f'telnyx/webhook/transfer/{self.id}'
-        attrs = settings._telnyx_dial_recording(self.called_pbx_user.record_calls)
+        attrs = settings._telnyx_dial_recording(
+            self.called_pbx_user.record_calls, parent=self.parent_channel)
         response = VoiceResponse()
-        dial = Dial(callerId=cid, action=urljoin(base, action), timeout=30,
+        dial = Dial(callerId=cid, action=callback_url(base, action), timeout=30,
                     timeLimit=settings.get_param('call_duration_limit'), **attrs)
         dial.number(number, statusCallbackEvent='initiated answered completed',
-                    statusCallback=urljoin(base, 'telnyx/webhook/callstatus'))
+                    statusCallback=callback_url(base, 'telnyx/webhook/callstatus'))
         response.append(dial)
         return response
 
@@ -239,7 +249,10 @@ class ConsultChannel(models.Model):
         else:
             return hangup.to_xml()
         # Preserve the selected extension in the history, not the routing code.
-        self.env['connect.call']._on_telnyx_call_status(dict(request, Called=number, To=number))
+        # The consultation has a different root SID, but Dial and Conference
+        # use the original caller's recording policy.
+        self.env['connect.call']._on_telnyx_call_status(
+            dict(request, Called=number, To=number), capture_parent=source.parent_channel)
         parent = self.sudo().search([('sid', '=', request['CallSid'])], limit=1)
         if (not parent or not parent.call or parent.caller_pbx_user != actor
                 or parent.status in CALL_END_STATUSES or parent.parent_channel
@@ -313,9 +326,11 @@ class ConsultChannel(models.Model):
         if not account or not leg.sid:
             raise UserError('Configure the Telnyx account first.')
         response = leg._stop_captions(response)
-        settings._telnyx_api_request(
+        result = settings._telnyx_api_request(
             'POST', f'texml/Accounts/{quote(account, safe="")}/Calls/{quote(leg.sid, safe="")}',
             payload={'Texml': str(response)}, timeout=6)
+        if has_errors(result):
+            raise UserError('Check the call before attempting another transfer.')
 
     def _conference_texml(self, recipient):
         self.ensure_one()
@@ -325,12 +340,12 @@ class ConsultChannel(models.Model):
         dial = Dial(timeLimit=settings.get_param('call_duration_limit'))
         attrs = settings._telnyx_dial_recording(
             self.called_pbx_user.record_calls or self.telnyx_consult_peer.called_pbx_user.record_calls,
-            'record-from-start')
+            'record-from-start', parent=self.parent_channel)
         if self.telnyx_hosted:
             attrs['participantLabel'] = 'host' if recipient else 'caller'
         dial.conference(self.telnyx_consult_room, startConferenceOnEnter=self.telnyx_hosted or not recipient,
                         endConferenceOnExit=True, beep=self.telnyx_hosted, maxParticipants=6 if self.telnyx_hosted else 2,
-                        statusCallback=urljoin(base, f'telnyx/webhook/consultation/{self.id}'),
+                        statusCallback=callback_url(base, f'telnyx/webhook/consultation/{self.id}'),
                         statusCallbackMethod='POST', statusCallbackEvent='start end join leave', **attrs)
         response.append(dial)
         response.hangup()
@@ -379,12 +394,14 @@ class ConsultChannel(models.Model):
                 account = settings._ensure_telnyx_account_sid()
                 path = (f'texml/Accounts/{quote(account, safe="")}/Conferences/'
                         f'{quote(sid, safe="")}/Participants')
-                parties = settings._telnyx_api_request('GET', path, timeout=4).get('participants') or []
+                result = settings._telnyx_api_request('GET', path, timeout=4)
+                members = complete_participants(result)
+                if members and all(self._conference_member(item) for item in members):
+                    parties = members
             except UserError:
                 _logger.warning('Unable to verify conference for channel %s', self.id)
-        live = {item.get('call_sid') for item in parties if item.get('status') == 'connected'
-                and item.get('conference_sid') == sid}
-        if live == {self.parent_channel.sid, self.telnyx_consult_peer.sid}:
+        live = {item['call_sid'] for item in parties if item.get('status') == 'connected'}
+        if len(parties) == 2 and live == {self.parent_channel.sid, self.telnyx_consult_peer.sid}:
             self.write({'telnyx_consult_stage': 'connected', 'telnyx_forward_status': 'answered'})
         elif (len(parties) == 1 and live == {self.telnyx_consult_peer.sid}
               and self._active_operator()):

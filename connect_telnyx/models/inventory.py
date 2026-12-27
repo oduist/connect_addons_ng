@@ -6,17 +6,49 @@ from pathlib import Path
 import secrets
 from tempfile import NamedTemporaryFile
 import time
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools.sql import column_exists
 
+from .utils import callback_url, has_errors
 from .flow_graph import E164
 
 BINDING = 'connect_telnyx.provisioning_binding'
 CONFIRMED_SYNC = object()
 ADMIN = 'connect.group_admin'
+
+
+def confirmed_account_id(result):
+    profile = result.get('data') if not has_errors(result) else None
+    identity = (profile.get('organization_id') or profile.get('user_id')) if isinstance(profile, dict) else None
+    if type(identity) not in (str, int) or not identity or str(identity).strip() != str(identity):
+        return None
+    return str(identity)
+
+
+def _matching_routes(numbers, inventory):
+    """Resolve the same local assignment for preview and sync before any DID update."""
+    by_id = {n.sid: n for n in numbers if n.sid}
+    by_phone = {}
+    active = {}
+    for number in numbers:
+        if number.released_at:
+            continue
+        by_phone.setdefault(number.phone_number, number)
+        if number.active:
+            active.setdefault(number.phone_number, []).append(number)
+    matches = {}
+    for sid, remote in inventory.items():
+        phone = remote['phone_number']
+        current = active.get(phone, [])
+        linked = by_id.get(sid)
+        # Restoring an archived SID alongside a manual route makes every inbound call ambiguous.
+        if len(current) > 1 or (linked and current and linked != current[0]):
+            raise ValidationError('Review the active and archived routes for %s before syncing.' % phone)
+        matches[sid] = linked or (current[0] if current else by_phone.get(phone))
+    return matches
 
 
 def reset_unreviewed_sync(cr):
@@ -73,16 +105,40 @@ def _location(value):
     return scheme + parsed.hostname + port + parsed.path
 
 
+def _messaging_profile_id(number, messaging):
+    # Some accounts report the assignment only in phone_numbers/messaging.
+    # Never guess which profile owns a number if the two lists disagree.
+    assignment = number.get('messaging_profile_id') or ''
+    if messaging:
+        other = messaging.get('messaging_profile_id') or ''
+        if (messaging.get('phone_number') != number.get('phone_number')
+                or (assignment and other and assignment != other)):
+            raise ValidationError('Conflicting Telnyx messaging routes. Review the numbers again.')
+        assignment = assignment or other
+    if not isinstance(assignment, str):
+        raise ValidationError('Unknown Telnyx messaging route. Review the numbers again.')
+    return assignment
+
+
 def _messaging_capability(item, phone):
     """Only propose a profile where the carrier lists a usable product."""
     if not item or item.get('phone_number') != phone:
         return 'unknown'
-    features = item.get('features') or {}
+    features = item.get('features')
+    if features is None:
+        features = {}
+    if not isinstance(features, dict):
+        return 'unknown'
     if any(isinstance(features.get(kind), dict) and any(
             value is True for value in features[kind].values()) for kind in ('sms', 'mms')):
         return 'available'
-    if any(item.get('eligible_messaging_products') or []):
-        return 'available'
+    products = item.get('eligible_messaging_products')
+    if products is not None:
+        if not isinstance(products, list) or any(
+                p is not None and (not isinstance(p, str) or not p.strip()) for p in products):
+            return 'unknown'
+        if any(products):
+            return 'available'
     return 'unavailable' if 'sms' in features and 'mms' in features else 'unknown'
 
 
@@ -142,12 +198,11 @@ class InventorySettings(models.Model):
     @api.model
     def _telnyx_identity(self):
         result = self._telnyx_api_request('GET', 'whoami', timeout=8)
-        profile = result.get('data') if isinstance(result, dict) and not result.get('errors') else None
-        if not isinstance(profile, dict):
+        account = confirmed_account_id(result)
+        if not account:
             raise UserError('Telnyx could not confirm the configured account.')
-        account = str(profile.get('organization_id') or profile.get('user_id') or '')
         expected = self.sudo().get_param('telnyx_account_sid')
-        if not account or (expected and account != expected):
+        if expected and account != expected:
             raise UserError('The API key does not match the configured TeXML account. Review the credentials.')
         return account
 
@@ -160,7 +215,7 @@ class InventorySettings(models.Model):
             response = self._telnyx_api_request(
                 'GET', path, params={'page[number]': page, 'page[size]': 100}, timeout=12,
                 **({'api_key': api_key} if api_key else {}))
-            if not isinstance(response, dict) or response.get('errors'):
+            if has_errors(response):
                 break
             rows, meta = response.get('data'), response.get('meta')
             if not isinstance(rows, list) or not isinstance(meta, dict):
@@ -182,7 +237,7 @@ class InventorySettings(models.Model):
             if not page <= pages <= total:
                 break
             for row in rows:
-                identity = row.get(key) if isinstance(row, dict) else None
+                identity = row.get(key) if not has_errors(row) else None
                 if (not isinstance(identity, str) or not identity or identity.strip() != identity
                         or identity in result):
                     raise UserError('Inconsistent Telnyx inventory. Refresh and retry.')
@@ -196,6 +251,19 @@ class InventorySettings(models.Model):
         raise UserError('Telnyx returned an incomplete inventory. No changes were made.')
 
     @api.model
+    def _check_telnyx_number_links(self, inventory):
+        # Compare both routes before any update, including a standalone caller ID sync.
+        if not inventory:
+            return
+        for model, field in (('connect.telnyx.number', 'phone_number'),
+                             ('connect.telnyx.outgoing_callerid', 'number')):
+            linked = self.env[model].sudo().with_context(active_test=False).search([
+                ('sid', 'in', list(inventory))])
+            if any(row[field] != inventory[row.sid]['phone_number'] for row in linked):
+                raise ValidationError('A Telnyx ID now identifies a different phone number. '
+                                      'Review the assignments before syncing.')
+
+    @api.model
     def _telnyx_number_inventory(self, *, api_key=None):
         """Check each number list before using it to archive DIDs or remove caller IDs."""
         inventory = self._telnyx_inventory('phone_numbers', **({'api_key': api_key} if api_key else {}))
@@ -205,10 +273,20 @@ class InventorySettings(models.Model):
             if not isinstance(phone, str) or not E164.fullmatch(phone) or phone in phones:
                 raise ValidationError('Invalid or duplicate phone number in the Telnyx inventory.')
             phones.add(phone)
+        if api_key is None:
+            self._check_telnyx_number_links(inventory)
         reviewed = self.env.context.get('telnyx_reviewed_numbers')
         if reviewed is not None and set(reviewed) != {(sid, row['phone_number']) for sid, row in inventory.items()}:
             raise ValidationError('The Telnyx inventory changed during sync. Review the numbers again.')
         return inventory
+
+    @api.model
+    def _telnyx_messaging_inventory(self, **options):
+        try:
+            return self._telnyx_inventory('phone_numbers/messaging', **options)
+        except UserError:
+            # Missing SMS permissions must not lead to unreviewed changes.
+            return {}
 
     @api.model
     def _telnyx_sync_snapshot(self, *, candidate=None, reset=False):
@@ -221,28 +299,30 @@ class InventorySettings(models.Model):
             raise UserError('This database is neutralized.')
         if candidate:
             account, key, inventory = candidate
+            # A verified account switch discards the old assignments.
+            if not reset:
+                self._check_telnyx_number_links(inventory)
             options = {'api_key': key}
         else:
             account = self._telnyx_identity()
             inventory = self._telnyx_number_inventory()
             options = {}
-        try:
-            capabilities = self._telnyx_inventory('phone_numbers/messaging', **options) if inventory else {}
-        except UserError:
-            # Missing SMS permissions must not lead to unreviewed changes.
-            capabilities = {}
+        capabilities = self._telnyx_messaging_inventory(**options) if inventory else {}
         applications = self._telnyx_inventory('texml_applications', **options)
         profiles = self._telnyx_inventory('messaging_profiles', **options)
         numbers = self.env['connect.telnyx.number'].with_context(active_test=False).search([])
         if reset:
             numbers = numbers.browse()
-        by_id = {n.sid: n for n in numbers if n.sid}
-        by_phone = {n.phone_number: n for n in numbers if not n.released_at}
+        matches = _matching_routes(numbers, inventory)
         apps = self.env['connect.telnyx.texml'].search([], order='id')
         if reset:
             apps = apps.browse()
         number_app = apps.filtered(lambda a: a.code_type == 'model_method'
                                    and a.model == 'connect.telnyx.number' and a.method == 'route_call')[:1]
+        dedicated_profiles = {sid for sid, item in profiles.items() if item.get('ai_assistant_id')}
+        if not reset:
+            dedicated_profiles.update(self.env['connect.telnyx.ai.messaging'].sudo().search([]).mapped('profile_sid'))
+        profiles = {sid: item for sid, item in profiles.items() if sid not in dedicated_profiles}
         profile = not reset and self.sudo().get_param('telnyx_messaging_profile_id')
         if profile not in profiles:
             profile = next((p['id'] for p in profiles.values() if p.get('name') == 'Odoo Connect'), False)
@@ -262,23 +342,25 @@ class InventorySettings(models.Model):
         for name in required:
             remote = next((a for a in applications.values() if a.get('friendly_name') == name), {})
             services.append({'name': name, 'before': _location(remote.get('voice_url')),
-                             'after': _location(urljoin(url, 'telnyx/webhook/texml/')),
+                             'after': _location(callback_url(url, 'telnyx/webhook/texml/')),
                              'id': remote.get('id') or '', 'status': _location(remote.get('status_callback')),
-                             'next_status': _location(urljoin(url, 'telnyx/webhook/callstatus'))})
+                             'next_status': _location(callback_url(url, 'telnyx/webhook/callstatus'))})
         services.append({'name': 'Messaging', 'id': profile or '',
                          'before': _location(profiles.get(profile, {}).get('webhook_url')),
-                         'after': _location(urljoin(url, 'telnyx/webhook/message'))})
+                         'after': _location(callback_url(url, 'telnyx/webhook/message'))})
         rows = []
         dedicated = set() if reset else self.env['connect.telnyx.ai.messaging']._dedicated_numbers()
         for sid, remote in sorted(inventory.items()):
             phone = remote['phone_number']
-            current = by_id.get(sid) or by_phone.get(phone)
+            current = matches[sid]
             skip = bool(current and (current.is_ignored or current.released_at or current._release_pending()))
             connection = remote.get('connection_id') or ''
-            messaging = remote.get('messaging_profile_id') or ''
+            messaging = _messaging_profile_id(remote, capabilities.get(sid))
             capability = _messaging_capability(capabilities.get(sid), phone)
-            if phone in dedicated:
+            if phone in dedicated or messaging in dedicated_profiles:
                 capability = 'assistant'
+            elif messaging and messaging not in profiles:
+                capability = 'unknown'
             update_profile = not skip and capability == 'available'
             rows.append({'id': sid, 'phone': phone, 'ignored': skip,
                          'before': connection, 'after': connection if skip else (voice or 'Create Number Calls'),
@@ -351,8 +433,12 @@ class InventorySettings(models.Model):
         expected = tuple((row['id'], row['phone']) for row in plan['rows'] if 'before' in row)
         messaging = tuple(row['id'] for row in plan['rows']
                           if row.get('messaging') == 'available' and not row['ignored'])
+        routes = tuple((row['id'], row['before'], row['profile']) for row in plan['rows']
+                       if 'before' in row and not row['ignored'])
+        # The final service is the messaging profile, after all TeXML applications.
         return self.with_context(telnyx_confirmed_sync=CONFIRMED_SYNC, telnyx_reviewed_numbers=expected,
-                                 telnyx_reviewed_messaging=messaging)
+                                 telnyx_reviewed_profile=plan['services'][-1]['id'],
+                                 telnyx_reviewed_messaging=messaging, telnyx_reviewed_routes=routes)
 
     def action_telnyx_review_sync(self):
         self._telnyx_require_admin()

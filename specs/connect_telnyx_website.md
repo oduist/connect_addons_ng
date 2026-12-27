@@ -77,3 +77,30 @@ employee, user and credential revision. Bind the signed root SID and call
 before rendering the assistant. Recheck all bindings on tool dispatch for up
 to 30 minutes. Use the normal employee transfer path. The visitor label is
 preserved, and the staff route bypasses the public inbound plan.
+
+## Callback paths and cleanup
+
+Rotate limited cleanup batches by last check, including skipped sessions. Only clear verified deleted or missing credentials. Preserve the deployment prefix in voice and status URLs.
+
+Match pending invitations by nonce after the HTTP response. Validate the
+credential expiry as a UTC instant. Keep the credential ID on ambiguous
+deletion or expiry so the next cleanup can reconcile it.
+
+Reject conflicting connection and invitation responses. Recheck the terminal state after a provisional queue outcome.
+
+Credential cleanup checks the issuing installation and original connection. Never carry cleanup permission across installation changes.
+
+Guest call SIDs are unique. A website with pending guest credentials cannot be deleted. Verified key rotation updates their installation binding within the same account. Cleanup still verifies connection, name, expiry and SIP user.
+
+## Removing a number
+
+Wait for guest credentials to be cleaned up before deleting a website or its incoming number. The scheduled cleanup needs the session to locate the temporary phone.
+
+## Keeping Sales Desk access
+
+Updating the same employee by import preserves the PIN and current session. Reassigning or archiving the Connect user revokes the PIN.
+
+For guest credential cleanup, a missing hangup can be
+reconciled after the duration limit and a one-minute grace period.
+Require a terminal TeXML call status with matching account and call SID.
+An uncertain response keeps the existing block.

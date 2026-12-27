@@ -133,6 +133,25 @@ test("an early unrelated hangup cannot terminate the confirmed invitation", asyn
     assert.equal(track.stop.mock.callCount(), 0);
 });
 
+test("a destroyed unrelated call cannot block the correct call before HTTP confirmation", async (t) => {
+    const { phone, listeners, call, track } = fixture(t);
+    await phone.start(async () => {});
+    const request = listeners["telnyx.ready"]();
+    const other = call("wrong");
+    phone.onCall(other);
+    other.state = "destroy";
+    other.options = {};
+    phone.onCall(other);
+    const guest = call("unique");
+    phone.onCall(guest);
+    assert.equal(guest.answer.mock.callCount(), 0);
+    await request;
+    assert.equal(other.answer.mock.callCount(), 0);
+    assert.equal(guest.answer.mock.callCount(), 1);
+    assert.equal(guest.hangup.mock.callCount(), 0);
+    assert.equal(track.stop.mock.callCount(), 0);
+});
+
 test("unrelated and ambiguous inbound calls are never answered", async (t) => {
     const { phone, listeners, call } = fixture(t);
     await phone.start(async () => {});
@@ -163,6 +182,28 @@ test("the voice menu can enter a queue before an employee answers", async (t) =>
     t.mock.timers.tick(4000);
     assert.deepEqual(phases, ["active", "waiting", "active"]);
     assert.equal(requests.length, 3);
+});
+
+test("an overflow answer between polls supersedes the queue timeout at hangup", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { phone, phases, progress, track, listeners, call, requests } = fixture(t);
+    await phone.start(async () => {});
+    await listeners["telnyx.ready"]();
+    const guest = call("unique");
+    phone.onCall(guest);
+    progress.state = "no-answer";
+    guest.state = "active";
+    phone.onCall(guest);
+    await new Promise(setImmediate);
+    assert.equal(phases.at(-1), "active");
+    progress.state = "answered";
+    guest.state = "hangup";
+    phone.onCall(guest);
+    assert.equal(track.stop.mock.callCount(), 1);
+    t.mock.timers.tick(1000);
+    await new Promise(setImmediate);
+    assert.equal(requests.filter(([url]) => url.endsWith("/state")).length, 2);
+    assert.equal(phases.at(-1), "ended");
 });
 
 for (const outcome of ["busy", "no-answer"]) {

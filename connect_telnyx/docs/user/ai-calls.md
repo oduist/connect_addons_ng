@@ -75,6 +75,8 @@ that a colleague has promised to make, use **Callback Requests**.
 - In a draft, check the destination, channel and time in your Odoo time
   zone. **Schedule with Telnyx** authorizes a real call or message. Check
   the retry count before confirming.
+- If the caller ID has left the account, choose an active sender before
+  scheduling. You can still refresh or cancel an existing event.
 - If scheduled outreach is paused or the company budget cannot cover the
   event, the draft stays in Odoo. Contact an administrator. A new time
   also requires a fresh budget check.
@@ -83,8 +85,12 @@ that a colleague has promised to make, use **Callback Requests**.
   duration is missing. Refresh never calls or texts the recipient.
   The event lists attempts in UTC. If you have access to a linked call,
   **Telnyx → Attempted at** shows the time in your Odoo time zone.
+  The call history places each attempt at that time, even if Odoo imported
+  it the next day.
   Use **Operator notes** to record any follow-up.
 - **Reschedule** cancels an unattempted event and reopens its draft.
+  If the time in Telnyx differs from Odoo, the event stays scheduled.
+  Check the time in Telnyx before deciding whether to cancel it.
   Choose the new time, save and schedule again. **Cancel Event** stops a
   pending event or remaining retries.
 - A retry warning means Telnyx reported a different calling plan or
@@ -127,3 +133,13 @@ chooses which tools you can use. Spoken codes may be recorded or transcribed.
 If your company enables Sales Desk, enter your personal PIN on the
 website before starting the call. Keep it private. The assistant will
 not ask you to read it aloud. Phone sign-in still uses SMS.
+
+Employee assistants handle incoming staff calls only. To start or schedule
+an outgoing call, choose an assistant whose messaging profile belongs to
+the calling company. If the number is archived before submission, review
+the draft and select an active line.
+
+If Odoo automatically retries the same request, a confirmed assistant call keeps its
+original call ID. If the start is unconfirmed, check the provider log before placing
+another call. A new STOP on the dedicated profile also covers outstanding scheduled
+messages from its WhatsApp number that were saved under the ordinary profile.

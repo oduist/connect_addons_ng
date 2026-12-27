@@ -76,7 +76,7 @@
                             <field name="assistant_id" groups="!connect.group_admin" readonly="1"
                                    options="{'no_open': True}"/>
                             <field name="assistant_id" groups="connect.group_admin" readonly="not can_configure or state != 'draft'"
-                                   domain="[('sid','!=',False)]" options="{'no_create':True}"/>
+                                   domain="[('sid','!=',False),('receptionist_mode','!=','employee')]" options="{'no_create':True}"/>
                             <field name="caller_id" readonly="not can_configure or state != 'draft'"
                                    options="{'no_create':True}" invisible="state != 'draft'"/>
                             <field name="sender" invisible="state == 'draft'"/>

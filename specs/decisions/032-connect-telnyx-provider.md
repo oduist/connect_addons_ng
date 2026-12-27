@@ -99,13 +99,36 @@ decided up front:
 9. **Messaging.** One messaging profile ("Odoo Connect") with
    `webhook_url` → `/telnyx/webhook/message`. Telnyx message webhooks are
    v2 JSON envelopes (`data.event_type` = `message.received` /
-   `message.sent` / `message.finalized`), parsed natively (not
+   `message.sent` / `message.finalized` / `message.read`), parsed natively (not
    Twilio-form-shaped). Sending uses `client.messages.send()`.
-   **Known limitation:** like connect_twilio, the module implements the
-   core abstract `connect.message.send()` and inherits `sms.composer`;
-   co-installing connect_twilio and connect_telnyx leaves the last-loaded
-   module owning SMS sending. Fixing this needs a core dispatcher hook
-   (mirroring `originate_call`) — deferred, tracked for a core follow-up.
+   The SMS composer, sender list, retry and `connect.message.send()`
+   delegate by the user's selected transport (ADR-031). This includes
+   the co-installed Twilio adapter. Reject a provider change for an MMS
+   or pool draft, and prohibit plain retries of masked or media receipts.
+   Both adapters contribute owned addresses to the direction fallback.
+
+   **Partial SMS retries.** A carrier may accept a paid send before its
+   response is lost. Disable SDK retries on message submission. Validate
+   the full selection before retrying. If a later submission raises a
+   business error, stop at that row and return an Odoo warning action
+   identifying the uncertain row. Raising through the RPC would also
+   discard the receipts of earlier submissions. Use a savepoint for each
+   retry and leave the transaction commit to Odoo. The first failure still
+   raises when no earlier send succeeded. Database errors propagate.
+   This cannot guarantee delivery or survive an outer rollback. Reconcile
+   uncertain submissions with Telnyx before trying again.
+
+   **Concurrent inbound retries.** Keep a unique, nullable Telnyx receipt
+   key on the existing ledger row. A search alone is insufficient when
+   multiple HTTP transactions receive the same provider message before
+   the first commit. Claim the key inside the same savepoint as ORM
+   creation, ahead of any contact, CRM or chatter changes. Contend on
+   a narrow key-only update so a duplicate cannot put the message body,
+   phone numbers or media URLs in a failed SQL statement. The loser
+   rolls back its copy. A rollback of the first request frees the key.
+   Leave historical and other providers' rows alone. Their existing
+   message IDs still participate in the lookup before creation. Do not
+   impose global uniqueness on their shared column.
 
 10. **v1 scope exclusions** (deliberate, to keep the port reviewable):
     WhatsApp (senders/templates/composer — Telnyx WhatsApp is a separate

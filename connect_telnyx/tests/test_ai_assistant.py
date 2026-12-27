@@ -2,12 +2,14 @@
 import base64
 from unittest.mock import MagicMock, patch
 
-from odoo.exceptions import AccessError, ValidationError
+from odoo import SUPERUSER_ID, api
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
 from odoo.addons.connect.models.settings import Settings as CoreSettings
 from odoo.addons.connect_telnyx.models.settings import Settings
 
+from ..models.outgoing_callerid import _INVENTORY
 from .common import TelnyxTestCommon
 
 
@@ -58,12 +60,27 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
             self.assistant.action_push_to_telnyx()
         self.assertEqual(paths, ['ai/assistants', 'ai/assistants/new-assistant'])
 
+    def test_publish_requires_confirmation_for_the_expected_assistant(self):
+        for response in ({}, {'data': []}, {'id': 'another'},
+                         {'data': {'id': self.assistant.sid}, 'errors': ['partial']},
+                         {'data': {'version_id': 'next', 'errors': ['partial']}}):
+            with self.subTest(response=response), patch.object(Settings, '_telnyx_api_request', return_value=response):
+                with self.assertRaises(ValidationError):
+                    self.assistant.action_push_to_telnyx()
+                self.assertEqual(self.assistant.sid, 'assistant-test')
+                self.assertFalse(self.assistant.last_sync_at)
+        self.assistant.sid = False
+        with patch.object(Settings, '_telnyx_api_request', return_value={'version_id': 'new'}):
+            with self.assertRaises(ValidationError):
+                self.assistant.action_push_to_telnyx()
+        self.assertFalse(self.assistant.sid)
+
     def test_sync_restores_number_app_without_phone_numbers(self):
         self.number_app.unlink()
         numbers = self.env['connect.telnyx.number']
         self.assertFalse(numbers.get_number_app(create_if_missing=False))
         client = MagicMock()
-        client.texml_applications.create.return_value.data.id = 'restored-app'
+        client.texml_applications.create.side_effect = self._create_application
         with patch.object(type(self.env['connect.settings']), 'get_telnyx_client', return_value=client), \
                 patch.object(type(self.env['connect.settings']), '_ensure_telnyx_outbound_voice_profile',
                              return_value='existing-profile'):
@@ -278,6 +295,14 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         xml = number.render()
         self.assertIn('<Connect>', xml)
         self.assertIn('<AIAssistant id="assistant-test"', xml)
+
+        self.assistant.active = False
+        self.assertIn('<Hangup', number.render())
+        response = MagicMock()
+        self.assistant._append_texml_assistant(response)
+        response.append.assert_not_called()
+        self.assistant.active = True
+        self.assertIn('<AIAssistant id="assistant-test"', number.render())
 
     def test_extension_renders_ai_assistant_texml(self):
         extension = self.env['connect.telnyx.exten'].create({
@@ -585,6 +610,87 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         self.assertFalse(assistant.sid)
         request_mock.assert_not_called()
 
+    def test_open_ai_call_wizard_rechecks_archived_caller_id(self):
+        caller = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+15550009999', 'friendly_name': 'Former caller'})
+        wizard = self.env['connect.telnyx.ai_call_wizard'].create({
+            'assistant': self.assistant.id, 'caller_id': caller.id, 'to_number': '+12025550138'})
+        caller.with_context(telnyx_caller_inventory=_INVENTORY).write({'active': False, 'is_default': False})
+        with patch.object(Settings, '_telnyx_api_request') as request:
+            with self.assertRaisesRegex(ValidationError, 'caller ID'):
+                wizard.action_call()
+            request.assert_not_called()
+        self.assertTrue(wizard.exists())
+
+    def test_ai_call_wizard_replay_does_not_redial(self):
+        caller = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+15550009999', 'friendly_name': 'Test caller'})
+        wizard = self.env['connect.telnyx.ai_call_wizard'].create({
+            'assistant': self.assistant.id, 'caller_id': caller.id, 'to_number': '+12025550136'})
+        try:
+            with patch.object(Settings, '_telnyx_api_request', return_value={'call_sid': 'v3:accepted'}) as send:
+                with self.assertRaises(RuntimeError), self.env.cr.savepoint():
+                    wizard.action_call()
+                    raise RuntimeError('Rollback after acceptance')
+                with self.assertRaisesRegex(UserError, 'Check this request'):
+                    wizard.action_call()
+                send.assert_called_once()
+        finally:
+            with self.registry.cursor() as cr:
+                api.Environment(cr, SUPERUSER_ID, {})['connect.telnyx.sms.dispatch'].search([
+                    ('sms_uuid', '=', 'wizard:%s:%s' % (wizard._name, wizard.id))]).unlink()
+
+    def test_ai_call_wizard_rpc_retry_reuses_confirmed_sid(self):
+        from odoo import release
+        if release.version_info[0] < 19:
+            self.skipTest('Requires the Odoo 19 retry signal')
+        from odoo.exceptions import ConcurrencyError
+        from odoo.service.model import retrying
+
+        caller = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+15550009999', 'friendly_name': 'Test caller'})
+        wizard = self.env['connect.telnyx.ai_call_wizard'].create({
+            'assistant': self.assistant.id, 'caller_id': caller.id, 'to_number': '+12025550136'})
+        self.registry_enter_test_mode()
+        with self.registry.cursor() as cr, patch.object(
+                Settings, '_telnyx_api_request', return_value={'call_sid': 'v3:retry-ai'}) as send:
+            env = api.Environment(cr, self.env.uid, {})
+            attempts = []
+
+            def action():
+                wizard.with_env(env).action_call()
+                attempts.append(True)
+                if len(attempts) == 1:
+                    raise ConcurrencyError('Concurrent callback')
+
+            retrying(action, env)
+            send.assert_called_once()
+            leg = env['connect.channel'].search([('sid', '=', 'v3:retry-ai')]).ensure_one()
+            self.assertEqual(leg.call.telnyx_ai_assistant, self.assistant)
+            self.assertEqual(len(attempts), 2)
+
+    def test_ai_call_wizard_rejects_errors_alongside_sid(self):
+        caller = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+15550009999', 'friendly_name': 'Test caller'})
+        for nested in (True, False):
+            wizard = self.env['connect.telnyx.ai_call_wizard'].create({
+                'assistant': self.assistant.id, 'caller_id': caller.id, 'to_number': '+12025550136'})
+            response = {'data': {'call_sid': 'v3:refused'}}
+            (response['data'] if nested else response)['error'] = 'refused'
+            try:
+                with patch.object(Settings, '_telnyx_api_request', return_value=response) as send:
+                    with self.assertRaisesRegex(ValidationError, 'not confirmed'):
+                        wizard.action_call()
+                    with self.assertRaisesRegex(UserError, 'Check this request'):
+                        wizard.action_call()
+                    send.assert_called_once()
+                self.assertFalse(self.env['connect.channel'].search([('sid', '=', 'v3:refused')]))
+                self.assertFalse(self.env['connect.call'].search([('telnyx_call_sid', '=', 'v3:refused')]))
+            finally:
+                with self.registry.cursor() as cr:
+                    api.Environment(cr, SUPERUSER_ID, {})['connect.telnyx.sms.dispatch'].search([
+                        ('sms_uuid', '=', 'wizard:%s:%s' % (wizard._name, wizard.id))]).unlink()
+
     def test_ai_call_wizard_uses_texml_connection_endpoint(self):
         # The wizard dials through the number application, whatever
         # applications the database already contains.
@@ -607,6 +713,7 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         def api_response(_settings, method, path, **kwargs):
             self.assertEqual(method, 'POST')
             self.assertEqual(path, 'texml/ai_calls/texml-connection-test')
+            self.assertEqual(kwargs['payload']['From'], caller_id.number)
             self.assertEqual(kwargs['payload']['To'], '+15550008888')
             self.assertEqual(
                 kwargs['payload']['AIAssistantId'], self.assistant.sid)
@@ -615,16 +722,29 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
             self.assertEqual(variables['conversation_language'], 'en-US')
             self.assertIn(partner.display_name,
                           variables['odoo_initial_greeting'])
+            self.env['connect.call']._on_telnyx_call_status({
+                'CallSid': 'v3:test-ai-call', 'Direction': 'outbound-api', 'CallStatus': 'initiated',
+                'From': caller_id.number, 'To': kwargs['payload']['To']})
             return {'call_sid': 'v3:test-ai-call'}
 
         with patch.object(
                 Settings, '_telnyx_api_request', autospec=True,
-                side_effect=api_response):
-            wizard.action_call()
+                side_effect=api_response) as send:
+            wizard.with_context(default_parent_sid='unrelated').action_call()
+            send.assert_called_once()
         channel = self.env['connect.channel'].search([
             ('sid', '=', 'v3:test-ai-call')])
         self.assertEqual(len(channel), 1)
+        self.assertEqual(channel.telnyx_api_sid, channel.sid)
+        calls = self.env['connect.call'].search([('telnyx_call_sid', '=', channel.sid)])
+        self.assertEqual(calls, channel.call)
+        self.assertEqual(calls.partner, partner)
+        self.assertEqual(calls.telnyx_ai_assistant, self.assistant)
+        self.assertEqual(calls.routing_company_id, self.env.company)
         self.assertEqual(channel.called, '+15550008888')
+        self.assertFalse(channel.parent_sid)
+        self.assertEqual(channel.telnyx_origin_company_id, self.env.company)
+        self.assertFalse(wizard.exists())
 
     def test_contact_tool_is_allowlisted(self):
         partner = self.env['res.partner'].create({
@@ -664,6 +784,34 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         self.assertEqual(result['call_id'], call.id)
         self.assertTrue(call.message_ids.filtered(
             lambda message: 'Pricing request' in (message.body or '')))
+
+    def test_answered_dial_blocks_voice_tools_before_conversation_end(self):
+        call = self.env['connect.call'].create({
+            'caller': '+12025550129', 'called': '+12025550112', 'direction': 'incoming',
+            'status': 'in-progress', 'routing_company_id': self.env.company.id,
+            'telnyx_call_sid': 'tool-caller', 'telnyx_ai_assistant': self.assistant.id})
+        root = self.env['connect.channel'].create({
+            'sid': call.telnyx_call_sid, 'call': call.id, 'caller': call.caller, 'called': call.called,
+            'technical_direction': 'inbound', 'status': 'in-progress'})
+        event = {'CallSid': 'tool-employee', 'ParentCallSid': root.sid, 'Direction': 'outbound-dial',
+                 'From': call.caller, 'To': 'sip:employee@example.test'}
+        call._on_telnyx_call_status(dict(event, CallStatus='ringing'))
+        self.assertEqual(self.assistant._voice_tool_call(root.sid), call)
+        for _ in range(2):
+            call._on_telnyx_call_status(dict(event, CallStatus='in-progress'))
+            self.assertEqual(root.status, 'in-progress')
+            self.assertFalse(call.answered_user)
+            self.assertFalse(call.telnyx_ai_ended_at)
+            self.assertFalse(self.assistant._voice_tool_call(root.sid))
+            self.assertFalse(self.assistant._voice_tool_call(event['CallSid']))
+        # The SIP leg hangs up before the caller. An unmapped endpoint
+        # leaves answered_user empty, but must not reopen the voice tools.
+        for _ in range(2):
+            call._on_telnyx_call_status(dict(event, CallStatus='completed'))
+            self.assertEqual(root.status, 'in-progress')
+            self.assertEqual(call.status, 'completed')
+            self.assertFalse(call.answered_user)
+            self.assertFalse(self.assistant._voice_tool_call(root.sid))
 
     def test_voice_note_history_cannot_be_replaced_by_a_client(self):
         calls = self.env['connect.call']
@@ -943,6 +1091,22 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         self.assertIn('The caller requested help.', recording.summary)
         self.assertFalse(recording.transcription_pending)
 
+    def test_telnyx_ai_audio_rejects_unconfirmed_recordings(self):
+        receipt = self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'source': 'telnyx-ai', 'sid': 'ai-audio-retry'})
+        item = {'status': 'completed', 'id': 'test-rec', 'call_control_id': 'v3:audio-call',
+                'download_urls': {'mp3': 'https://example.test/audio.mp3'}}
+        with patch.object(Settings, '_telnyx_api_request') as api, \
+                patch.object(type(receipt), '_telnyx_store_audio') as store:
+            for reply in ({'errors': ['unconfirmed'], 'data': [item]},
+                          {'data': [dict(item, error='unconfirmed')]}, {'data': [dict(item, id=False)]}):
+                api.return_value = reply
+                receipt.telnyx_attach_ai_audio('v3:audio-call')
+                store.assert_not_called()
+            api.return_value = {'data': [item]}
+            receipt.telnyx_attach_ai_audio('v3:audio-call')
+            store.assert_called_once()
+
     def test_telnyx_ai_audio_is_attached_without_openai_transcription(self):
         self.env['connect.settings'].sudo().set_param(
             'transcript_calls', True)
@@ -1100,6 +1264,41 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
 @tagged('post_install', '-at_install')
 class TestTelnyxAICompany(TelnyxAssistantCommon):
 
+    def test_ai_call_validates_contact_and_receipt(self):
+        partner = self.env['res.partner'].create({
+            'name': 'Customer', 'mobile': '+12025550138', 'email': 'private@example.test'})
+        caller = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+15550009999', 'friendly_name': 'Test caller'})
+        wizard = self.env['connect.telnyx.ai_call_wizard'].create({
+            'assistant': self.assistant.id, 'caller_id': caller.id,
+            'partner': partner.id, 'to_number': '+12025550137'})
+        office = self.env['res.company'].create({'name': 'Other AI company'})
+        with patch.object(Settings, '_telnyx_api_request') as request:
+            for number in ('+12025550137', '123x'):
+                wizard.to_number = number
+                with self.assertRaises(ValidationError):
+                    wizard.action_call()
+            wizard.to_number = partner.mobile
+            partner.company_id = office
+            with self.assertRaises(ValidationError):
+                wizard.action_call()
+            partner.company_id = False
+            with patch.object(type(self.assistant), '_messaging_profile') as profile:
+                profile.return_value.company_id = office
+                with self.assertRaisesRegex(ValidationError, 'calling company'):
+                    wizard.action_call()
+            request.assert_not_called()
+            for receipt in ({}, {'data': None}, {'id': 42}, {'id': 'wrong', 'To': '+12025550137'},
+                            {'errors': ['rejected'], 'data': {'CallSid': 'wrong'}}):
+                request.return_value = receipt
+                fresh = self.env[wizard._name].create({
+                    'assistant': self.assistant.id, 'caller_id': caller.id,
+                    'partner': partner.id, 'to_number': partner.mobile})
+                with self.assertRaisesRegex(ValidationError, 'not confirmed'):
+                    fresh.action_call()
+            self.assertEqual(request.call_count, 5)
+        self.assertFalse(self.env['connect.channel'].search([('sid', '=', 'wrong')]))
+
     def test_standalone_recordings_keep_their_own_access_rules(self):
         agent = self._create_web_phone_user('ai_standalone_owner')
         recordings = self.env['connect.recording'].sudo().with_context(skip_transcription=True)
@@ -1142,7 +1341,90 @@ class TestTelnyxAICompany(TelnyxAssistantCommon):
         result = upsert('upsert_helpdesk_ticket', payload, channel.sid)
         self.assertTrue(result['ok'])
         self.assertEqual(self.env['helpdesk.ticket'].browse(result['ticket_id']).team_id, local)
+        self.assertEqual(call.ticket.id, result['ticket_id'])
         self.assertEqual(upsert('upsert_helpdesk_ticket', payload, channel.sid)['ticket_id'], result['ticket_id'])
+        other = self.env['helpdesk.ticket'].with_company(office).create({
+            'name': 'Another request', 'team_id': local.id, 'partner_phone': call.caller})
+        self.assertEqual(other.get_ticket_by_number(call.caller), other)
+        before = other.message_ids
+        self.assertEqual(upsert('upsert_helpdesk_ticket', payload, channel.sid),
+                         {'ok': False, 'error': 'company_record_required'})
+        self.assertEqual(call.ticket.id, result['ticket_id'])
+        self.assertEqual(other.message_ids, before)
+
+    def test_unscoped_call_keeps_notes_off_a_newer_lead(self):
+        self.assistant.with_context(skip_telnyx_ai_sync=True).enable_crm_tools = True
+        if not self.assistant._crm_tool_available():
+            self.skipTest('Requires connect_crm')
+        leads = self.env['crm.lead']
+        upsert = self.assistant._execute_tool
+        payload = {'title': 'Repair', 'note': 'Private repair details'}
+        for linked, phone in ((True, '+12025555089'), (False, '+12025555090')):
+            with self.subTest(linked=linked):
+                original = leads.create({'name': 'Original request', 'phone': phone}) if linked else leads
+                call = self.env['connect.call'].create({
+                    'caller': phone, 'status': 'in-progress', 'direction': 'incoming',
+                    'telnyx_ai_assistant': self.assistant.id, 'lead': original.id})
+                channel = self.env['connect.channel'].create({
+                    'sid': 'unscoped-case-%s' % call.id, 'call': call.id, 'caller': phone, 'status': 'in-progress'})
+                self.assertFalse(call._telnyx_route_company())
+                first = upsert('upsert_crm_lead', payload, channel.sid)
+                self.assertTrue(first['ok'])
+                self.assertEqual(call.lead, original)
+                self.assertEqual(upsert('upsert_crm_lead', payload, channel.sid), first)
+                newer = leads.create({'name': 'New request', 'phone': phone})
+                self.assertEqual(leads.get_lead_by_number(phone), newer)
+                before = newer.message_ids
+                self.assertEqual(upsert('upsert_crm_lead', payload, channel.sid),
+                                 {'ok': False, 'error': 'company_record_required'})
+                self.assertEqual(newer.message_ids, before)
+                self.assertEqual(call.lead, original)
+
+    def test_reassigned_number_cannot_redirect_unscoped_voice_tools(self):
+        self.assistant.write({'enable_contact_tools': True, 'enable_crm_tools': True, 'enable_helpdesk_tools': True})
+        phone = '+12025555088'
+        first, second = self.env['res.partner'].create([
+            {'name': 'Original customer', 'phone': phone}, {'name': 'New subscriber'}])
+        call = self.env['connect.call'].create({
+            'called': phone, 'partner': first.id, 'status': 'in-progress', 'direction': 'outgoing',
+            'telnyx_ai_assistant': self.assistant.id})
+        leg = self.env['connect.channel'].create({
+            'sid': 'changed-contact', 'call': call.id, 'called': phone, 'status': 'in-progress'})
+        execute = self.assistant._execute_tool
+        self.assertEqual(execute('lookup_contact', {}, leg.sid)['partner_id'], first.id)
+        first.phone = False
+        second.phone = phone
+        self.assertEqual(self.assistant._strict_partner_match(phone), (second, 1))
+        self.assertFalse(self.assistant._resolve_partner({}, leg.sid))
+        self.assertFalse(execute('lookup_contact', {}, leg.sid)['found'])
+        payload = {'title': 'Repair', 'note': 'Private details of the original customer'}
+        self.assertEqual(execute('add_contact_note', payload, leg.sid), {'ok': False, 'error': 'contact_not_found'})
+        for tool in ('upsert_crm_lead', 'upsert_helpdesk_ticket'):
+            self.assertEqual(execute(tool, payload, leg.sid), {'ok': False, 'error': 'company_record_required'})
+        self.assertFalse(call.telnyx_ai_note_keys)
+        self.assertEqual(call.partner, first)
+
+    def test_shared_phone_does_not_redirect_ticket_notes(self):
+        self.assistant.with_context(skip_telnyx_ai_sync=True).enable_helpdesk_tools = True
+        if not self.assistant._helpdesk_tool_available():
+            self.skipTest('Requires connect_helpdesk')
+        phone = '+12025555087'
+        customer, other = self.env['res.partner'].create([
+            {'name': name, 'phone': phone} for name in ('Customer A', 'Customer B')])
+        team = self.env['helpdesk.team'].create({'name': 'Shared line', 'company_id': self.env.company.id})
+        ticket = self.env['helpdesk.ticket'].create({
+            'name': 'Other case', 'partner_id': other.id, 'partner_phone': phone, 'team_id': team.id})
+        call = self.env['connect.call'].create({
+            'called': phone, 'partner': customer.id, 'status': 'in-progress', 'direction': 'outgoing',
+            'telnyx_ai_assistant': self.assistant.id, 'routing_company_id': self.env.company.id})
+        channel = self.env['connect.channel'].create({
+            'sid': 'shared-line', 'call': call.id, 'called': phone, 'status': 'in-progress'})
+        self.assertEqual(ticket.get_ticket_by_number(phone), ticket)
+        payload = {'title': 'Repair', 'note': 'Private repair details'}
+        result = self.assistant._execute_tool('upsert_helpdesk_ticket', payload, channel.sid)
+        self.assertEqual(result, {'ok': False, 'error': 'company_record_required'})
+        self.assertFalse(ticket.message_ids.filtered(lambda m: payload['note'] in (m.body or '')))
+        self.assertFalse(call.telnyx_ai_note_keys)
 
     def test_company_scoped_tools_and_transfer_targets(self):
         office = self.env['res.company'].create({'name': 'Customer service branch'})
@@ -1230,6 +1512,25 @@ class TestTelnyxAcceptance(TelnyxAssistantCommon):
             self.assertEqual(request.call_args.kwargs['payload']['tool_ids'], [])
         self.assertEqual(self.assistant.transfer_tool_sid, 'tool-acceptance')
         self.assertEqual(self.assistant.version_id, 'v-acceptance')
+
+    def test_auto_sync_rejects_batch_before_first_remote_delete(self):
+        other = self.Assistant.create({'name': 'Another agent', 'instructions': 'Help.', 'sid': 'assistant-other'})
+        self.env['connect.settings'].sudo().set_param('telnyx_auto_sync', True)
+        agents = (self.assistant | other).with_context(skip_telnyx_ai_sync=False)
+        with patch.object(Settings, '_telnyx_api_request', side_effect=[{}, {'errors': ['busy']}]) as request:
+            with self.assertRaisesRegex(UserError, 'one at a time'):
+                agents.unlink()
+            request.assert_not_called()
+        self.assertEqual(agents.exists(), agents)
+
+    def test_auto_sync_keeps_assistant_when_delete_is_refused(self):
+        self.env['connect.settings'].sudo().set_param('telnyx_auto_sync', True)
+        for result in ({'errors': ['refused']}, {'data': {'errors': ['refused']}}):
+            with patch.object(Settings, '_telnyx_api_request', return_value=result) as request:
+                with self.assertRaisesRegex(ValidationError, 'did not confirm assistant deletion'):
+                    self.assistant.with_context(skip_telnyx_ai_sync=False).unlink()
+                request.assert_called_once_with('DELETE', 'ai/assistants/assistant-test')
+            self.assertTrue(self.assistant.exists())
 
     def test_auto_sync_unlink_preserves_tool_of_restorable_assistant(self):
         settings = self.env['connect.settings'].sudo()

@@ -110,7 +110,7 @@
                                 <select class="form-select w-auto" aria-label="Calling device" t-model="state.method">
                                     <option t-foreach="state.methods" t-as="method" t-key="method.id" t-att-value="method.id" t-esc="method.name"/>
                                 </select>
-                                <button class="btn btn-primary" t-on-click="() => this.change('call')"
+                                <button class="btn btn-primary" t-on-click="() => this.change('call', row)"
                                         t-att-disabled="state.pending or state.loading or state.waiting">
                                     <i class="fa fa-phone me-2" aria-hidden="true"/>Call
                                 </button>
@@ -128,7 +128,7 @@
                                         class="btn btn-link" t-on-click="() => this.open(edit.savedTask.model, edit.savedTask.id)">
                                     <i class="fa fa-check me-1" aria-hidden="true"/>Open task
                                 </button>
-                                <button t-else="" class="btn btn-secondary btn-sm" t-on-click="newTask"
+                                <button t-else="" class="btn btn-secondary btn-sm" t-on-click="() => this.newTask(row)"
                                         t-att-disabled="state.pending or state.loading">
                                     <i class="fa fa-plus me-1" aria-hidden="true"/>New task
                                 </button>
@@ -138,9 +138,9 @@
                             <label for="tnx_due_date" class="me-1">Due date</label>
                             <input type="date" id="tnx_due_date" class="form-control w-auto" t-model="edit.date"/>
                             <button class="btn btn-secondary" t-att-disabled="state.pending or !edit.date or row.date === edit.date"
-                                    t-on-click="() => this.change('reschedule')">Reschedule</button>
+                                    t-on-click="() => this.change('reschedule', row)">Reschedule</button>
                         </div>
-                        <form class="border-top pt-3" t-on-submit.prevent="() => this.change('finish')">
+                        <form class="border-top pt-3" t-on-submit.prevent="() => this.change('finish', row)">
                             <div class="d-flex gap-2 justify-content-between align-items-center mb-2">
                                 <label for="tnx_activity_result" class="fw-semibold">Call result</label>
                                 <button t-if="row.call and row.call.summary" type="button" class="btn btn-link btn-sm"

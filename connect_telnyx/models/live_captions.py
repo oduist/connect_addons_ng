@@ -2,12 +2,12 @@
 from datetime import timedelta
 import re
 import secrets
-from urllib.parse import urljoin
 from xml.etree import ElementTree as ET
 
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, ValidationError
 
+from .utils import callback_url
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 from .texml_response import Gather, VoiceResponse
 
@@ -106,7 +106,7 @@ class CaptionNumber(models.Model):
             parent.write({'telnyx_caption_data': current,
                           'telnyx_caption_until': fields.Datetime.now() + timedelta(seconds=90)})
         base = self.env['connect.settings'].sudo().get_param('api_url')
-        url = urljoin(base, 'telnyx/webhook/captions/choice/' + current['reference'])
+        url = callback_url(base, 'telnyx/webhook/captions/choice/' + current['reference'])
         response = VoiceResponse()
         gather = response.append(Gather(input='dtmf', numDigits=1, timeout=4, action=url, method='POST'))
         gather.say(self.caption_prompt)
@@ -197,7 +197,7 @@ class CaptionChannel(models.Model):
             parent._clear_captions()
             return original
         base = self.env['connect.settings'].sudo().get_param('api_url')
-        url = urljoin(base, 'telnyx/webhook/captions/text/' + reference)
+        url = callback_url(base, 'telnyx/webhook/captions/text/' + reference)
         start = ET.Element('Start')
         ET.SubElement(start, 'Transcription', language=number.caption_language, transcriptionTracks='both',
                       interimResults='false', transcriptionEngine='Telnyx', model='openai/whisper-large-v3-turbo',
@@ -214,8 +214,8 @@ class CaptionChannel(models.Model):
             leg.parent_channel == self and leg.status == 'in-progress' and leg.telnyx_capture_verified
             and not leg.telnyx_forward_status and leg.called_pbx_user == number.user
             and leg.called_user == number.user.user
-            and (leg.called or '').partition('?')[0] == number.user._telnyx_credential_uri(
-                number.user.telnyx_client_username)))
+            and (leg.called or '').partition('?')[0].removeprefix('sip:') ==
+            number.user._telnyx_credential_uri(number.user.telnyx_client_username).removeprefix('sip:')))
         return candidates if len(candidates) == 1 else self.browse()
 
     @api.model
@@ -271,10 +271,16 @@ class CaptionChannel(models.Model):
             return False
         return [line['text'] for line in parent.telnyx_caption_data['lines']]
 
-    def _stop_captions(self, xml):
+    def _stop_captions(self, xml, *, replayable=False):
         if not self or (self.sudo().telnyx_caption_data or {}).get('phase') not in ('live', 'stopping'):
             return xml
-        self._clear_captions()
+        if replayable and self.status not in CALL_END_STATUSES:
+            # A fallback response can be lost. Preserve only the operator
+            # marker until hangup so a retried Dial still begins with Stop.
+            if self.telnyx_caption_data['phase'] == 'live':
+                self._retire_captions()
+        else:
+            self._clear_captions()
         root = ET.fromstring(str(xml))
         stop = ET.Element('Stop')
         ET.SubElement(stop, 'Transcription')

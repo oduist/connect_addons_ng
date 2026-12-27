@@ -136,6 +136,28 @@ class TestTelnyxSupervision(TelnyxTestCommon):
         self.assertFalse(self.outside.supervision_board()['employees'])
         self.api.assert_not_called()
 
+    def test_group_answer_after_queue_exit_uses_only_the_new_offer(self):
+        extension = self.env['connect.telnyx.exten'].create({
+            'number': '8764', 'dst': f'connect.telnyx.ring_group,{self.team.id}'})
+        self.queue.write({'supervisors': [(4, self.other.id)], 'timeout_exten': extension.id,
+                          'overflow_exten': extension.id})
+        request = {'CallSid': self.parent.sid, 'From': self.call.caller, 'CallStatus': 'in-progress'}
+        for state in ('overflow', 'timeout'):
+            now = fields.Datetime.now()
+            self.call.write({'telnyx_queue_id': self.queue.id, 'telnyx_queue_state': 'waiting',
+                             'telnyx_queue_start': now, 'telnyx_queue_deadline': now + timedelta(seconds=60),
+                             'telnyx_queue_step': {'parent': self.parent.id, 'agents': []},
+                             'telnyx_group_steps': False})
+            self.assertIn(self.agent.telnyx_client_username,
+                          str(self.queue._route_exit(self.call, state, request)))
+            self.assertEqual(self.call.telnyx_queue_state, state)
+            self.assertFalse(self.outside.supervision_board()['employees'])
+            self.assertEqual(self.supervisor.supervision_board()['employees'][0]['route'], self.team.name)
+            self.call.telnyx_group_steps = {str(self.team.id): {
+                'index': 0, 'parallel': False, 'order': self.team.members.ids}}
+            self.assertFalse(self.supervisor.supervision_board()['employees'])
+        self.api.assert_not_called()
+
     def test_pending_supervision_must_stop_before_a_transfer_or_conference(self):
         request = self._ask()
         with self.assertRaisesRegex(UserError, 'Stop supervision'):
@@ -255,6 +277,9 @@ class TestTelnyxSupervision(TelnyxTestCommon):
 
     def test_unconfirmed_start_or_stop_never_retargets_or_redials(self):
         for result in ({'sid': self.leg.sid}, {'sid': self.parent.sid}, {'status': 'queued'},
+                       {'data': {'sid': 'v3:unknown'}, 'errors': ['conflict']},
+                       {'data': {'sid': 'v3:unknown', 'error': 'conflict'}},
+                       {'sid': 'v3:unknown', 'errors': ['conflict']},
                        {'account_sid': 'foreign', 'sid': 'v3:unknown'}, UserError('Timeout')):
             self.api.reset_mock()
             self.api.side_effect = [result]
@@ -266,6 +291,22 @@ class TestTelnyxSupervision(TelnyxTestCommon):
             self.audit._expire_supervision()
             self.assertEqual(request.state, 'unverified')
             self.api.assert_called_once()
+
+    def test_conflicting_stop_and_poll_results_do_not_confirm_disconnect(self):
+        request = self._ask()
+        self._answer(request)
+        self.api.reset_mock()
+        self.api.return_value = {'sid': request.remote_sid, 'account_sid': 'account', 'status': 'completed',
+                                 'errors': [{'code': 'conflict'}]}
+        self.assertEqual(self.supervisor.stop_supervision(request.id)['state'], 'ending')
+        self.assertEqual(self.api.call_args.args[0], 'POST')
+        request.next_check = False
+        self.audit._expire_supervision()
+        self.assertIn('GET', [call.args[0] for call in self.api.call_args_list])
+        self.assertEqual(request.state, 'ending')
+        request.deadline = fields.Datetime.now() - timedelta(seconds=1)
+        self.audit._expire_supervision()
+        self.assertEqual(request.state, 'unverified')
 
     def test_revocation_disconnects_only_supervisor_and_requires_confirmation(self):
         request = self._ask()
