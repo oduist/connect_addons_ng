@@ -219,7 +219,7 @@ Hover over it to see the reason.
 | Firewall Service Token | *generated* | Shared Bearer secret. ≥24 chars, `[A-Za-z0-9_-]` only. The service uses the same value for both directions; restart the container after changing it. |
 | Heartbeat Interval | 60 s | How often the service pings Odoo. |
 | Event Retention | 30 days | How long the audit log is kept; the daily cron prunes older. |
-| Firewall TCP/UDP Ports | `5060,5061,5080,5081` | Where the chain hooks in. Must match the ports `sofia` actually listens on. |
+| Firewall TCP/UDP Ports | `5060,5061,5080,5081` | Where the chain hooks in. Must match the ports `sofia` actually listens on. Up to 15 comma-separated ports per protocol; a range such as `5060:5080` counts as two. |
 | Auto-ban TTL | 86400 s (24 h) | How long an auto-ban stays in `connect_fw_banned`. |
 | Trust TTL | 604800 s (7 d) | How long a successful registration buys trust. |
 | Challenge Window | 30 s | `expire_short` lifetime. |

@@ -22,7 +22,8 @@ def wav_duration(data):
             frame_size = audio.getnchannels() * audio.getsampwidth()
             # An interrupted recording can keep a placeholder frame count.
             frames = min(audio.getnframes(), len(data) // frame_size)
-            return round(frames / audio.getframerate())
+            # Zero means unknown, so a very short recording counts as a second.
+            return max(round(frames / audio.getframerate()), 1 if frames else 0)
     except (wave.Error, EOFError, ZeroDivisionError):
         return 0
 

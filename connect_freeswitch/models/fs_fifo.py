@@ -115,9 +115,8 @@ class FsFifo(models.Model):
     def _member_dial_string(self, fs_domain, user=None, endpoint=None):
         """Build FreeSWITCH dial-string for a queue member."""
         if user is not None:
-            if not user.freeswitch_exten_number:
-                return ''
-            return 'user/{}@{}'.format(user.freeswitch_exten_number, fs_domain)
+            address = user._bridge_address()
+            return 'user/{}@{}'.format(address, fs_domain) if address else ''
         if endpoint is not None:
             # The login of an owned endpoint expands to all of the owner's
             # devices, so address the selected handset by its alias.

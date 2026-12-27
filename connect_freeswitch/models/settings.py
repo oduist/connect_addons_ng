@@ -226,6 +226,33 @@ class Settings(models.Model):
                     "path, or port (for example, fs.example.com)."
                 )
 
+    @api.constrains("firewall_tcp_ports", "firewall_udp_ports")
+    def _check_firewall_ports(self):
+        """Reject port lists that the firewall service refuses to install.
+
+        Mirrors apply_baseline in the service: iptables multiport takes up
+        to 15 slots and a range such as 5060:5080 uses two of them.
+        """
+        from odoo.exceptions import ValidationError
+
+        for rec in self:
+            for value in (rec.firewall_tcp_ports, rec.firewall_udp_ports):
+                items = [item.strip() for item in (value or "").split(",")]
+                ranges = [item.split(":") for item in items if item]
+                valid = sum(map(len, ranges)) <= 15 and all(
+                    len(bounds) <= 2
+                    and all(re.fullmatch(r"[0-9]{1,5}", port)
+                            and 1 <= int(port) <= 65535 for port in bounds)
+                    and int(bounds[0]) <= int(bounds[-1])
+                    for bounds in ranges
+                )
+                if not valid:
+                    raise ValidationError(
+                        "Invalid firewall ports '{}'. Enter up to 15 "
+                        "comma-separated ports between 1 and 65535. A range "
+                        "such as 5060:5080 counts as two.".format(value)
+                    )
+
     @api.model
     def _generate_freeswitch_xmlrpc_password(self):
         """Generate a URL-safe credential for the managed XML-RPC edge."""
@@ -305,6 +332,10 @@ class Settings(models.Model):
         # secret with asterisks. Skip our validation in that pass so we
         # don't reject the masked value.
         if not self.env.context.get("skip_protected_fields"):
+            for name in ("display_firewall_service_token", "display_freeswitch_webhook_token"):
+                # The services send their token without surrounding spaces.
+                if vals.get(name):
+                    vals[name] = vals[name].strip()
             if "display_firewall_service_token" in vals:
                 self._validate_firewall_secret(
                     vals["display_firewall_service_token"]

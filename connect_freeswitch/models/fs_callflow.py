@@ -140,7 +140,7 @@ class CallFlow(models.Model):
                     'digits': choice.choice_digits,
                     'dst_type': 'user',
                     'user_id': dst.id,
-                    'user_number': dst.freeswitch_exten_number or '',
+                    'user_number': dst._bridge_address(),
                     'transfer_target': '',
                 })
             else:
