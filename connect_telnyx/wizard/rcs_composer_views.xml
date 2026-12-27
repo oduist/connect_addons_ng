@@ -16,7 +16,7 @@
                 </div>
                 <group>
                     <field name="rcs_agent_id" options="{'no_create': True}"/>
-                    <field name="phone" widget="phone"/>
+                    <field name="phone"/>
                     <field name="capability" invisible="not capability"/>
                     <field name="checked_at" invisible="not capability"/>
                     <field name="body"/>

@@ -16,7 +16,7 @@
                 </div>
                 <group>
                     <field name="whatsapp_sender_id" options="{'no_create': True}"/>
-                    <field name="phone" widget="phone"/>
+                    <field name="phone"/>
                     <field name="template_id"/>
                     <field name="template_variables" invisible="not template_id"/>
                     <field name="body" readonly="template_id != False" force_save="1"/>
