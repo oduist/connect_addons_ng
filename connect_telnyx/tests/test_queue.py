@@ -705,3 +705,18 @@ class TestTelnyxQueue(TelnyxTestCommon):
         self.registration.side_effect = ValidationError('Unavailable')
         self.assertEqual(desk.my_queues(True)['devices'], {'client': 'unknown'})
         self.assertNotIn('devices', desk.my_queues())
+
+    def test_agents_see_the_extension_of_a_colleague_also_on_replay(self):
+        self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+12025550158', 'friendly_name': 'Office', 'is_default': True})
+        self.env['connect.telnyx.exten'].create({'number': '8770', 'dst': f'connect.user,{self.outside.id}'})
+        call = self.env['connect.call'].create({'caller': '8770', 'status': 'in-progress'})
+        self.env['connect.channel'].create({
+            'call': call.id, 'status': 'in-progress', 'sid': 'queue-internal', 'caller': '8770'})
+        request = {'CallSid': 'queue-internal',
+                   'Caller': self.outside._telnyx_credential_uri(self.outside.telnyx_client_username)}
+        first = str(self.ext._render(request))
+        dial = ET.fromstring(first).find('Dial')
+        self.assertEqual((dial.get('callerId'), dial.get('fromDisplayName')), ('+12025550158', 'Ext 8770'))
+        self.assertTrue(dial.findtext('Sip').endswith('?X-From=8770'))
+        self.assertEqual(str(self.ext._render(request)), first)

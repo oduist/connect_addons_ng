@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect RCS Product Offers',
-    'version': '15.0.1.1.14',
+    'version': '15.0.1.1.16',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',

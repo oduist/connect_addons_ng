@@ -56,6 +56,10 @@ In a Call Flow, enable **Voicemail** and select a mailbox for the default
 fallback. Existing call flows with only a voicemail prompt and employees
 without a personal mailbox retain their original call-based recordings.
 
+The **Voicemail prompt** of an employee can read record fields, such as
+`{{ user.name }}`. Odoo refuses to save a prompt with a syntax error or a
+record method for employees who use Telnyx.
+
 Administrators can change shared membership. Create another mailbox to
 change the company, type or personal owner after the first call. Removing
 a message in Odoo does not delete media from Telnyx. Keep the provider's

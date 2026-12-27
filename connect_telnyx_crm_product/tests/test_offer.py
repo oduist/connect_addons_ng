@@ -1,8 +1,10 @@
+import json
 from odoo.addons.connect import compat
 import base64
 from datetime import timedelta
 from io import BytesIO
 from unittest.mock import patch
+from xml.etree import ElementTree
 
 from PIL import Image
 
@@ -656,3 +658,8 @@ class TestTelnyxOffers(TransactionCase):
         draft = self.lead.new(origin=self.lead)
         draft.phone = '+12025550049'
         self.assertEqual(draft.telnyx_offers._origin, receipt)
+
+    def test_send_button_keeps_the_document_access_check(self):
+        arch = self.env['connect.telnyx.rcs_composer'].fields_view_get(view_type='form')['arch']
+        button = ElementTree.fromstring(arch).find(".//button[@name='action_send_rcs']")
+        self.assertEqual(json.loads(button.get('modifiers'))['invisible'][:2], ['|', ['document_issue', '!=', False]])

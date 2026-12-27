@@ -508,7 +508,8 @@ class Queue(models.Model):
                                        and u.telnyx_reserved_until and u.telnyx_reserved_until > now)
                 users &= self._ready_agents(now, call)
             uris = adapter._get_ring_uris(users, step['caller'], allowed_flows=step.get('flows'),
-                                          company=call._telnyx_route_company())
+                                          company=call._telnyx_route_company(),
+                                          extension=step.get('extension', ''))
             if 'phones' in step:
                 # A single SIP flow can include several independent phones.
                 allowed = set(step['phones'])
@@ -517,6 +518,7 @@ class Queue(models.Model):
                 parent = self.env['connect.channel'].sudo().browse(step['parent'])
                 response.append(adapter._build_dial(
                     base, step['caller'], uris, path, timeout=step['seconds'],
+                    extension=step.get('extension', ''),
                     record_calls=self.record_calls or self.ring_group.record_calls,
                     parent=call._telnyx_prepare_offer(parent.sid, uris)))
                 return response
@@ -578,7 +580,8 @@ class Queue(models.Model):
                 phones = []
                 for user in users:
                     uris = adapter._get_ring_uris(user, step['caller'], check_registration=True,
-                                                 deadline=deadline, selected_flows=flows, company=company)
+                                                 deadline=deadline, selected_flows=flows, company=company,
+                                                 extension=step.get('extension', ''))
                     if uris:
                         phones.extend(self._phone_key(uri) for uri in uris)
                         agents |= user
@@ -622,6 +625,7 @@ class Queue(models.Model):
         if closed is not None:
             return closed
         caller = self.env['connect.user']._telnyx_caller(request)
+        extension = self.env['connect.user']._telnyx_caller_extension(request)
         if not caller or '@' in caller:
             caller = self.env['connect.telnyx.outgoing_callerid'].search(
                 [('is_default', '=', True)], limit=1).number
@@ -634,7 +638,7 @@ class Queue(models.Model):
         call.write({'telnyx_queue_id': self.id, 'telnyx_queue_start': now,
                     'telnyx_queue_deadline': now + timedelta(seconds=self.timeout),
                     'telnyx_queue_state': 'waiting',
-                    'telnyx_queue_step': {'parent': parent.id, 'caller': caller, 'index': -1,
+                    'telnyx_queue_step': {'parent': parent.id, 'caller': caller, 'extension': extension, 'index': -1,
                                           'agents': [], 'track': -1}})
         if full:
             return self._route_exit(call, 'overflow', request)

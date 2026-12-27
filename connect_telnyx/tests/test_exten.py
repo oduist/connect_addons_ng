@@ -80,3 +80,15 @@ class TestTelnyxExtensions(TelnyxTestCommon):
             self.env.cache.invalidate()
             self.assertEqual(self.employee.telnyx_exten, self.line)
             self.assertEqual(self.menu.exten, menu_line)
+
+    def test_new_records_have_no_placeholder_title(self):
+        new = self.extensions.new({})
+        self.assertFalse(new.name)
+        self.assertFalse(new.dialplan)
+        self.assertIn('8371', self.line.name)
+        caller = self.env['connect.telnyx.outgoing_callerid'].new({})
+        self.assertFalse(caller.name)
+        caller.number = '+12025550131'
+        self.assertEqual(caller.name, '+12025550131')
+        caller.friendly_name = 'Shop'
+        self.assertEqual(caller.name, '+12025550131 "Shop"')

@@ -63,6 +63,8 @@ For a manual WhatsApp reply, select the number that received the customer's
 message in the last 24 hours. Otherwise choose an approved template for the
 same business account. When you send from a document, you need permission
 to post there. For RCS, you need permission to edit the document.
+Without it, the message window explains the reason and hides **Send**, and
+the number card does not offer **SMS** or **Email**.
 Enter WhatsApp template variables as a JSON object such as
 `{"1": "Alex", "2": "Friday"}`. The numbers match the placeholders
 even when the second placeholder appears first in the text.
