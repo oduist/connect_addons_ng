@@ -575,16 +575,15 @@ class Booking(models.Model):
                         worker = api.Environment(cr, SUPERUSER_ID, {})[BOOKING]
                         worker.browse(claim[0])._submit_sms(claim[1], fields.Datetime.now())
 
-        if processed and self.env.context.get('ir_cron_progress_id'):
+        if processed:
             # The scheduler's original transaction cannot see committed worker progress.
             with self.env.registry.cursor() as cr:
                 worker = api.Environment(cr, SUPERUSER_ID, {})[BOOKING]
                 remaining = worker.search_count([
                     ('sms_state', '=', 'scheduled'), ('sms_due', '<=', fields.Datetime.now())])
-            if release.version_info[0] >= 19:
-                self.env['ir.cron']._commit_progress(processed, remaining=remaining)
-            else:
-                self.env['ir.cron']._notify_progress(done=processed, remaining=remaining)
+            if remaining:
+                # Cron jobs report no progress before Odoo 18. Request the next run directly.
+                self.env.ref('connect_telnyx_calendar.cron_telnyx_booking_sms').sudo()._trigger()
 
     @api.model
     def _delivery_event(self, data):

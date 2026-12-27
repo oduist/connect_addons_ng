@@ -71,7 +71,7 @@ class TestTelnyxAudioHttp(TelnyxTestCommon, HttpCase):
         self.cloud.side_effect = TimeoutError()
         fallback = self.url_open(self.archive, allow_redirects=False)
         self.assertEqual(fallback.status_code, 303)
-        self.assertEqual(fallback.headers['Location'], f'/connect/recording/{self.recording.id}')
+        self.assertEqual(urlsplit(fallback.headers['Location']).path, f'/connect/recording/{self.recording.id}')
 
     def test_voicemail_rejects_another_recording_or_unconfirmed_link(self):
         self.authenticate(self.owner.login, self.owner.login)

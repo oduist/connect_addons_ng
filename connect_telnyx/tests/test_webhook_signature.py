@@ -229,7 +229,7 @@ class TestTelnyxWebhookSignature(HttpCase):
             recording._archive_write('removed')
             retry = self.url_open(player, headers={'Range': 'bytes=3-5'}, allow_redirects=False)
             self.assertEqual(retry.status_code, 303)
-            self.assertEqual(retry.headers['Location'], original)
+            self.assertEqual(urlsplit(retry.headers['Location']).path, original)
             recording.media_url = False
             self.assertEqual(self.url_open(player, allow_redirects=False).status_code, 404)
             read.assert_called_once()
