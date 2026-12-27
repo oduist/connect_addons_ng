@@ -411,11 +411,16 @@ class TestNumberPort(TelnyxTestCommon):
         self.port.action_refresh()
         wizard = self.form('loa')
         wizard.document = b'JVBERi0xLjQ='
+        settings = self.env['connect.settings'].sudo().search([], limit=1)
+        settings.write({'telnyx_lookup_access': 'user', 'telnyx_lookup_cnam': True})
+        settings._store_lookup_page({'date': '2026-01-10', 'checks': {}})
         self.env.flush_all()
         self.env.cr.execute((Path(__file__).parents[1] / 'data' / 'neutralize.sql').read_text())
         self.env.invalidate_all()
         self.assertFalse(wizard.exists())
         self.assertTrue(self.port.exists())
+        self.assertFalse(settings.telnyx_lookup_access or settings.telnyx_lookup_cnam or settings.telnyx_lookup_book)
+        self.assertEqual(settings.telnyx_lookup_limit, 20)
 
     def test_documents_and_windows(self):
         self.enable()

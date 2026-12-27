@@ -1,5 +1,6 @@
 /** @odoo-module **/
 "use strict"
+import {sprintf} from "@web/core/utils/strings"
 import {subscribe, unsubscribe} from "@connect/services/active_calls/bus"
 import {ConnectBrand} from "@connect/components/brand/brand"
 import {syncHold, toggleHold, withHeldLine} from "./hold"
@@ -462,7 +463,7 @@ export class Phone extends Component {
                     await this.orm.call('connect.settings', 'telnyx_originate_selected', [
                         props.phone, props.model || false, props.resId || false,
                     ], {telnyx_method: method.id})
-                    this.notification.add(_t("Answer %s to connect the call.", method.name), {type: 'info'})
+                    this.notification.add(sprintf(_t("Answer %s to connect the call."), method.name), {type: 'info'})
                     return
                 }
             } catch (error) {
@@ -1180,7 +1181,7 @@ export class Phone extends Component {
         }
         const description = error && (error.description || error.message)
         return description
-            ? _t("Phone error: %s", description)
+            ? sprintf(_t("Phone error: %s"), description)
             : _t("The phone call could not be started.")
     }
 
@@ -1423,7 +1424,7 @@ export class Phone extends Component {
                 return
             }
             this.dialog.add(ConfirmationDialog, {
-                title: _t("Call %s with a voice check?", number),
+                title: sprintf(_t("Call %s with a voice check?"), number),
                 body: _t("Confirm you have permission for Telnyx to analyze the other person's speech. Charges may apply. The call continues even if the check is unavailable. The result cannot confirm identity."),
                 confirmLabel: _t("I have permission, call"),
                 confirm: () => this._confirmVoiceCheck(input, number, country),

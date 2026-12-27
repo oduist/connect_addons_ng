@@ -17,8 +17,8 @@ IPV6_SET_SUFFIX = "6"
 # iptables chain
 IPTABLES_CHAIN = "connect_fw_voip"
 
-# Hardcoded User-Agent substrings that get the kernel-level string match
-# treatment — instant DROP regardless of trust.
+# Hardcoded User-Agent substrings dropped by a kernel-level string match.
+# The match runs after the ipset rules, so trusted IPs are not affected.
 UA_BLACKLIST = (
     "VaxSIPUserAgent",
     "friendly-scanner",

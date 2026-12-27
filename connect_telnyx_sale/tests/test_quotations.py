@@ -105,6 +105,24 @@ class TestEmployeeQuotes(SalesCase, HttpCase):
             self.assertFalse(self.tool('send_quotation', code='012345', **self.selection)['ok'])
         self.assertEqual(len(self.verifications), 2)
 
+    def test_email_code_follows_login_after_an_earlier_call(self):
+        tools = {'list_pending_quotations', 'get_quotation_details', 'call_quotation_customer', 'send_quotation'}
+        self.assertLessEqual(tools, self.assistant._local_voice_writes())
+        earlier = self.env['connect.call'].create({
+            'caller': self.call.caller, 'called': self.call.called, 'direction': 'incoming', 'status': 'completed'})
+        earlier.sudo()._store_voice_state(telnyx_employee_session={
+            'closed': True, 'sms': [fields.Datetime.to_string(fields.Datetime.now() - timedelta(minutes=20))]})
+        self.assertEqual(self.tool('send_quotation', **self.selection)['recipient'], self.partner.email)
+        # The sign-in SMS of this call is seconds old, yet its first approval needs no pause.
+        self.assertEqual(self.tool('send_quotation', request_code=True, **self.selection)['status'], 'code_sent')
+        self.assertEqual(len(self.verifications), 2)
+        later = fields.Datetime.now() + timedelta(seconds=190)
+        with patch.object(fields.Datetime, 'now', return_value=later):
+            self.assertEqual(self.tool('send_quotation', **self.selection)['recipient'], self.partner.email)
+            # The earlier call, this sign-in and this approval spent the hourly allowance.
+            self.assertEqual(self.tool('send_quotation', request_code=True, **self.selection)['error'], 'sms_limit')
+        self.assertEqual(len(self.verifications), 2)
+
     def test_renew_expired_code_after_reconfirming_recipient(self):
         self.assertEqual(self.tool('send_quotation', **self.selection)['recipient'], self.partner.email)
         self.assertTrue(self.tool('send_quotation', request_code=True, **self.selection)['ok'])

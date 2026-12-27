@@ -10,6 +10,19 @@ account changes before sending messages or repeating a tool action.
 For employee calls, preserve [identity checks](../specs/decisions/130-telnyx-employee-assistant.md).
 Run affected Node suites for changes to web phone behavior.
 
+## Porting to 16.0
+
+Odoo stores company-dependent fields as `ir.property` rows before 18. When you
+port a change from 19.0:
+
+- Do not declare such a field `readonly`. Without an inverse its value is
+  silently dropped. Guard it in `write()` and in the view.
+- Add a default as an `ir.property` record in `data/properties.xml`.
+- Clear it through `ir_property` in `data/neutralize.sql`.
+
+Stock quantities read the `warehouse` context key, not `warehouse_id`, and cron
+jobs have no progress API: call `_trigger()` when a backlog remains.
+
 ## Debugging a call
 
 A Telnyx call leaves three independent trails: the Odoo ledger, the Odoo debug

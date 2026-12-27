@@ -129,7 +129,9 @@ class Number(models.Model):
         if caller_number:
             partner = self.env['res.partner'].get_partner_by_number(
                 caller_number)
-            caller_name = partner.display_name if partner else ''
+            # FreeSWITCH expands ${...} in action data, including API calls.
+            # Contact names can come from outside, so keep them literal.
+            caller_name = (partner.display_name or '').replace('$', '') if partner else ''
 
         return self.env['connect.freeswitch.template'].render('dialplan_inbound_did', {
             'number_regex': number_regex,

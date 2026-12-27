@@ -50,12 +50,16 @@ class TestCdrParseDirection(TransactionCase):
         cls.ctrl = FreeSwitchCDRController()
 
     def test_rejected_bridge_only_overrides_unanswered_normal_clearing(self):
-        for epoch, expected in [('0', 'CALL_REJECTED'), ('123', 'NORMAL_CLEARING')]:
+        for disposition, epoch, expected in [
+                ("CALL_REJECTED", "0", "CALL_REJECTED"),
+                ("NO_ANSWER", "0", "NO_ANSWER"),
+                ("SUCCESS", "0", "NORMAL_CLEARING"),
+                ("CALL_REJECTED", "123", "NORMAL_CLEARING")]:
             xml = _cdr_xml("inbound").replace(
                 '</variables>',
                 '<hangup_cause>NORMAL_CLEARING</hangup_cause>'
-                '<originate_disposition>CALL_REJECTED</originate_disposition>'
-                '<answer_epoch>%s</answer_epoch><billsec>0</billsec></variables>' % epoch)
+                '<originate_disposition>%s</originate_disposition>'
+                '<answer_epoch>%s</answer_epoch><billsec>0</billsec></variables>' % (disposition, epoch))
             self.assertEqual(self.ctrl._parse_cdr_xml(xml)['hangup_cause'], expected)
 
     def test_parses_outgoing_variable(self):
