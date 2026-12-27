@@ -100,7 +100,13 @@ def bootstrap(settings):
     # A power failure halfway through activation must boot the known-good revision.
     # Older revisions predate versioned feature files.
     Features().write(HOME / 'stable', missing_only=True)
-    switch('current', (HOME / 'stable').resolve())
+    stable = (HOME / 'stable').resolve()
+    switch('current', stable)
+    # A killed activation never reached its own cleanup. These directories
+    # hold SIP credentials and audio.
+    for path in HOME.glob('revision-*'):
+        if path.name != stable.name and path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path, ignore_errors=True)
 
 
 def switch(name, path):
