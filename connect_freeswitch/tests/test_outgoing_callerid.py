@@ -67,6 +67,8 @@ class TestOutgoingRouteCallerId(TransactionCase):
         self.assertIn(
             'data="effective_caller_id_name="', xml,
             "caller-id name must be explicitly blanked on the outbound leg")
+        self.assertIn('data="[origination_caller_id_name=_undef_]sofia/gateway/', xml,
+                      "the name sent by the phone must not be used instead")
         self.assertNotIn(
             "Céline", xml, "internal friendly_name must not reach the dialplan")
         self.assertNotIn("Rochat", xml)
