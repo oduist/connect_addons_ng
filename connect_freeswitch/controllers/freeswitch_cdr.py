@@ -112,6 +112,9 @@ class FreeSwitchCDRController(http.Controller):
         # Hangup cause
         hangup_cause = self._xml_text(root, './/hangup_cause', 'NORMAL_CLEARING')
 
+        never_answered = (
+            direction == 'outbound'
+            and self._xml_text(root, './variables/answer_epoch') == '0')
         # With continue_on_fail, an unanswered bridge can end the caller's
         # dialplan normally even when the recipient declined or never answered.
         if direction == 'inbound' and hangup_cause == 'NORMAL_CLEARING':
@@ -121,6 +124,11 @@ class FreeSwitchCDRController(http.Controller):
                     and self._xml_text(root, './/times/answered_time', '0') == '0'
                     and self._xml_text(root, './variables/billsec', '0') == '0'):
                 hangup_cause = disposition
+                never_answered = True
+        # A provider can reject a call with a normal clearing cause. That must
+        # not turn a leg that nobody answered into a completed conversation.
+        if never_answered and hangup_cause in ('NORMAL_CLEARING', 'NORMAL_UNSPECIFIED'):
+            hangup_cause = 'NO_ANSWER'
 
         # Duration - prefer billsec, fallback to calculation from times
         duration = 0
