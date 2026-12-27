@@ -4,7 +4,7 @@
         <field name="name">connect.telnyx.rcs_agent.tree</field>
         <field name="model">connect.telnyx.rcs_agent</field>
         <field name="arch" type="xml">
-            <list>
+            <list create="0">
                 <field name="agent_name"/>
                 <field name="agent_id"/>
                 <field name="enabled"/>
@@ -17,7 +17,7 @@
         <field name="name">connect.telnyx.rcs_agent.form</field>
         <field name="model">connect.telnyx.rcs_agent</field>
         <field name="arch" type="xml">
-            <form>
+            <form create="0" duplicate="0">
                 <header>
                     <button name="action_sync" string="Sync" type="object" class="btn-primary" groups="connect.group_admin"/>
                 </header>

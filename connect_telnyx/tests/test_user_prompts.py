@@ -2,6 +2,7 @@
 """User TTS prompt rendering: language/voice Say attributes (ADR-037)."""
 from jinja2.exceptions import SecurityError
 
+from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
 from ..models.texml_response import VoiceResponse
@@ -21,6 +22,32 @@ class TestTelnyxUserPrompts(TelnyxTestCommon):
             greeting_message='Welcome to my line',
             voicemail_prompt='Leave a message for {{ user.name }}.',
         )
+
+    def _store_prompt(self, prompt):
+        """Keep a prompt from before the validation."""
+        self.env.flush_all()
+        self.env.cr.execute('UPDATE connect_user SET voicemail_prompt = %s WHERE id = %s', [prompt, self.user.id])
+        self.user.invalidate_recordset(['voicemail_prompt'])
+
+    def test_broken_voicemail_prompt_is_refused_on_save(self):
+        for prompt, message in (
+                ('Hi\n{{ user.name', 'line 2'), ('{% if user.name %}Hi', 'line 1'), ('{{ user.name|nofilter }}', 'nofilter'),
+                ('{{ user.sudo().name }}', 'only read fields'), ('{{ user.env.cr }}', 'only read fields'),
+                ('{% if user.voice %}{{ user.user.partner_id.unlink() }}{% endif %}', 'only read fields'),
+                ('{% set me = user %}{{ me.sudo() }}', 'only read fields'),
+                ('{{ user.write.__globals__["x"] }}', 'only read fields')):
+            with self.subTest(prompt=prompt), self.assertRaisesRegex(ValidationError, message), \
+                    self.env.cr.savepoint():
+                self.user.voicemail_prompt = prompt
+        # A text method and an empty value are fine. A call can start before every field is set.
+        for prompt in ('{{ user.name.upper() }}', '{{ user.user.partner_id.name }}', '{{ user.voice + "!" }}', False):
+            self.user.voicemail_prompt = prompt
+            self.assertEqual(self.user.voicemail_prompt, prompt)
+
+    def test_stored_broken_prompt_does_not_block_other_changes(self):
+        self._store_prompt('{{ user.name')
+        self.user.write({'greeting_message': 'Hello', 'voicemail_enabled': True})
+        self.assertEqual(self.user.greeting_message, 'Hello')
 
     def test_greeting_default_language_and_voice(self):
         response = VoiceResponse()
@@ -53,20 +80,20 @@ class TestTelnyxUserPrompts(TelnyxTestCommon):
         self.assertEqual([element.tag for element in response.element], ['Record'])
 
     def test_voicemail_prompt_cannot_reach_python_internals(self):
-        self.user.voicemail_prompt = '{{ user.write.__globals__["x"] }}'
+        self._store_prompt('{{ user.write.__globals__["x"] }}')
         with self.assertRaises(SecurityError):
             self.user.telnyx_render_voicemail_prompt()
 
     def test_voicemail_prompt_cannot_reach_the_orm(self):
         for prompt in ('{{ user.env["res.users"].sudo().search([]) }}', '{{ user.sudo().unlink() }}'):
-            self.user.voicemail_prompt = prompt
+            self._store_prompt(prompt)
             with self.subTest(prompt=prompt), self.assertRaises(SecurityError):
                 self.user.telnyx_render_voicemail_prompt()
         self.assertTrue(self.user.exists())
 
     def test_broken_voicemail_prompt_still_records(self):
         for prompt in ('{{ user.name', '{{ user.sudo() }}', '{{ user.name + 1 }}', '{{ 1 / 0 }}'):
-            self.user.voicemail_prompt = prompt
+            self._store_prompt(prompt)
             response = VoiceResponse()
             with self.subTest(prompt=prompt), self.assertLogs(
                     'odoo.addons.connect_telnyx.models.user', level='ERROR'):

@@ -19,7 +19,10 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="action_open_designer" type="object" string="Flow Designer" class="btn-primary"/>
+                    <button name="action_open_designer" type="object" string="Flow Designer" class="btn-primary"
+                            groups="connect.group_admin"/>
+                    <button name="action_open_designer" type="object" string="Flow Designer" class="btn-primary"
+                            groups="!connect.group_admin" invisible="not published_version_id"/>
                     <field name="published_version_id" readonly="1" invisible="not published_version_id" options="{'no_open': True}"/>
                 </header>
                 <sheet>
