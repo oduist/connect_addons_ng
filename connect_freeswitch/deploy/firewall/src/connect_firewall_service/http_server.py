@@ -28,6 +28,7 @@ from .constants import (
     IPSET_AUTHENTICATED,
     IPSET_BANNED,
     IPSET_BLACKLIST,
+    IPSET_EXPIRE_LONG,
     IPSET_WHITELIST,
 )
 from .esl import ESLClient
@@ -192,6 +193,9 @@ def build_app(
             return {"removed": False}
         if not ipset_manager.del_entry(set_for(IPSET_BANNED, ip), ip, missing_ok=False):
             return {"removed": False}
+        # A challenge handled after the ban leaves a default-deny entry
+        # that would keep the released IP blocked.
+        ipset_manager.del_entry(set_for(IPSET_EXPIRE_LONG, ip), ip)
         odoo.enqueue_event({
             "event_type": "manual_unban_applied",
             "ip": ip,

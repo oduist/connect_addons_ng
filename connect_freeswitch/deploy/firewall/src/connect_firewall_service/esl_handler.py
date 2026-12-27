@@ -5,7 +5,7 @@ The mapping is the FreeSWITCH equivalent of the Asterisk reference:
   * ``sofia::register_attempt`` / ``sofia::pre_register`` with no
     successful auth-result yet -> the IP gets a 30-second pass through
     ``expire_short`` plus a 24-hour default-deny entry in
-    ``expire_long``;
+    ``expire_long``. Further unanswered challenges do not extend the pass;
   * ``sofia::register`` (a successful registration) -> the IP enters
     ``authenticated`` for 7 days and we drop the default-deny entry;
   * ``sofia::register_failure`` -> the IP enters ``banned`` for 24
@@ -41,15 +41,15 @@ logger = logging.getLogger(__name__)
 # Headers we try, in order, to find the remote SIP IP. Bare IP fields
 # come first (some sofia events expose ``Network-Ip``); after that we
 # fall back to parsing the Contact header where the public IP lives in
-# either ``received=<ip>`` (NAT case) or the URI host.
+# either ``received=<ip>`` (NAT case) or the URI host. The From host is
+# never used: the sender chooses it, so it could get another IP banned.
 _IP_HEADER_CANDIDATES = (
     # Channel-variable form (lower-case, underscores) — used by
     # sofia::wrong_call_state and several other CUSTOM events.
-    "network_ip", "remote_ip", "sip_from_host", "sip_contact_host",
-    # Header-style form some sofia builds expose for register events.
+    "network_ip", "remote_ip",
+    # Header-style form sofia exposes for register events.
     "Network-Ip", "Network-IP", "network-ip",
     "Remote-IP", "Remote-Ip", "remote-ip",
-    "From-Host", "from-host",
 )
 
 _IPV4_RE = re.compile(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b")
@@ -96,10 +96,13 @@ def _extract_ip(event: Mapping[str, str]) -> Optional[str]:
                     return ip
     # Fall back to the Contact header. NAT'ed clients put the public IP
     # in ``received=``; non-NAT clients put it straight in the URI.
-    for key in ("contact", "Contact"):
+    for key in ("contact", "Contact", "sip_contact_host"):
         val = event.get(key)
         if not val:
             continue
+        ip = _parse_candidate(val)
+        if ip:
+            return ip
         for regex in (_RECEIVED_RE, _SIP_HOST_RE, _SIP_HOST6_RE):
             m = regex.search(val)
             if m:
@@ -264,10 +267,13 @@ class ESLHandler:
             return
 
         if subclass in ("sofia::register_attempt", "sofia::pre_register"):
-            ipset_manager.add_entry(
-                set_for(IPSET_EXPIRE_SHORT, ip), ip, comment=comment,
-                timeout=self.settings.firewall_expire_short_timeout,
-            )
+            # Only the first challenge opens the pass. Renewing it would let
+            # a scanner that never answers stay accepted indefinitely.
+            if not ipset_manager.is_member(set_for(IPSET_EXPIRE_LONG, ip), ip):
+                ipset_manager.add_entry(
+                    set_for(IPSET_EXPIRE_SHORT, ip), ip, comment=comment,
+                    timeout=self.settings.firewall_expire_short_timeout,
+                )
             ipset_manager.add_entry(
                 set_for(IPSET_EXPIRE_LONG, ip), ip, comment=comment,
                 timeout=self.settings.firewall_expire_long_timeout,
