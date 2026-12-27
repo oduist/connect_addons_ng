@@ -33,8 +33,12 @@ HANGUP_CAUSE_MAP = {
 
 
 def clean_dialstring_name(name):
-    """Drop originate metacharacters from a display name (ADR-140)."""
-    return re.sub(r"""[${}\[\]<>,&|'"\\]""", '', name or '')
+    """Drop originate metacharacters from a display name (ADR-140).
+
+    The colon is one of them: ":_:" starts another originate target, even
+    inside a quoted variable.
+    """
+    return re.sub(r"""[${}\[\]<>,&|'"\\:]""", '', name or '')
 
 
 class Call(models.Model):
@@ -163,7 +167,9 @@ class Call(models.Model):
         """
         settings = self.env['connect.settings']
 
-        number = re.sub(r'[\s()\-]', '', number or '')
+        # Dots are separators too, as in 01.23.45.67.89. A slash is not: it
+        # often separates two numbers, which must not be dialed as one.
+        number = re.sub(r'[\s()\-.]', '', number or '')
         if not number:
             raise UserError("No phone number provided.")
         # The number is interpolated into the FreeSWITCH originate
@@ -207,8 +213,7 @@ class Call(models.Model):
             connect_user, domain, caller_name or number, number)
 
         # Check if target is an internal extension
-        exten = self.env['connect.freeswitch.exten'].search(
-            [('number', '=', number)], limit=1)
+        exten = self.env['connect.freeswitch.exten']._find_by_dialed_number(number)
 
         # Caller ID for b-leg (what the called party sees)
         first_ep = endpoints[:1]
@@ -482,10 +487,12 @@ class Call(models.Model):
                     'channel': channel.id,
                     'call': channel.call.id if channel.call else False,
                     'partner': channel.partner.id if channel.partner else False,
-                    'duration': channel.duration,
                     'caller_number': channel.caller_number,
                     'called_number': channel.called_number,
                 })
+                # The upload stores the length of the audio when it can read it.
+                orphan_recordings.filtered(lambda rec: not rec.duration).write({
+                    'duration': channel.duration})
                 voicemail_recordings = orphan_recordings.filtered(
                     lambda rec: rec.source == 'freeswitch_voicemail'
                     and rec.recording_attachment

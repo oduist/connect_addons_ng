@@ -204,12 +204,16 @@ export class PhoneDialpad extends Component {
         return this.state.recordingState === "on" || this.state.recordingState === "starting";
     }
 
+    get canRecord() {
+        return this.props.callState === "active" && Boolean(this.getRecordingCallId());
+    }
+
     isRecordingButtonDisabled() {
-        return this.state.recordingBusy || !this.getRecordingCallId();
+        return this.state.recordingBusy || !this.canRecord;
     }
 
     getRecordingTitle() {
-        if (!this.getRecordingCallId()) {
+        if (!this.canRecord) {
             return _t("Recording unavailable");
         }
         if (this.state.recordingBusy) {

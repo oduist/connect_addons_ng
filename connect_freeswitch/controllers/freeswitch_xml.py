@@ -225,8 +225,10 @@ class FreeSwitchXMLController(http.Controller):
         cid_name = connect_user.name
         cid_num = connect_user.freeswitch_exten_number or (endpoints[0].auth_user if endpoints else '')
 
-        # Password: use webrtc_password or first endpoint's password (needed for FS XML structure)
-        password = connect_user.webrtc_password or (endpoints[0].auth_password if endpoints else '') or ''
+        # A login by extension number is checked against this password too, so a
+        # disabled web phone must not leave its old password valid.
+        password = connect_user.webrtc_password if connect_user.webrtc_enabled else ''
+        password = password or (endpoints[0].auth_password if endpoints else '') or ''
 
         return self._render_directory_user(
             xml_user_id=xml_user_id,
@@ -397,6 +399,7 @@ class FreeSwitchXMLController(http.Controller):
                 'freeswitch_webhook_token') or ''
             parts.append(Template._render('dialplan_valet_parking', {
                 'slot': parking_slot.exten,
+                'slot_regex': re.escape(parking_slot.exten),
                 'lot_name': 'default',
                 'webhook_url': webhook_url.rstrip('/'),
                 'webhook_token': webhook_token,
@@ -448,21 +451,11 @@ class FreeSwitchXMLController(http.Controller):
                 parts.append(fifo._generate_dialplan(params))
                 return ''.join(parts)
 
-        # Try exact extension match
-        exten = Exten.search([('number', '=', destination)], limit=1)
+        # Exact extension number first, then extension patterns
+        exten = Exten._find_by_dialed_number(destination)
         if exten:
             parts.append(exten._generate_dialplan(params))
             return ''.join(parts)
-
-        # Try regex pattern match against all extensions
-        all_extens = Exten.search([])
-        for ext in all_extens:
-            try:
-                if re.fullmatch(ext.number, destination):
-                    parts.append(ext._generate_dialplan(params))
-                    return ''.join(parts)
-            except re.error:
-                continue
 
         # Try outgoing routes
         OutgoingRoute = request.env['connect.freeswitch.outgoing_route'].sudo()
