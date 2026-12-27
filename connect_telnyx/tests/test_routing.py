@@ -1052,6 +1052,30 @@ class TestTelnyxChannelMapping(TelnyxTestCommon):
         result = str(user.telnyx_render(request=request))
         self.assertIn('callerId="+15550007777"', result)
 
+    def test_colleague_without_extension_presents_a_real_number(self):
+        office, personal = self.env['connect.telnyx.outgoing_callerid'].create([
+            {'number': '+12025550158', 'friendly_name': 'Office', 'is_default': True},
+            {'number': '+12025550159', 'friendly_name': 'Personal'}])
+        colleague = self._create_web_phone_user('telnyx_no_extension')
+        user = self._create_web_phone_user('telnyx_called_colleague')
+        request = {'From': 'sip:%s@sip.telnyx.com' % colleague.telnyx_client_username, 'To': '101'}
+        self.assertIn(f'callerId="{office.number}"', str(user.telnyx_render(request=request)))
+        colleague.telnyx_outgoing_callerid = personal
+        self.assertIn(f'callerId="{personal.number}"', str(user.telnyx_render(request=request)))
+        colleague.telnyx_outgoing_callerid = False
+        office.is_default = False
+        self.assertNotIn('callerId', str(user.telnyx_render(request=request)))
+
+    def test_provider_error_is_escaped_in_the_notification(self):
+        user = self._create_web_phone_user('telnyx_error_notice')
+        call = self.env['connect.call'].create({
+            'caller': '101', 'called': '+15550001111', 'direction': 'outgoing', 'caller_user': user.user.id})
+        channel = self.env['connect.channel'].create({
+            'sid': 'error-notice', 'call': call.id, 'caller_user': user.user.id})
+        with patch.object(type(self.env['connect.settings']), 'connect_notify') as notify:
+            self.env['connect.call']._notify_telnyx_error(channel, {'error_message': '<img src=x>'})
+        self.assertEqual(notify.call_args.kwargs['message'], '&lt;img src=x&gt;')
+
 
 @tagged('post_install', '-at_install')
 class TestTelnyxOutboundVoiceProfile(TelnyxTestCommon):

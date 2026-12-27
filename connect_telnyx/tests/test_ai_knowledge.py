@@ -159,3 +159,10 @@ class TestTelnyxKnowledge(TelnyxAssistantCommon):
         self.assertFalse(retrieval())
         with self.assertRaises(ValidationError):
             self.assistant.public_buckets = 'public-repairs,public-repairs'
+
+    def test_search_keeps_letters_that_casefold_would_expand(self):
+        self.article.write({'name': 'Wo ist die Werkstatt?', 'keywords': 'Hauptstraße'})
+        self.article.action_publish()
+        for query in ('Hauptstraße', 'hauptstraße OR'):
+            with self.subTest(query=query):
+                self.assertEqual(len(self._find(query)['answers']), 1)

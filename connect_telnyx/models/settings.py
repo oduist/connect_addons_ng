@@ -7,6 +7,7 @@ import re
 from urllib.parse import quote, urljoin
 from datetime import timedelta
 
+from markupsafe import escape
 import phonenumbers
 import requests
 from babel.core import Locale, UnknownLocaleError
@@ -422,6 +423,8 @@ class Settings(models.Model):
         return normalized
 
     def telnyx_sync_tts_voices(self):
+        # Model ACLs do not protect a public method that uses sudo().
+        self._telnyx_require_admin()
         self._sync_telnyx_tts_voices()
         action = self.env.ref("connect_telnyx.telnyx_settings_action")
         cache_key = fields.Datetime.now().strftime("%Y%m%d%H%M%S%f")
@@ -659,7 +662,8 @@ class Settings(models.Model):
                     warnings.append(title)
                     logger.warning('%s sync failed: %s', title, e)
                     self.connect_notify(
-                        "{} sync failed: {}".format(title, e),
+                        # The notification renders its message as trusted HTML.
+                        "{} sync failed: {}".format(title, escape(str(e))),
                         title="Sync Warning", warning=True, sticky=True)
             if not self._check_telnyx_outbound_destinations():
                 warnings.append("Outbound destinations")
@@ -855,7 +859,8 @@ class Settings(models.Model):
                 region = phonenumbers.region_code_for_number(parsed)
             except Exception:
                 region = None
-            if region:
+            # Non-geographic numbers such as +800 report 001, not a country.
+            if region and region != phonenumbers.REGION_CODE_FOR_NON_GEO_ENTITY:
                 regions.add(region)
         country = self.env.company.country_id.code
         if country:
@@ -896,7 +901,7 @@ class Settings(models.Model):
                 ', '.join(allowed), ', '.join(missing)))
         logger.warning(message)
         self.connect_notify(
-            message, title='Outbound Calls Blocked', warning=True, sticky=True)
+            str(escape(message)), title='Outbound Calls Blocked', warning=True, sticky=True)
         return False
 
     def _ensure_telnyx_messaging_profile(self):
@@ -945,7 +950,7 @@ class Settings(models.Model):
         return profile.data.id
 
     def compute_telnyx_sip_uri(self, user):
-        return "sip:{}".format(self.env.user.connect_user.telnyx_uri)
+        return "sip:{}".format(user.connect_user.telnyx_uri)
 
     @api.private
     def get_telnyx_external_call_route(self, number, callerId, status_url):

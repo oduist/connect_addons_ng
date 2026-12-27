@@ -11,6 +11,7 @@ from nacl.signing import SigningKey
 
 from odoo import fields, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.http.session import SESSION_ROTATION_INTERVAL, session_store
 from odoo.tests import HttpCase, new_test_user, tagged
 
 from odoo.addons.connect.system_parameters import set_system_param
@@ -103,6 +104,34 @@ class TestWebsiteCalls(TelnyxTestCommon):
             reset.assert_called_once()
             api.assert_not_called()
         self.assertFalse(self.settings.get_param('telnyx_website_connection'))
+
+    def test_account_change_is_not_blocked_by_guests_of_an_unreachable_account(self):
+        settings = self.settings.search([], limit=1)
+        self.guest.write({'credential_id': 'unreachable', 'connection': CONNECTION})
+
+        def reset(_settings):
+            self.number.unlink()
+
+        with patch.object(TelnyxAccountChange, '_telnyx_reset_bindings', autospec=True, side_effect=reset), \
+                patch.object(type(settings), '_telnyx_api_request') as api:
+            settings._telnyx_reset_bindings()
+            api.assert_not_called()
+        self.assertFalse(self.number.exists())
+        self.assertFalse(self.guest.exists())
+
+    def test_unverified_new_connection_is_kept_for_the_next_check(self):
+        settings = self.settings.search([], limit=1)
+        settings.telnyx_website_connection = False
+        with patch.object(type(settings), '_telnyx_require_admin'), \
+                patch.object(type(settings), '_telnyx_api_request',
+                             side_effect=[{'data': {'id': '451230009'}}, UserError('Timeout')]) as api:
+            action = settings.action_setup_website_calls()
+            self.assertEqual(action['params']['type'], 'warning')
+            self.assertEqual(settings.telnyx_website_connection, '451230009')
+            api.side_effect = UserError('Timeout')
+            with self.assertRaises(UserError):
+                settings.action_setup_website_calls()
+        self.assertEqual([c.args[0] for c in api.call_args_list], ['POST', 'GET', 'GET'])
 
     def test_blind_transfer_keeps_visitor_identity_on_the_employee_phone(self):
         target = self._create_web_phone_user('website_transfer')
@@ -401,6 +430,19 @@ class TestWebsiteCallHTTP(HttpCase):
         cls.params = {'AccountSid': ACCOUNT, 'CallSid': cls.guest.sid, 'Direction': 'outbound-api',
                       'CallStatus': 'in-progress', 'From': cls.phone, 'To': GUEST}
 
+    def fake_telnyx(self, method, path, **kwargs):
+        if path == 'credential_connections/' + CONNECTION:
+            return {'data': {'id': CONNECTION, 'active': True, 'sip_uri_calling_preference': 'unrestricted',
+                             'outbound': {'call_parking_enabled': True}}}
+        if path == 'telephony_credentials':
+            payload = kwargs['payload']
+            self.assertEqual(payload['connection_id'], CONNECTION)
+            return {'data': {'resource_id': 'connection:' + CONNECTION, 'expires_at': payload['expires_at'],
+                             'sip_username': 'guest-B', 'id': 'browser-session'}}
+        self.assertEqual(path, 'texml/Accounts/' + ACCOUNT + '/Calls')
+        self.assertTrue(kwargs['payload']['To'].startswith('sip:guest-B@sip.telnyx.com?'))
+        return {'sid': 'v3:visitor-B'}
+
     def test_public_page_session_and_invitation(self):
         page = self.url_open('/contactus')
         self.assertIn('data-number="' + self.phone + '"', page.text)
@@ -409,20 +451,7 @@ class TestWebsiteCallHTTP(HttpCase):
         def post(action, **data):
             return self.url_open('/telnyx/website/' + action, data=dict(data, csrf_token=csrf))
 
-        def fake_telnyx(method, path, **kwargs):
-            if path == 'credential_connections/' + CONNECTION:
-                return {'data': {'id': CONNECTION, 'active': True, 'sip_uri_calling_preference': 'unrestricted',
-                                 'outbound': {'call_parking_enabled': True}}}
-            if path == 'telephony_credentials':
-                payload = kwargs['payload']
-                self.assertEqual(payload['connection_id'], CONNECTION)
-                return {'data': {'resource_id': 'connection:' + CONNECTION, 'expires_at': payload['expires_at'],
-                                 'sip_username': 'guest-B', 'id': 'browser-session'}}
-            self.assertEqual(path, 'texml/Accounts/' + ACCOUNT + '/Calls')
-            self.assertTrue(kwargs['payload']['To'].startswith('sip:guest-B@sip.telnyx.com?'))
-            return {'sid': 'v3:visitor-B'}
-
-        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=fake_telnyx) as api, \
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.fake_telnyx) as api, \
                 patch.object(type(self.settings), 'get_telnyx_client') as client:
             client.return_value.telephony_credentials.create_token.return_value = 'browser-login'
             self.assertEqual(post('session', number=self.phone).status_code, 400)
@@ -438,6 +467,39 @@ class TestWebsiteCallHTTP(HttpCase):
             self.assertEqual(post('invite', ticket=guest['ticket']).json(), {'error': 'expired'})
             self.assertEqual(post('state', ticket=guest['ticket']).json(), {'state': 'connecting'})
             self.assertEqual(api.call_count, 3)
+
+    def test_cached_public_pages_follow_the_number(self):
+        shown = 'data-number="' + self.phone + '"'
+        self.assertIn(shown, self.url_open('/contactus').text)
+        self.number.action_pause_inbound()
+        self.assertNotIn(shown, self.url_open('/contactus').text)
+        self.number.action_resume_inbound()
+        self.assertIn(shown, self.url_open('/contactus').text)
+        self.number.website_ids = False
+        self.assertNotIn(shown, self.url_open('/contactus').text)
+        self.number.website_ids = self.site
+        self.assertIn(shown, self.url_open('/contactus').text)
+        self.number.unlink()
+        self.assertNotIn(shown, self.url_open('/contactus').text)
+
+    def test_signed_in_session_rotation_keeps_the_invitation(self):
+        new_test_user(self.env, 'website-rotation', groups='base.group_portal', password='website-rotation')
+        self.authenticate('website-rotation', 'website-rotation')
+        page = self.url_open('/contactus')
+        csrf = re.search(r"""csrf_token:\s*['"]([^'"]+)""", page.text).group(1)
+        session = session_store().get(self.session.sid)
+        session['create_time'] -= SESSION_ROTATION_INTERVAL
+        session_store().save(session)
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.fake_telnyx), \
+                patch.object(type(self.settings), 'get_telnyx_client') as client:
+            client.return_value.telephony_credentials.create_token.return_value = 'browser-login'
+            response = self.url_open('/telnyx/website/session', data={'csrf_token': csrf})
+            rotated = response.cookies['session_id']
+            self.assertNotEqual(rotated, self.session.sid)
+            self.assertEqual(self.opener.cookies['session_id'], rotated)
+            result = self.url_open('/telnyx/website/invite', data={
+                'ticket': response.json()['ticket'], 'csrf_token': csrf}).json()
+            self.assertEqual(set(result), {'invite'})
 
     def hook(self, kind, data, signed=True, extra='', url=None):
         body = (urlencode(data) + extra).encode()

@@ -146,7 +146,8 @@ out of proxy analytics and logs.
 Use **Retrieve and expire Telnyx MMS files** to process incoming files and
 remove temporary copies from masked outgoing messages. It runs once a
 minute and uses the configured account to fetch validated Telnyx media
-without redirects. Incomplete or unsupported batches show **Files
+without redirects. It retries connection errors and temporary Telnyx
+failures for one hour. Incomplete or unsupported batches show **Files
 unavailable**. No incoming files are fetched for masked messages.
 
 Odoo commits the receipt before the outbound request. A lost provider
