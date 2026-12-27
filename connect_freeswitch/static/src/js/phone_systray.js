@@ -101,6 +101,7 @@ export class PhoneDialpad extends Component {
             await this.props.vertoClient.call(destination);
         } catch (error) {
             console.error("Call failed:", error);
+            this._notifyCallFailed();
         }
     }
 
@@ -111,7 +112,15 @@ export class PhoneDialpad extends Component {
             await this.props.vertoClient.answer();
         } catch (error) {
             console.error("Answer failed:", error);
+            this._notifyCallFailed();
         }
+    }
+
+    _notifyCallFailed() {
+        this.notification.add(
+            _t("The call could not be connected. Check your microphone and the phone status."),
+            { type: "danger" },
+        );
     }
 
     async onHangup() {

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import logging
 import re
+import secrets
 from urllib.parse import quote
 
 from markupsafe import Markup, escape
@@ -246,7 +247,8 @@ class FreeSwitchXMLController(http.Controller):
         Template = request.env['connect.freeswitch.template'].sudo()
         user_xml = Template._render('directory_user', {
             'xml_user_id': xml_user_id,
-            'password': password,
+            # mod_sofia accepts any login whose directory password is empty.
+            'password': password or secrets.token_urlsafe(32),
             'dial_string': dial_string,
             'cid_name': cid_name,
             'cid_num': cid_num,

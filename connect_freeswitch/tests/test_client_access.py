@@ -2,6 +2,8 @@
 """Access of ordinary users to the web phone and the PBX configuration."""
 import json
 
+from lxml import etree
+
 from odoo.exceptions import AccessError
 from odoo.tests import HttpCase, new_test_user, tagged
 
@@ -32,6 +34,23 @@ class TestClientAccess(HttpCase):
             records = self.env['connect.freeswitch.%s' % model]
             with self.assertRaises(AccessError):
                 records.with_user(self.user).search([], limit=1).read(['name'])
+
+    def test_only_admins_can_assign_extensions(self):
+        admin = new_test_user(
+            self.env, login='fs_client_admin',
+            groups='base.group_user,connect.group_admin')
+        for view, button in (
+                ('view_freeswitch_callflow_form', 'create_extension'),
+                ('view_connect_user_form_freeswitch', 'create_freeswitch_extension')):
+            view = self.env.ref('connect_freeswitch.%s' % view)
+            form = view.inherit_id or view
+            for user, visible in ((self.user, False), (admin, True)):
+                arch = etree.fromstring(self.env[view.model].with_user(
+                    user).fields_view_get(form.id, 'form')['arch'])
+                # Odoo 15 keeps a group-restricted node and makes it invisible.
+                modifiers = json.loads(
+                    arch.find('.//button[@name="%s"]' % button).get('modifiers') or '{}')
+                self.assertEqual(modifiers.get('invisible') is not True, visible)
 
     def test_routing_works_without_model_access(self):
         route = self.env['connect.freeswitch.outgoing_route'].with_user(

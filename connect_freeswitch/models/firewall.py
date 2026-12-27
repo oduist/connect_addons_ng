@@ -8,6 +8,7 @@ from urllib.parse import quote
 import requests
 
 from odoo import _, api, fields, models, release
+from odoo.addons.connect import compat
 from odoo.exceptions import UserError, ValidationError
 
 logger = logging.getLogger(__name__)
@@ -460,6 +461,8 @@ class FirewallAgent(models.Model):
         returned — the service must already know it (the very same
         token authenticated this request).
         """
+        # Settings are read with sudo() below, so check the caller here.
+        compat.check_access(self.browse(), "read")
         settings = self.env["connect.settings"].sudo()
         keys = [
             "firewall_enabled",

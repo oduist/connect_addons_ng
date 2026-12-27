@@ -230,3 +230,63 @@ test("reconnecting continues after a long outage", () => {
     assert.ok(client.reconnectTimer);
     client._clearReconnectTimer();
 });
+
+test("a rejected login is retried with refreshed credentials", async () => {
+    globalThis.WebSocket ??= { OPEN: 1 };
+    for (const unavailable of [false, true]) {
+        const client = new VertoClient({
+            login: "agent7",
+            password: "old",
+            refreshCredentials: async () => {
+                if (unavailable) throw new Error("Odoo is restarting");
+                return { login: "agent7", password: "new" };
+            },
+        });
+        client.ws = { readyState: WebSocket.OPEN };
+        client.maxReconnectDelay = 1;
+        client._startHeartbeat = () => {};
+        const passwords = [];
+        client._sendRpc = async (method, { passwd }) => {
+            passwords.push(passwd);
+            if (passwords.length === 1) throw new Error("rejected");
+        };
+        await assert.rejects(client._startSession());
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert.deepEqual(passwords, ["old", unavailable ? "old" : "new"]);
+        assert.equal(client.state, "registered");
+        assert.equal(client.loginRetryTimer, null);
+    }
+});
+
+test("a lost connection stops an incoming call but keeps an active one", async () => {
+    const saved = globalThis.WebSocket;
+    globalThis.WebSocket = class { static OPEN = 1; };
+    try {
+        for (const state of ["incoming", "active"]) {
+            const client = new VertoClient({});
+            const connecting = assert.rejects(client.connect());
+            client.currentCall = { callId: "live" };
+            client._setCallState(state);
+            client.ws.onclose({ code: 1006 });
+            client._clearReconnectTimer();
+            await connecting;
+            assert.equal(client.callState, state === "active" ? "active" : "idle");
+        }
+    } finally {
+        globalThis.WebSocket = saved;
+    }
+});
+
+test("dialing does not replace a call that is being auto-answered", async () => {
+    const client = phone();
+    client.currentCall = { callId: "in", answering: true };
+    await assert.rejects(client.call("123"));
+    assert.equal(client.getCallId(), "in");
+});
+
+test("TURN servers without credentials do not break the ICE configuration", () => {
+    const stun = { urls: "stun:stun.example.com" };
+    const relay = { urls: "turn:turn.example.com", username: "u", credential: "c" };
+    const client = new VertoClient({ iceServers: [stun, { urls: "turn:turn.example.com" }, relay] });
+    assert.deepEqual(client.iceServers, [stun, relay]);
+});

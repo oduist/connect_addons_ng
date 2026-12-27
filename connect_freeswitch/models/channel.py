@@ -27,6 +27,16 @@ class Channel(models.Model):
     # The shared ledger does not say which provider owns a leg.
     freeswitch_leg = fields.Boolean(readonly=True, copy=False)
 
+    def _ready_for_registration(self):
+        """Wait until the legs of one FreeSWITCH call have joined (ADR-137)."""
+        ready = super()._ready_for_registration()
+        if not ready or not self.freeswitch_leg:
+            return ready
+        if self.parent_sid and not self.parent_channel:
+            return False
+        return not self.search([
+            ('parent_channel', '=', self.id), ('call', '!=', self.call.id)], limit=1)
+
     @api.model
     def _freeswitch_clean_var(self, value):
         value = (value or '').strip()

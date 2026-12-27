@@ -25,6 +25,7 @@ export class ParkingPanel extends Component {
             loading: false,
         });
 
+        this.busy = false;
         this._onParkingChanged = () => this._refreshSlots();
 
         onWillStart(async () => {
@@ -66,10 +67,16 @@ export class ParkingPanel extends Component {
     }
 
     async onSlotClick(slot) {
-        if (slot.is_occupied) {
-            await this._unpark(slot);
-        } else if (this.hasActiveCall) {
-            await this._park(slot);
+        if (slot.is_occupied || this.hasActiveCall) {
+            // Retrieval answers only after the user picks up. A second click
+            // would ring again and park the user in the emptied slot.
+            if (this.busy) return;
+            this.busy = true;
+            try {
+                await (slot.is_occupied ? this._unpark(slot) : this._park(slot));
+            } finally {
+                this.busy = false;
+            }
         } else {
             this.notification.add(
                 _t("No active call to park. Connect first, then press Park on a free slot."),

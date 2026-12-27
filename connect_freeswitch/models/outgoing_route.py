@@ -3,6 +3,8 @@ import re
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
+from .call import clean_dialstring_name
+
 logger = logging.getLogger(__name__)
 
 
@@ -55,6 +57,11 @@ class FreeSwitchOutgoingRoute(models.Model):
             'Caller-Destination-Number', '')
         route = self._matching_route(destination)
         if not route:
+            return ''
+        if clean_dialstring_name(destination) != destination:
+            # A pattern without a final $ also matches a trailing ${...} or a
+            # second bridge target, which FreeSWITCH would execute (ADR-140).
+            logger.warning("Refusing outgoing destination with dialstring metacharacters")
             return ''
 
         # Resolve the calling user's configured outgoing CallerID so the
