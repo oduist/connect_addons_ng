@@ -20,6 +20,8 @@ received late keeps its original start time when the core supports it.
    Twilio browser or SIP phone in priority order.
    It bypasses the operator's usual follow-me stages and voicemail. Choose
    a test number first. If the operator does not answer, the room closes.
+   If a conference cannot start, for example because the operator has no
+   enabled phone, the call follows the operator's ordinary route.
 4. For external calls initiated from Odoo, enable **External click-to-call**.
    The first call goes to the operator. Connect invites the customer only
    after the operator joins. Set a valid Twilio outbound caller ID.
