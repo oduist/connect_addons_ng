@@ -21,3 +21,18 @@ class TestHoldMusicConfig(TransactionCase):
         self.assertEqual(streams.get("moh"), "$${sounds_dir}/music/16000")
         with file_open("connect_freeswitch/deploy/docker-entrypoint.sh") as f:
             self.assertIn('mkdir -p "$SOUNDS_DIR/music/16000"', f.read())
+
+    def test_cdr_delivery_is_time_limited(self):
+        """mod_xml_cdr has no default limit and blocks the ended call's session."""
+        with file_open("connect_freeswitch/deploy/freeswitch/conf/"
+                       "autoload_configs/xml_cdr.conf.xml", "rb") as f:
+            params = {
+                node.get("name"): node.get("value")
+                for node in etree.parse(f).iter("param")
+            }
+        self.assertGreater(int(params.get("timeout", 0)), 0)
+
+    def test_startup_wait_accepts_any_odoo_certificate(self):
+        """The probe must not be stricter than mod_xml_curl."""
+        with file_open("connect_freeswitch/deploy/docker-entrypoint.sh") as f:
+            self.assertRegex(f.read(), r"until wget [^\n]*--no-check-certificate")
