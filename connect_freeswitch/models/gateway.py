@@ -18,8 +18,8 @@ class FreeSwitchGateway(models.Model):
     proxy = fields.Char(required=True, help='SIP proxy address (e.g. sip.provider.com)')
     username = fields.Char()
     # Upstream SIP trunk secret. Admin-only at the field level so the
-    # Connect User group and the public-webhook identity (both have model
-    # read on gateways) cannot pull it over RPC — a toll-fraud vector.
+    # public-webhook identity (which has model read on gateways) cannot
+    # pull it over RPC — a toll-fraud vector.
     # The sofia config render reads it via sudo() (freeswitch_xml.py).
     password = fields.Char(groups="connect.group_admin")
     register = fields.Boolean(default=True)
@@ -74,7 +74,9 @@ class FreeSwitchGateway(models.Model):
 
     def write(self, vals):
         result = super().write(vals)
-        self._reload_sofia_profile()
+        # Restarting the profile disturbs live traffic. Inbound IPs only feed the ACL.
+        if set(vals) - {'inbound_ips'}:
+            self._reload_sofia_profile()
         if 'inbound_ips' in vals or 'active' in vals:
             self._reload_acl()
         return result
@@ -136,7 +138,11 @@ class FreeSwitchGateway(models.Model):
             for line in (gw.inbound_ips or '').splitlines():
                 ip = line.strip()
                 if ip:
-                    result.append({'ip': ip, 'gateway': gw.name})
+                    # FreeSWITCH ignores an ACL node without a prefix length.
+                    result.append({
+                        'ip': str(ipaddress.ip_network(ip, strict=False)),
+                        'gateway': gw.name,
+                    })
         return result
 
     def generate_sofia_gateway_xml(self):

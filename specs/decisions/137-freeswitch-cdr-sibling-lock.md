@@ -149,3 +149,24 @@ never approaches it (CDRs fire at call end, not at call start).
   uncommitted state at that point.
 - Requires the FS dialplan to be regenerated on deployed installations
   after the template change.
+
+## Audio uploads
+
+A CDR holds the chain lock and a separate channel lock, in that order.
+An upload takes only the channel lock, since its filename identifies the
+leg and carries no chain information. Both refresh their database snapshot
+after acquiring locks and commit before releasing them. Roll back failed
+transactions before executing session unlocks so a pooled connection
+cannot retain a failed request's locks.
+
+## Legs without a chain variable
+
+Trunk routes, IVR ring groups and queues do not export `odoo_chain_id`. Such a
+leg locks its parent's UUID, which is the key of the parent's own CDR.
+`mod_fifo` rings members without an originating session, so those legs are
+posted even with `log-b-leg=false` and name the caller only in
+`fifo_bridge_uuid`. The parser treats that variable as the parent.
+
+A leg whose parent CDR is still missing does not register its temporary call
+in the chatter. The parent registers the joined call once, and a child that
+arrives later does not register it again.

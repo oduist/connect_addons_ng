@@ -20,6 +20,7 @@ export class VertoClient {
         this.rpcId = 1;
         this.pendingRequests = new Map();
         this.currentCall = null;
+        this.recoveringCallId = '';
         this.localStream = null;
         this.peerConnection = null;
         this.remoteAudio = null;
@@ -27,6 +28,8 @@ export class VertoClient {
         this.onStateChange = options.onStateChange || (() => {});
         this.onCallStateChange = options.onCallStateChange || (() => {});
         this.onError = options.onError || (() => {});
+        // Returns { login, password } or nothing.
+        this.refreshCredentials = options.refreshCredentials || (async () => null);
         
         this.state = 'disconnected';
         this.callState = 'idle';
@@ -35,20 +38,32 @@ export class VertoClient {
         this.intentionalDisconnect = false;
         this.reconnectAttempt = 0;
         this.reconnectTimer = null;
-        this.maxReconnectAttempts = 10;
         this.baseReconnectDelay = 1000;
         this.maxReconnectDelay = 30000;
+        this.loginRetryTimer = null;
         
         // Heartbeat settings
         this.heartbeatTimer = null;
         this.heartbeatInterval = 25000;
         this.lastPong = Date.now();
+        this.echoPending = false;
         
+        // Every open tab receives a click-to-call leg. Hidden tabs wait so
+        // that the tab in use answers it.
+        this.hiddenAnswerDelay = 1500;
+
         // ICE settings
         this.iceGatheringTimeout = 2000;
 
-        this.iceServers = options.iceServers?.length
-            ? options.iceServers
+        // RTCPeerConnection rejects the whole list when a TURN server has no
+        // credentials, and the settings cannot carry any.
+        const iceServers = (options.iceServers || []).filter(
+            ({ urls, username, credential }) => (username && credential) || !/^turns?:/i.test(urls));
+        if (iceServers.length !== (options.iceServers || []).length) {
+            console.warn('[Verto] Ignoring TURN servers without credentials');
+        }
+        this.iceServers = iceServers.length
+            ? iceServers
             : [{ urls: 'stun:stun.l.google.com:19302' }];
     }
 
@@ -57,7 +72,8 @@ export class VertoClient {
      * WebRTC password is rotated for this user — see ADR-141). The current
      * registration/call is left untouched; the next reconnect/re-login uses the
      * fresh password, so other tabs of the same user stay valid after another
-     * tab rotated the password.
+     * tab rotated the password. A socket whose login was rejected with the old
+     * password logs in again at once.
      */
     updateCredentials({ login, password }) {
         if (login) {
@@ -66,6 +82,40 @@ export class VertoClient {
         if (password) {
             this.password = password;
         }
+        if (this.state === 'error' && this._isSocketOpen()) {
+            this._clearLoginRetryTimer();
+            this._setState('connecting');
+            // _login() reports the failure.
+            this._startSession().catch(() => {});
+        }
+    }
+
+    _clearLoginRetryTimer() {
+        clearTimeout(this.loginRetryTimer);
+        this.loginRetryTimer = null;
+    }
+
+    _scheduleLoginRetry() {
+        // FreeSWITCH keeps the socket open after a rejected login, so nothing
+        // else would repeat it. The password may have been rotated while this
+        // browser was offline, or Odoo was not serving the directory yet.
+        this._clearLoginRetryTimer();
+        this.loginRetryTimer = setTimeout(async () => {
+            const waiting = () => this.state === 'error' && this._isSocketOpen();
+            if (!waiting()) return;
+            let credentials = null;
+            try {
+                credentials = await this.refreshCredentials();
+            } catch (error) {
+                console.warn('[Verto] Could not refresh credentials:', error);
+            }
+            // The refreshed password can also arrive over the bus first.
+            if (waiting()) this.updateCredentials(credentials || {});
+        }, this.maxReconnectDelay);
+    }
+
+    _isSocketOpen() {
+        return this.ws?.readyState === WebSocket.OPEN;
     }
 
     getCallId() {
@@ -73,18 +123,21 @@ export class VertoClient {
     }
 
     _loadOrCreateSessionId() {
+        // FreeSWITCH allows one socket per session ID and drops the previous
+        // one, so every tab needs its own. Keep the ID in storage only across
+        // a reload; a duplicated tab must not inherit a copy.
         const storageKey = 'verto_session_id';
         let sessionId = null;
         try {
-            sessionId = localStorage.getItem(storageKey);
+            sessionId = sessionStorage.getItem(storageKey);
+            sessionStorage.removeItem(storageKey);
         } catch (e) {}
-        
-        if (!sessionId) {
-            sessionId = this._generateUUID();
+        sessionId = sessionId || this._generateUUID();
+        globalThis.addEventListener?.('pagehide', () => {
             try {
-                localStorage.setItem(storageKey, sessionId);
+                sessionStorage.setItem(storageKey, sessionId);
             } catch (e) {}
-        }
+        });
         return sessionId;
     }
 
@@ -106,7 +159,10 @@ export class VertoClient {
             this.currentCall.answeredAt = Date.now();
         }
         this.callState = state;
-        this.onCallStateChange(state, data || {});
+        this.onCallStateChange(state, data || {
+            callerName: this.currentCall?.callerName,
+            callerNumber: this.currentCall?.callerNumber,
+        });
     }
 
     _appendDomain(value) {
@@ -134,13 +190,7 @@ export class VertoClient {
                     this._clearReconnectTimer();
                     
                     try {
-                        await this._login();
-                        this._startHeartbeat();
-                        
-                        // Try to recover active call if exists
-                        if (this.currentCall && this.currentCall.callId) {
-                            await this._attemptCallRecovery();
-                        }
+                        await this._startSession();
                         resolve();
                     } catch (error) {
                         reject(error);
@@ -163,12 +213,16 @@ export class VertoClient {
                     console.log('[Verto] WebSocket closed:', event.code);
                     this._stopHeartbeat();
                     this._rejectPendingRequests('Connection closed');
+                    // No effect once the login has settled the promise.
+                    reject(new Error('Connection closed'));
                     
                     if (this.intentionalDisconnect) {
                         this._setState('disconnected');
                         this._cleanupCall();
                     } else {
                         this._setState('disconnected');
+                        // FreeSWITCH ends unanswered calls with the socket.
+                        if (this.callState === 'incoming') this._cleanupCall();
                         this._scheduleReconnect();
                     }
                 };
@@ -182,6 +236,7 @@ export class VertoClient {
     disconnect() {
         this.intentionalDisconnect = true;
         this._clearReconnectTimer();
+        this._clearLoginRetryTimer();
         this._stopHeartbeat();
         
         if (this.currentCall) {
@@ -197,13 +252,9 @@ export class VertoClient {
     
     _scheduleReconnect() {
         if (this.intentionalDisconnect) return;
-        if (this.reconnectAttempt >= this.maxReconnectAttempts) {
-            console.log('[Verto] Max reconnect attempts reached');
-            this._setState('error');
-            this.onError('Connection lost. Max reconnect attempts reached.');
-            return;
-        }
-        
+
+        // Keep trying at the maximum delay: a phone that gives up would miss
+        // every call until the page is reloaded.
         const delay = Math.min(
             this.baseReconnectDelay * Math.pow(2, this.reconnectAttempt) + Math.random() * 1000,
             this.maxReconnectDelay
@@ -232,9 +283,12 @@ export class VertoClient {
     _startHeartbeat() {
         this._stopHeartbeat();
         this.lastPong = Date.now();
+        this.echoPending = false;
         
+        // Elapsed time alone does not prove a dead socket: browsers run the
+        // timers of a hidden tab only once a minute.
         this.heartbeatTimer = setInterval(() => {
-            if (Date.now() - this.lastPong > this.heartbeatInterval * 2) {
+            if (this.echoPending && Date.now() - this.lastPong > this.heartbeatInterval * 2) {
                 console.log('[Verto] Heartbeat timeout, reconnecting...');
                 this.ws?.close();
                 return;
@@ -242,6 +296,7 @@ export class VertoClient {
             
             // Only a received frame proves liveness. A local RPC timeout
             // must not postpone reconnecting a dead socket.
+            this.echoPending = true;
             this._sendRpc('echo', {}).catch(() => {});
         }, this.heartbeatInterval);
     }
@@ -260,22 +315,22 @@ export class VertoClient {
         this.pendingRequests.clear();
     }
     
-    async _attemptCallRecovery() {
+    async _startSession() {
+        // After login FreeSWITCH offers each surviving call through
+        // verto.attach, then lists them in verto.clientReady.
         const call = this.currentCall;
-        if (!call || call.preparing) return;
-        
-        console.log('[Verto] Attempting call recovery');
-        
-        try {
-            await this._sendRpc('verto.attach', {
-                sessid: this.sessionId,
-                dialogParams: {
-                    callID: this.currentCall.callId
-                }
-            });
-        } catch (error) {
-            console.log('[Verto] Call recovery failed, call may have ended:', error);
-            if (this.currentCall === call) this._cleanupCall();
+        this.recoveringCallId = call && !call.preparing ? call.callId : '';
+        await this._login();
+        this._startHeartbeat();
+    }
+
+    _handleClientReady(params) {
+        const callId = this.recoveringCallId;
+        this.recoveringCallId = '';
+        if (callId && callId === this.getCallId()
+                && !(params.reattached_sessions || []).includes(callId)) {
+            console.log('[Verto] Call ended while disconnected');
+            this._cleanupCall();
         }
     }
 
@@ -308,14 +363,20 @@ export class VertoClient {
         if (this.debug) {
             console.debug('[Verto] Sending:', method);
         }
-        this.ws.send(JSON.stringify(message));
         
         return new Promise((resolve, reject) => {
+            if (!this._isSocketOpen()) {
+                reject(new Error('Not connected'));
+                return;
+            }
+            this.ws.send(JSON.stringify(message));
             this.pendingRequests.set(id, { resolve, reject });
             setTimeout(() => {
                 if (this.pendingRequests.has(id)) {
                     this.pendingRequests.delete(id);
-                    reject(new Error('Request timeout'));
+                    const error = new Error('Request timeout');
+                    error.timeout = true;
+                    reject(error);
                 }
             }, 30000);
         });
@@ -337,19 +398,32 @@ export class VertoClient {
                 'get_webrtc_config.'
             );
         }
+        const password = this.password;
         try {
             const result = await this._sendRpc('login', {
                 login: this._appendDomain(this.login),
-                passwd: this.password,
+                passwd: password,
                 sessid: this.sessionId
             });
             
             console.log('[Verto] Login successful');
+            this._clearLoginRetryTimer();
             this._setState('registered');
             return result;
         } catch (error) {
+            // A closed socket is already being reconnected.
+            if (!this._isSocketOpen()) throw error;
+            // No answer means a dead socket, and the heartbeat that would
+            // detect it starts only after a login. Closing it reconnects.
+            if (error.timeout) {
+                this.ws.close();
+                throw error;
+            }
+            // Another tab rotated the password while this login was pending.
+            if (this.password !== password) return this._login();
             console.error('[Verto] Login failed:', error);
             this._setState('error');
+            this._scheduleLoginRetry();
             this.onError('Login failed');
             throw error;
         }
@@ -361,6 +435,7 @@ export class VertoClient {
         }
         
         this.lastPong = Date.now();
+        this.echoPending = false;
         if (!msg.method && this.pendingRequests.has(msg.id)) {
             const { resolve, reject } = this.pendingRequests.get(msg.id);
             this.pendingRequests.delete(msg.id);
@@ -410,6 +485,9 @@ export class VertoClient {
             case 'verto.attach':
                 this._handleAttach(params);
                 break;
+            case 'verto.clientReady':
+                this._handleClientReady(params);
+                break;
             case 'verto.punt':
                 this._handlePunt();
                 break;
@@ -449,24 +527,34 @@ export class VertoClient {
     async _handleAttach(params) {
         const callId = params.callID || (params.dialogParams || {}).callID;
 
-        // Only recover our active call, ignore stale sessions
+        // Only recover our active call. End a call left over from a page
+        // reload or a hangup made offline, or the other party hears silence.
         if (!this.currentCall || this.currentCall.callId !== callId) {
-            console.log('[Verto] Ignoring attach for unknown call');
+            console.log('[Verto] Ending unknown reattached call');
+            await this._sendRpc('verto.bye', {
+                sessid: this.sessionId,
+                dialogParams: { callID: callId },
+            }).catch(() => {});
             return;
         }
 
         if (!params.sdp) return;
 
         const call = this.currentCall;
-        const muted = this.isMuted();
+        // A connection lost again offers the call anew while the previous
+        // recovery may still be opening the microphone.
+        const recovery = call.recovery = {};
         this.localStream?.getTracks().forEach(track => track.stop());
         this.peerConnection?.close();
+        this.peerConnection = null;
         try {
-            await this._answerOffer(call, params.sdp, muted);
+            await this._answerOffer(call, params.sdp, 'verto.attach');
         } catch (error) {
+            // The connection dropped again. The next login offers the call anew.
+            if (!this._isSocketOpen() || call.recovery !== recovery) return;
             if (this.currentCall === call) {
-                this._cleanupCall();
                 this.onError('Call recovery failed');
+                await this.hangup();
             }
         }
     }
@@ -528,7 +616,14 @@ export class VertoClient {
         const call = this.currentCall;
         const pc = this.peerConnection;
         if (params.sdp && call && pc && pc.signalingState !== 'stable') {
-            call.earlyMedia = pc.setRemoteDescription({ type: 'pranswer', sdp: params.sdp })
+            const { sdp } = params;
+            call.earlyMedia = pc.setRemoteDescription({ type: 'pranswer', sdp })
+                .catch(error => {
+                    // Firefox has no provisional answers. FreeSWITCH does not
+                    // send another SDP after early media, so this one is final.
+                    if (error?.name !== 'NotSupportedError') throw error;
+                    return pc.setRemoteDescription({ type: 'answer', sdp });
+                })
                 .catch(error => console.warn('[Verto] Early media unavailable:', error));
         }
     }
@@ -569,6 +664,11 @@ export class VertoClient {
         const autoAnswer = params.verto_h_auto_answer;
         if (autoAnswer === 'true' || autoAnswer === true) {
             console.log('[Verto] Auto-answering call (click-to-call)');
+            const call = this.currentCall;
+            if (globalThis.document?.hidden) {
+                await new Promise(resolve => setTimeout(resolve, this.hiddenAnswerDelay));
+                if (this.currentCall !== call) return;
+            }
             try {
                 await this.answer();
                 return;
@@ -647,12 +747,16 @@ export class VertoClient {
         });
     }
 
-    async _prepareMedia(call, muted = false) {
+    async _prepareMedia(call) {
+        const { recovery } = call;
         const stream = await this._getMediaStream();
-        if (this.currentCall !== call) {
+        if (this.currentCall !== call || call.recovery !== recovery) {
             stream.getTracks().forEach(track => track.stop());
             return null;
         }
+        // Recovery replaces the stream. The user may have muted the old one
+        // while the browser was opening the microphone again.
+        const muted = this.isMuted();
         this.localStream = stream;
         const pc = this._createPeerConnection();
         this.peerConnection = pc;
@@ -668,7 +772,8 @@ export class VertoClient {
             throw new Error('Not registered');
         }
         
-        if (this.callState !== 'idle') {
+        // An auto-answered call stays idle until its media is ready.
+        if (this.currentCall || this.callState !== 'idle') {
             throw new Error('Call already in progress');
         }
         
@@ -711,14 +816,14 @@ export class VertoClient {
         }
     }
 
-    async _answerOffer(call, sdp, muted = false) {
-        const pc = await this._prepareMedia(call, muted);
+    async _answerOffer(call, sdp, method = 'verto.answer') {
+        const pc = await this._prepareMedia(call);
         if (!pc) return;
         await pc.setRemoteDescription({ type: 'offer', sdp });
         await pc.setLocalDescription(await pc.createAnswer());
         await this._waitForIceGathering(pc);
         if (this.currentCall !== call || this.peerConnection !== pc) return;
-        await this._sendRpc('verto.answer', {
+        await this._sendRpc(method, {
             sessid: this.sessionId,
             sdp: pc.localDescription.sdp,
             dialogParams: {
@@ -735,6 +840,8 @@ export class VertoClient {
         if (!call?.incoming) throw new Error('No incoming call');
         if (call.answering) return;
         call.answering = true;
+        // Stops the ringtone while the media is being prepared.
+        if (this.callState === 'incoming') this._setCallState('incoming');
         try {
             await this._answerOffer(call, call.sdp);
         } catch (error) {
@@ -775,7 +882,7 @@ export class VertoClient {
             dialogParams: {
                 callID: this.currentCall.callId
             }
-        });
+        }).catch(error => console.warn('[Verto] DTMF failed:', error));
     }
 
     isMuted() {

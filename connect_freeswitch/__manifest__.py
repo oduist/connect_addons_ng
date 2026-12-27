@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect FreeSWITCH',
-    'version': '15.0.2.2.7',
+    'version': '15.0.2.2.13',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
@@ -54,6 +54,7 @@
         ],
     },
     'post_init_hook': 'post_init_hook',
+    'post_load': 'post_load',
     'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,

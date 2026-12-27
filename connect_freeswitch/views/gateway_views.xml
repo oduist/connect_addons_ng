@@ -27,8 +27,8 @@
                     <group>
                         <group string="Connection">
                             <field name="proxy"/>
-                            <field name="username"/>
-                            <field name="password" password="True"/>
+                            <field name="username" attrs="{'required': [('register', '=', True)]}"/>
+                            <field name="password" password="True" attrs="{'required': [('register', '=', True)]}"/>
                             <field name="realm"/>
                             <field name="from_domain"/>
                         </group>
@@ -45,6 +45,19 @@
                     </group>
                 </sheet>
             </form>
+        </field>
+    </record>
+
+    <record id="view_freeswitch_gateway_search" model="ir.ui.view">
+        <field name="name">connect.freeswitch.gateway.search</field>
+        <field name="model">connect.freeswitch.gateway</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="proxy"/>
+                <separator/>
+                <filter string="Archived" name="archived" domain="[('active', '=', False)]"/>
+            </search>
         </field>
     </record>
 

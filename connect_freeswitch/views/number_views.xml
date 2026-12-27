@@ -31,8 +31,8 @@
                         </group>
                         <group string="Routing">
                             <field name="destination" string="Destination (Available)"/>
-                            <field name="user" attrs="{'invisible': [('destination', '!=', 'user')]}"/>
-                            <field name="callflow" attrs="{'invisible': [('destination', '!=', 'callflow')]}"/>
+                            <field name="user" attrs="{'invisible': [('destination', '!=', 'user')], 'required': [('destination', '=', 'user')]}"/>
+                            <field name="callflow" attrs="{'invisible': [('destination', '!=', 'callflow')], 'required': [('destination', '=', 'callflow')]}"/>
                             <field name="fs_fifo_id" attrs="{'invisible': [('destination', '!=', 'fs_fifo')], 'required': [('destination', '=', 'fs_fifo')]}"/>
                         </group>
                     </group>
@@ -44,9 +44,9 @@
                         </group>
                         <group string="After-hours Routing" attrs="{'invisible': [('schedule_enabled', '=', False)]}">
                             <field name="closed_destination"/>
-                            <field name="closed_user" attrs="{'invisible': [('closed_destination', '!=', 'user')]}"/>
-                            <field name="closed_callflow" attrs="{'invisible': [('closed_destination', '!=', 'callflow')]}"/>
-                            <field name="closed_fs_fifo_id" attrs="{'invisible': [('closed_destination', '!=', 'fs_fifo')], 'required': [('closed_destination', '=', 'fs_fifo')]}"/>
+                            <field name="closed_user" attrs="{'invisible': [('closed_destination', '!=', 'user')], 'required': [('schedule_enabled', '=', True), ('closed_destination', '=', 'user')]}"/>
+                            <field name="closed_callflow" attrs="{'invisible': [('closed_destination', '!=', 'callflow')], 'required': [('schedule_enabled', '=', True), ('closed_destination', '=', 'callflow')]}"/>
+                            <field name="closed_fs_fifo_id" attrs="{'invisible': [('closed_destination', '!=', 'fs_fifo')], 'required': [('schedule_enabled', '=', True), ('closed_destination', '=', 'fs_fifo')]}"/>
                         </group>
                     </group>
                 </sheet>

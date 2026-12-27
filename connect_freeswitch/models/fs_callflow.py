@@ -2,6 +2,7 @@ import logging
 import re
 from markupsafe import escape
 from odoo import fields, models, api
+from odoo.exceptions import ValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -12,7 +13,8 @@ class CallFlow(models.Model):
     _order = 'name asc'
 
     name = fields.Char(required=True)
-    exten = fields.Many2one('connect.freeswitch.exten', ondelete='set null', readonly=True)
+    exten = fields.Many2one(
+        'connect.freeswitch.exten', ondelete='set null', readonly=True, copy=False)
     exten_number = fields.Char(related='exten.number', store=True)
     language = fields.Selection(
         selection=lambda self: self._get_language_selection(),
@@ -103,17 +105,22 @@ class CallFlow(models.Model):
         For ring groups (ring_users without gather): generates bridge to all users.
         """
         self.ensure_one()
-        number = exten.number if exten else self._dialplan_target()
+        number = exten._dialed_number(params) if exten else self._dialplan_target()
+
+        Exten = self.env['connect.freeswitch.exten']
+        already_recording = Exten._already_recording(params)
 
         if self.gather_input and self.prompt_message and self.choices:
-            return self._generate_ivr_dialplan(
-                number, already_recording=params.get('variable_odoo_recording_state') == 'on')
+            return self._generate_ivr_dialplan(number, already_recording=already_recording)
         elif self.ring_users:
-            return self._generate_ring_group_dialplan(number, exten)
+            return self._generate_ring_group_dialplan(
+                number, exten, record_now=Exten._record_now(params),
+                already_recording=already_recording)
         elif self.fs_fifo_id:
             return self._generate_fifo_fallback_dialplan(number)
         elif self._get_voicemail_context()['voicemail_enabled']:
-            return self._generate_voicemail_dialplan(number, exten)
+            return self._generate_voicemail_dialplan(
+                number, exten, already_recording=already_recording)
         else:
             return ('<extension name="callflow_{id}">'
                     '<condition field="destination_number" expression="^{number}$">'
@@ -163,8 +170,7 @@ class CallFlow(models.Model):
 
         ring_parts = []
         for user in self.ring_users:
-            if user.freeswitch_exten_number:
-                ring_parts.append('user/{}@{}'.format(user.freeswitch_exten_number, fs_domain))
+            ring_parts.extend(user._parallel_device_legs(fs_domain))
         ring_bridge = ','.join(ring_parts)
 
         choices = self._ivr_choice_data()
@@ -173,7 +179,10 @@ class CallFlow(models.Model):
         # wait inside FreeSWITCH dmachine) and the invalid-input regex length.
         # For single-digit IVRs we shrink the timeout to ~100ms so a press
         # fires almost instantly instead of the 1500ms dmachine default.
-        gather_digits = max(int(self.gather_digits or 1), 1)
+        # A choice longer than gather_digits needs the wait too, or its second
+        # digit always comes too late.
+        gather_digits = max(
+            [self.gather_digits or 1, 1] + [len(choice['digits']) for choice in choices])
         dmachine_timeout = 100 if gather_digits == 1 else 1500
 
         invalid_msg = (self.invalid_input_message or '').strip()
@@ -184,11 +193,14 @@ class CallFlow(models.Model):
                 used_chars.update(choice['digits'])
             allowed = [c for c in '0123456789*#' if c not in used_chars]
             if allowed:
-                quant = '' if gather_digits == 1 else '{{1,{}}}'.format(gather_digits)
                 # FreeSWITCH digit parser treats `~` as a regex pattern.
                 # Match digits that are NOT among the bound choices, so exact
                 # bindings (1, 2, ...) win for valid input.
-                invalid_regex = '~^[{}]{}$'.format(''.join(allowed), quant)
+                # bind_digit_action splits its arguments on commas, so spell
+                # out the optional digits instead of using a {1,n} quantifier.
+                digit = '[{}]'.format(''.join(allowed))
+                invalid_regex = '~^{}{}$'.format(
+                    digit, (digit + '?') * (gather_digits - 1))
 
         return self.env['connect.freeswitch.template']._render('dialplan_ivr', {
             'callflow_id': self.id,
@@ -197,6 +209,7 @@ class CallFlow(models.Model):
             'prompt': prompt,
             'recording_url': self.env['connect.settings']._get_recording_webhook_url()
                 if self.record_calls and not already_recording else '',
+            'already_recording': already_recording,
             'timeout': timeout,
             'choices': choices,
             'fs_domain': fs_domain,
@@ -226,15 +239,27 @@ class CallFlow(models.Model):
             })
 
     def _generate_ivr_choice_dialplan(self, digits):
-        """Generate dialplan for an IVR user-choice landing extension.
+        """Generate dialplan for an IVR choice landing extension.
 
         Called by the controller when FreeSWITCH routes destination=cf_call_<id>_<digits>
         after a bind_digit_action fired. Returns an extension that sets the per-call
-        variables (so the Odoo event handler knows which user was rung) and bridges.
+        variables (so the Odoo event handler knows which user was rung) and bridges,
+        or transfers to another destination. Both drop the menu bindings first: they
+        survive a transfer and would keep acting on keys pressed in conversation.
         """
         self.ensure_one()
         for choice in self._ivr_choice_data():
-            if choice['digits'] == digits and choice['dst_type'] == 'user':
+            if choice['digits'] == digits and choice['dst_type'] == 'other':
+                return (
+                    '<extension name="cf_call_{id}_{digits}">'
+                    '<condition field="destination_number" expression="^cf_call_{id}_{regex}$">'
+                    '<action application="clear_digit_action" data="cf_{id}"/>'
+                    '<action application="transfer" data="{target} XML default"/>'
+                    '</condition></extension>'
+                ).format(
+                    id=self.id, digits=escape(digits), regex=escape(re.escape(digits)),
+                    target=escape(choice['transfer_target']))
+            if choice['digits'] == digits:
                 fs_domain = self.env['connect.settings'].sudo().get_param(
                     'freeswitch_domain') or '${domain}'
                 return self.env['connect.freeswitch.template']._render(
@@ -248,7 +273,8 @@ class CallFlow(models.Model):
                     })
         return ''
 
-    def _generate_ring_group_dialplan(self, number, exten=None):
+    def _generate_ring_group_dialplan(self, number, exten=None, record_now=False,
+                                      already_recording=False):
         """Generate ring group dialplan bridging to multiple users."""
         recording_url = ''
         if self.record_calls:
@@ -258,10 +284,7 @@ class CallFlow(models.Model):
 
         bridge_parts = []
         for user in self.ring_users:
-            user_number = user.freeswitch_exten_number
-            if not user_number:
-                continue
-            bridge_parts.append('user/{}@{}'.format(user_number, fs_domain))
+            bridge_parts.extend(user._parallel_device_legs(fs_domain))
 
         # Always route via the queue's dialplan target (its extension if
         # assigned, else the internal fs_fifo_<id> handle) so the fallback
@@ -276,6 +299,8 @@ class CallFlow(models.Model):
             'exten_id': exten.id if exten else None,
             'record_calls': self.record_calls,
             'recording_url': recording_url,
+            'record_now': record_now,
+            'already_recording': already_recording,
             'bridge_string': ','.join(bridge_parts),
             'fifo_number': fifo_number,
             'voicemail_enabled': voicemail_context['voicemail_enabled'],
@@ -296,13 +321,14 @@ class CallFlow(models.Model):
             'lang': self._get_piper_language(),
         }
 
-    def _generate_voicemail_dialplan(self, number, exten=None):
+    def _generate_voicemail_dialplan(self, number, exten=None, already_recording=False):
         voicemail_context = self._get_voicemail_context()
         return self.env['connect.freeswitch.template']._render(
             'dialplan_callflow_voicemail', {
                 'callflow_id': self.id,
                 'number': re.escape(number),
                 'exten_id': exten.id if exten else None,
+                'already_recording': already_recording,
                 'voicemail_prompt': voicemail_context['voicemail_prompt'],
                 'voicemail_url': voicemail_context['voicemail_url'],
                 'lang': voicemail_context['lang'],
@@ -336,3 +362,13 @@ class CallflowChoice(models.Model):
     callflow = fields.Many2one('connect.freeswitch.callflow', required=True, ondelete='cascade')
     choice_digits = fields.Char(required=True)
     exten = fields.Many2one('connect.freeswitch.exten', ondelete='restrict', required=True)
+
+    @api.constrains('choice_digits')
+    def _check_choice_digits(self):
+        # bind_digit_action splits its arguments on commas, and
+        # execute_extension splits its destination on spaces.
+        for rec in self:
+            if re.search(r'[,\s]', rec.choice_digits or ''):
+                raise ValidationError(
+                    "Menu choice '{}' cannot contain commas or spaces. "
+                    'Add a separate choice for each key.'.format(rec.choice_digits))

@@ -126,9 +126,14 @@ class Number(models.Model):
         caller_number = params.get('Caller-Caller-ID-Number') or params.get(
             'caller_id_number')
         if caller_number:
-            partner = self.env['res.partner'].get_partner_by_number(
-                caller_number)
-            caller_name = partner.display_name if partner else ''
+            # The XML route has no user, and national numbers are normalized
+            # with the country of the current user's company.
+            webhook_user = self.env.ref('connect.user_connect_webhook')
+            partner = self.env['res.partner'].with_user(
+                webhook_user).sudo().get_partner_by_number(caller_number)
+            # FreeSWITCH expands ${...} in action data, including API calls.
+            # Contact names can come from outside, so keep them literal.
+            caller_name = (partner.display_name or '').replace('$', '') if partner else ''
 
         return self.env['connect.freeswitch.template']._render('dialplan_inbound_did', {
             'number_regex': number_regex,

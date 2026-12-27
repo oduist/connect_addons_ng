@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect FreeSWITCH Website
 - **Technical:** `connect_freeswitch_website`
-- **Version:** 19.0.1.0.1
+- **Version:** 19.0.1.0.5
 - **Depends:** `connect_freeswitch`, `website`
 - **Application:** False
 - **Auto-install:** False (explicit opt-in: it adds public endpoints)
@@ -45,7 +45,7 @@ read via sudo; dates and times are localized server-side (babel patterns via
 
 | Route | Purpose |
 |---|---|
-| `GET /freeswitch/schedule/status/<number_id>` | `{available, phone_number, status_text}` where `status_text` is a localized "available until …" / "opens at … / tomorrow … / <weekday> …" string built from `connect.schedule.get_status()` |
+| `GET /freeswitch/schedule/status/<number_id>` | `{available, phone_number, status_text}` where `status_text` is a localized "available until …" / "opens at … / tomorrow … / <weekday> …" string built from `connect.schedule.get_status()`. Adjacent windows (shifts, midnight) are joined; `status_text` is empty when the line does not close within a week |
 | `GET /freeswitch/schedule/opening_hours/<number_id>?days=N` | `{phone_number, days: [{date_short, date_long, hours, label, closed}]}` from `connect.schedule.get_day_data()`; `days` clamped to 1–60, default 10 |
 
 ## Frontend

@@ -3,11 +3,20 @@ import re
 import secrets
 from xml.sax.saxutils import escape as xml_escape
 
-import jinja2
+from jinja2.sandbox import SandboxedEnvironment
 from markupsafe import Markup
 from odoo import models, fields, api
 
 logger = logging.getLogger(__name__)
+
+
+class PromptEnvironment(SandboxedEnvironment):
+    """Let a prompt read record fields, but not call ORM methods or reach the environment."""
+
+    def is_safe_attribute(self, obj, attr, value):
+        if isinstance(obj, models.BaseModel):
+            return attr in obj._fields
+        return super().is_safe_attribute(obj, attr, value)
 
 
 class User(models.Model):
@@ -18,7 +27,7 @@ class User(models.Model):
         ondelete={'freeswitch': 'set null'},
     )
     freeswitch_exten = fields.Many2one(
-        'connect.freeswitch.exten', ondelete='set null', readonly=True,
+        'connect.freeswitch.exten', ondelete='set null', readonly=True, copy=False,
         string='FreeSWITCH Extension')
     freeswitch_exten_number = fields.Char(
         related='freeswitch_exten.number', store=True,
@@ -56,7 +65,7 @@ class User(models.Model):
     # reach it via sudo / the own-record rule. The owning user still reads
     # their own credential for the softphone.
     webrtc_password = fields.Char(
-        string='WebRTC Password', readonly=True,
+        string='WebRTC Password', readonly=True, copy=False,
         groups="connect.group_admin,connect.group_user")
 
     @api.model_create_multi
@@ -67,12 +76,11 @@ class User(models.Model):
         return super().create(vals_list)
 
     def write(self, vals):
-        if vals.get('webrtc_enabled'):
-            for rec in self:
-                if not rec.webrtc_password and not vals.get('webrtc_password'):
-                    vals['webrtc_password'] = secrets.token_urlsafe(16)
-                    break
         result = super().write(vals)
+        if vals.get('webrtc_enabled'):
+            # One secret per user, without replacing an existing one.
+            for rec in self.filtered(lambda user: not user.webrtc_password):
+                super(User, rec).write({'webrtc_password': secrets.token_urlsafe(16)})
         if 'freeswitch_exten' in vals or 'active' in vals:
             self.env['connect.fs_fifo']._refresh_consumers(self)
         return result
@@ -153,9 +161,10 @@ class User(models.Model):
     def _generate_dialplan(self, params, exten=None):
         """Generate FreeSWITCH dialplan to bridge to this user's endpoints."""
         self.ensure_one()
-        number = exten.number if exten else self.freeswitch_exten_number
-        if not number:
+        bridge_number = exten.number if exten else self.freeswitch_exten_number
+        if not bridge_number:
             return ''
+        number = exten._dialed_number(params) if exten else bridge_number
 
         recording_url = ''
         if self.record_calls:
@@ -172,10 +181,13 @@ class User(models.Model):
 
         return self.env['connect.freeswitch.template']._render('dialplan_user_bridge', {
             'number': re.escape(number),
+            'bridge_number': bridge_number,
             'user_id': self.id,
             'exten_id': exten.id if exten else None,
             'record_calls': self.record_calls,
             'recording_url': recording_url,
+            'record_now': self.env['connect.freeswitch.exten']._record_now(params),
+            'already_recording': self.env['connect.freeswitch.exten']._already_recording(params),
             'fs_domain': fs_domain,
             'voicemail_enabled': bool(voicemail_recording_url),
             'voicemail_prompt': voicemail_prompt,
@@ -183,10 +195,42 @@ class User(models.Model):
             'voicemail_recording_url': voicemail_recording_url,
         })
 
+    def _parallel_device_legs(self, fs_domain):
+        """Bridge legs for the devices of this user in a call to several users.
+
+        When `user/<extension>` is one of several parallel targets, FreeSWITCH
+        dials only the first device behind it and fails if that one is offline.
+        """
+        self.ensure_one()
+        number = self.freeswitch_exten_number
+        if not number:
+            return []
+        targets = ['fs_ep+{}+'.format(endpoint.id) for endpoint in self.freeswitch_endpoint_ids
+                   if endpoint.active and endpoint.auth_user]
+        if self.webrtc_enabled and self.user:
+            targets.append(self._get_verto_login())
+        # Busy lamps watch the extension, not the device. A pattern has none.
+        presence = ''
+        if re.fullmatch(r'[0-9A-Za-z*#+]+', number):
+            presence = '[presence_id={}@{}]'.format(number, fs_domain)
+        return ['{}user/{}@{}'.format(presence, target, fs_domain)
+                for target in targets or [number]]
+
     def _render_freeswitch_voicemail_prompt(self):
         """Render and XML-escape the prompt for use in a dialplan attribute."""
         self.ensure_one()
-        environment = jinja2.Environment(autoescape=False)
-        template = environment.from_string(self.voicemail_prompt or '')
-        prompt = template.render({'user': self})
+        # Rendering runs as superuser, but Connect administrators edit the text.
+        environment = PromptEnvironment(autoescape=False)
+        try:
+            template = environment.from_string(self.voicemail_prompt or '')
+            prompt = template.render({'user': self})
+        except Exception as exc:
+            # A broken prompt must not make the extension unreachable. Expressions
+            # also raise plain Python errors, such as TypeError.
+            logger.error('Voicemail prompt of Connect user %s failed (%s)',
+                         self.id, type(exc).__name__)
+            return Markup('')
+        # FreeSWITCH expands ${...} in action data, including API calls, and
+        # users can edit their own name.
+        prompt = re.sub(r'\$+(?=\{)', '', prompt)
         return Markup(xml_escape(prompt, {'"': '&quot;', "'": '&apos;'}))

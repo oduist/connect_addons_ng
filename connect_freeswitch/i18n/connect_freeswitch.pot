@@ -19,192 +19,231 @@ msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/js/phone_panel.js:0
 msgid "Disconnected"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/js/phone_panel.js:0
 msgid "Connecting..."
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/js/phone_panel.js:0
 msgid "Reconnecting..."
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/js/phone_panel.js:0
 msgid "Ready"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/js/phone_panel.js:0
 msgid "Error"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/js/phone_systray.js:0
 msgid "Calling..."
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/js/phone_systray.js:0
 msgid "Ringing..."
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
+#: code:addons/connect_freeswitch/static/src/js/phone_systray.js:0
+msgid "The call could not be connected. Check your microphone and the phone status."
+msgstr ""
+
+#. module: connect_freeswitch
+#. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/js/phone_systray.js:0
 msgid "Incoming call"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/js/phone_systray.js:0
 msgid "Unknown"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/js/phone_systray.js:0
 msgid "Call UUID unavailable"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/js/phone_systray.js:0
 msgid "Recording unavailable"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/js/phone_systray.js:0
 msgid "Starting recording"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/js/phone_systray.js:0
 msgid "Stopping recording"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/js/phone_systray.js:0
 msgid "Recording error"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/js/phone_systray.js:0
 msgid "Stop Recording"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/js/phone_systray.js:0
 msgid "Start Recording"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/js/phone_systray.js:0
 msgid "Recording"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/js/parking_panel.js:0
 msgid "No active call to park. Connect first, then press Park on a free slot."
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/js/parking_panel.js:0
 msgid "No active call UUID found."
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/js/parking_panel.js:0
 msgid "Operation failed."
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/js/parking_panel.js:0
 msgid "Parked"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/js/parking_panel.js:0
 msgid "Free"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/widgets/endpoint_password/endpoint_password.js:0
 msgid "Password copied to clipboard"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/widgets/endpoint_password/endpoint_password.js:0
 msgid "Could not access the clipboard"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/widgets/endpoint_password/endpoint_password.js:0
 msgid "Endpoint Password"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/widgets/endpoint_password/endpoint_password.js:0
 msgid "Hide password"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/widgets/endpoint_password/endpoint_password.js:0
 msgid "Show password"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/xml/phone_systray.xml:0
 msgid "Phone"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/xml/phone_systray.xml:0
 msgid "Dialer"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/xml/phone_systray.xml:0
 msgid "Parking"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/xml/phone_systray.xml:0
 msgid "Enter number"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/xml/phone_systray.xml:0
 #: code:addons/connect_freeswitch/static/src/widgets/phone_field/phone_field.xml:0
 msgid "Call"
@@ -212,78 +251,91 @@ msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/xml/phone_systray.xml:0
 msgid "Answer"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/xml/phone_systray.xml:0
 msgid "Decline"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/xml/phone_systray.xml:0
 msgid "Hide"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/xml/phone_systray.xml:0
 msgid "Backspace"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/xml/phone_systray.xml:0
 msgid "Mute"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/xml/phone_systray.xml:0
 msgid "Unmute"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/xml/phone_systray.xml:0
 msgid "Record"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/xml/phone_systray.xml:0
 msgid "Stop recording"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/xml/phone_systray.xml:0
 msgid "End call"
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/xml/parking_panel.xml:0
 msgid "Click an empty slot to park the current call."
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/xml/parking_panel.xml:0
 msgid "No active call. Click an occupied slot to retrieve it."
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/xml/parking_panel.xml:0
 msgid "No parking slots configured."
 msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
+#. openerp-web
 #: code:addons/connect_freeswitch/static/src/widgets/endpoint_password/endpoint_password.xml:0
 msgid "Copy password"
 msgstr ""
