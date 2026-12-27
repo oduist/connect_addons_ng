@@ -480,11 +480,16 @@ class TestTelnyxDesigner(TelnyxTestCommon):
         self.assertIn('Connect the "Invalid input" exit.', messages)
         self.assertNotIn('key:', str(messages))
 
+    @staticmethod
+    def _modifiers(nodes):
+        return [json.loads(node.get('modifiers') or '{}') for node in nodes]
+
     def test_designer_button_needs_a_published_version_for_employees(self):
         flows = self.env['connect.telnyx.callflow'].with_user(self.employee.user)
         arch = ElementTree.fromstring(flows.fields_view_get(view_type='form')['arch'])
         buttons = arch.findall(".//button[@name='action_open_designer']")
-        self.assertEqual([json.loads(button.get('modifiers') or '{}') for button in buttons],
+        # A button of another group stays in the view and is hidden.
+        self.assertEqual([m for m in self._modifiers(buttons) if m.get('invisible') is not True],
                          [{'invisible': [['has_published_version', '=', False]]}])
         # The web client fails on a view that uses a field without access.
         self.assertIn('has_published_version', flows.fields_view_get(view_type='form')['fields'])
@@ -495,7 +500,7 @@ class TestTelnyxDesigner(TelnyxTestCommon):
         self._grant_group(self.employee.user, 'connect.group_admin')
         arch = ElementTree.fromstring(flows.fields_view_get(view_type='form')['arch'])
         buttons = arch.findall(".//button[@name='action_open_designer']")
-        self.assertEqual([json.loads(button.get('modifiers') or '{}') for button in buttons], [{}])
+        self.assertEqual([m for m in self._modifiers(buttons) if m.get('invisible') is not True], [{}])
 
     def test_carrier_senders_cannot_be_created_by_hand(self):
         for model in ('whatsapp_sender', 'rcs_agent'):
