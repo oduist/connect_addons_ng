@@ -322,8 +322,8 @@ class Settings(models.Model):
         ], order='prio', limit=1)
         if first_flow.callflow_type == 'sip':
             to = self.compute_sip_uri(user)
-        elif not (user.connect_user.username and user.connect_user.domain):
-            # Twilio accepts client:False@False and silently rings nobody.
+        elif not (user.connect_user.client_enabled and user.connect_user.username and user.connect_user.domain):
+            # Twilio accepts an unregistered client, even client:False@False, and silently rings nobody.
             raise ValidationError('Set a Twilio username and SIP domain and enable a phone for this user first.')
         else:
             to = (

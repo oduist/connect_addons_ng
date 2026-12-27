@@ -129,7 +129,7 @@
                                     <field name="twilio_queue_rename" attrs="{'invisible': [('sid', '=', False)]}"/>
                                     <field name="twilio_queue_capacity"/>
                                     <button name="action_twilio_create_queue" string="Create on Twilio" type="object" class="btn-primary" confirm="Create this queue in the configured Twilio account?" attrs="{'invisible': ['|', '|', ('sid', '!=', False), ('twilio_queue_lookup', '!=', False), ('id', '=', False)]}"/>
-                                    <button name="action_twilio_update_queue" string="Apply Changes" type="object" class="btn-primary" confirm="Apply the new queue name or capacity to Twilio?" attrs="{'invisible': ['|', ('sid', '=', False), '&amp;', ('twilio_queue_rename', '=', False), ('twilio_queue_capacity', '=', False)]}"/>
+                                    <button name="action_twilio_update_queue" string="Apply Changes" type="object" class="btn-primary" confirm="Apply the new queue name or capacity to Twilio?" attrs="{'invisible': ['|', ('sid', '=', False), '&amp;', ('twilio_queue_rename', '=', False), ('twilio_queue_capacity', 'in', [False, 0])]}"/>
                                 </group>
                             </group>
                             <div class="d-flex flex-wrap gap-2" attrs="{'invisible': [('sid', '=', False)]}">

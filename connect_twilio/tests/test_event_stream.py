@@ -351,6 +351,19 @@ class TestEventStreams(TwilioTestCommon):
         with self.assertRaises(AccessError):
             self.rec._receive(dict(ended, data={'sid': 'CA' + uuid4().hex}))
 
+    def test_summary_uses_voice_insights_states(self):
+        self._bind()
+        for state, local in (('noanswer', 'no-answer'), ('fail', 'failed'), ('undialed', 'canceled')):
+            sid = 'CA' + uuid4().hex
+            call = self.env['connect.call'].create(dict(caller_user=self.operator.id, status=local))
+            self.env['connect.channel'].create(dict(sid=sid, call=call.id, status=local,
+                                                    twilio_account_sid=self.account))
+            self.rec._receive(delivery(self.account, sid, SUMMARY, call_state=state))
+            self.assertEqual(self.journal.search([('resource_sid', '=', sid)]).outcome, 'match', state)
+        for state in ('unexpected', ['fail'], None):
+            with self.assertRaises(ValidationError):
+                self.rec._receive(delivery(self.account, 'CA' + uuid4().hex, SUMMARY, call_state=state))
+
     def test_invalid_batch_has_no_side_effects(self):
         self._bind()
         bad = dict(self.event, data=dict(self.event['data'], accountSid='AC' + uuid4().hex))

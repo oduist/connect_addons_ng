@@ -37,6 +37,17 @@ class Call(models.Model):
             return playback_url(self.env, bucket, s3_utils.parse_s3_key(src, bucket))
         return src
 
+    def _get_voicemail_widget(self):
+        super()._get_voicemail_widget()
+        for call in self.filtered('voicemail_url'):
+            # The voicemail SID is restricted to administrators. Only the
+            # expiry of this call's own clip is used.
+            source = call.sudo()
+            clip = source.recording_ids.filtered(
+                lambda row: row.twilio_voicemail and row.sid == source.twilio_voicemail_sid)
+            if any(row.recording_expired for row in clip):
+                call.voicemail_widget = '<i>Recording expired</i>'
+
 
 class Recording(models.Model):
     _inherit = 'connect.recording'

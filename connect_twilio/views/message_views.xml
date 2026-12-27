@@ -26,8 +26,8 @@
                 <field name="twilio_stream_result" groups="connect.group_user" attrs="{'invisible': [('twilio_stream_result', '=', False)]}"/>
                 <field name="twilio_opt_out_type" attrs="{'invisible': [('twilio_opt_out_type', '=', False)]}"/>
                 <field name="twilio_sent_at" attrs="{'invisible': [('twilio_sent_at', '=', False)]}"/>
-                <field name="twilio_num_segments" attrs="{'invisible': [('twilio_num_segments', '=', False)]}"/>
-                <field name="twilio_validity_period" attrs="{'invisible': [('twilio_validity_period', '=', False)]}"/>
+                <field name="twilio_num_segments" attrs="{'invisible': [('twilio_num_segments', 'in', [False, 0])]}"/>
+                <field name="twilio_validity_period" attrs="{'invisible': [('twilio_validity_period', 'in', [False, 0])]}"/>
                 <field name="twilio_smart_encoding" attrs="{'invisible': [('twilio_smart_encoding', '=', False)]}"/>
                 <field name="twilio_as_mms" attrs="{'invisible': [('twilio_as_mms', '=', False)]}"/>
                 <field name="twilio_discard_body" attrs="{'invisible': [('twilio_discard_body', '=', False)]}"/>
@@ -207,7 +207,12 @@
                 </group>
             </xpath>
             <xpath expr="//button[@name='action_retry']" position="attributes">
-                <attribute name="attrs">{'invisible': ['|', '|', '|', ('twilio_exclusion_notice', '!=', False), '&amp;', ('account_sid', '!=', False), ('error_code', '=', '21610'), '&amp;', ('status', '!=', 'failed'), '!', '&amp;', ('account_sid', '!=', False), ('status', '=', 'undelivered'), '&amp;', ('account_sid', '!=', False), '|', '|', '|', '|', '|', ('twilio_can_access', '=', False), ('twilio_own_send', '=', False), ('twilio_send_at', '!=', False), ('twilio_retried', '!=', False), ('twilio_has_location', '!=', False), '&amp;', ('num_media', '!=', False), ('twilio_content_sid', '=', False)]}</attribute>
+                <!-- Another provider may hide its own messages here. See ir_ui_view.py. -->
+                <attribute name="twilio_hide_retry">['|', ('twilio_exclusion_notice', '!=', False), '&amp;', ('account_sid', '!=', False), '|', '|', '|', '|', '|', '|', ('error_code', '=', '21610'), ('twilio_can_access', '=', False), ('twilio_own_send', '=', False), ('twilio_send_at', '!=', False), ('twilio_retried', '!=', False), ('twilio_has_location', '!=', False), '&amp;', ('num_media', 'not in', [False, 0]), ('twilio_content_sid', '=', False)]</attribute>
+            </xpath>
+            <xpath expr="//button[@name='action_retry']" position="after">
+                <button name="action_retry" type="object" string="Retry" class="btn-primary"
+                        attrs="{'invisible': ['|', '|', '|', '|', '|', '|', '|', '|', '|', ('account_sid', '=', False), ('status', '!=', 'undelivered'), ('twilio_exclusion_notice', '!=', False), ('error_code', '=', '21610'), ('twilio_can_access', '=', False), ('twilio_own_send', '=', False), ('twilio_send_at', '!=', False), ('twilio_retried', '!=', False), ('twilio_has_location', '!=', False), '&amp;', ('num_media', 'not in', [False, 0]), ('twilio_content_sid', '=', False)]}"/>
             </xpath>
         </field>
     </record>

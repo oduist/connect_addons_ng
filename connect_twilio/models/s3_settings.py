@@ -174,6 +174,21 @@ class Settings(models.Model):
                 ) from e
             if code != "BucketAlreadyOwnedByYou":
                 raise ValidationError("S3 create_bucket failed: %s" % e)
+        try:
+            self._configure_s3_bucket(s3, bucket)
+        except ClientError as e:
+            raise ValidationError(
+                "The bucket '%s' exists, but AWS rejected its configuration. Check the "
+                "IAM policy and provision again.\n\n%s" % (bucket, e)
+            ) from e
+        self.connect_notify(
+            "S3 bucket '%s' provisioned." % bucket, notify_uid=self.env.uid
+        )
+        return True
+
+    def _configure_s3_bucket(self, s3, bucket):
+        """Block public access, encrypt and set retention on an owned bucket."""
+        from botocore.exceptions import ClientError
         s3.put_public_access_block(
             Bucket=bucket,
             PublicAccessBlockConfiguration={
@@ -204,7 +219,3 @@ class Settings(models.Model):
                 s3.put_bucket_lifecycle_configuration(Bucket=bucket, LifecycleConfiguration={'Rules': rules})
             else:
                 s3.delete_bucket_lifecycle(Bucket=bucket)
-        self.connect_notify(
-            "S3 bucket '%s' provisioned." % bucket, notify_uid=self.env.uid
-        )
-        return True
