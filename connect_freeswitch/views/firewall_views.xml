@@ -177,7 +177,7 @@
     <record id="action_firewall_event" model="ir.actions.act_window">
         <field name="name">Firewall Events</field>
         <field name="res_model">connect.firewall.event</field>
-        <field name="view_mode">tree</field>
+        <field name="view_mode">tree,form</field>
         <field name="search_view_id" ref="view_firewall_event_search"/>
     </record>
 

@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Public JSON endpoints backing the phone status / opening hours snippets."""
+import json
 from datetime import datetime, timedelta
 
 from odoo.exceptions import AccessError
@@ -150,3 +151,18 @@ class TestScheduleEndpoints(HttpCase):
         snippets = arch.xpath("//div[@id='snippet_content']//t/@t-snippet")
         for name in ('s_phone_status', 's_phone_opening_hours'):
             self.assertIn('connect_freeswitch_website.' + name, snippets)
+
+    def test_restricted_editor_can_open_the_builder(self):
+        for login, group, visible in (
+                ('phone_designer', 'website.group_website_designer', True),
+                ('phone_restricted', 'website.group_website_restricted_editor', False)):
+            new_test_user(self.env, login=login, password=login, groups='base.group_user,' + group)
+            self.authenticate(login, login)
+            response = self.url_open(
+                '/web/dataset/call_kw',
+                data=json.dumps({'jsonrpc': '2.0', 'method': 'call', 'params': {
+                    'model': 'ir.ui.view', 'method': 'render_public_asset',
+                    'args': ['website.snippets'], 'kwargs': {}}}),
+                headers={'Content-Type': 'application/json'}).json()
+            self.assertNotIn('error', response)
+            self.assertEqual('.s_connect_phone_status' in response['result'], visible)

@@ -124,6 +124,15 @@ class WebhookTokenHttpCase(HttpCase):
         # Authorized but empty body -> validation 400, not 401.
         self.assertEqual(resp.status_code, 400)
 
+    def test_uploads_ignore_the_general_upload_limit(self):
+        self.env['ir.config_parameter'].sudo().set_param('web.max_file_upload_size', '4')
+        for kind in ('recording', 'voicemail'):
+            resp = self.opener.put(
+                '%s/freeswitch/webhook/%s/%s/long-call.wav' % (
+                    self.base_url(), kind, self._token()),
+                data=b'RIFFxxxx')
+            self.assertEqual(resp.status_code, 200)
+
     # ------------------------------------------------------------------
     # /freeswitch/webhook/voicemail/<token>/<filename>
     # ------------------------------------------------------------------

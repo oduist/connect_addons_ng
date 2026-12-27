@@ -3,19 +3,23 @@
     <template id="snippets" inherit_id="website.snippets" name="Connect FreeSWITCH snippets">
         <xpath expr="//div[@id='snippet_content']/div[hasclass('o_panel_body')]" position="inside">
             <t t-snippet="connect_freeswitch_website.s_phone_status"
-               string="Phone Status" group="content">
+               string="Phone Status" group="content"
+               t-thumbnail="/connect_freeswitch_website/static/description/icon.png">
                 <keywords>phone, schedule, open, hours, status</keywords>
             </t>
             <t t-snippet="connect_freeswitch_website.s_phone_opening_hours"
-               string="Phone Opening Hours" group="content">
+               string="Phone Opening Hours" group="content"
+               t-thumbnail="/connect_freeswitch_website/static/description/icon.png">
                 <keywords>phone, schedule, opening, hours</keywords>
             </t>
         </xpath>
     </template>
     <template id="snippet_options" inherit_id="website.snippet_options" name="Connect phone options">
         <xpath expr="." position="inside">
+            <!-- Restricted editors may not list the phone numbers. -->
             <div data-selector=".s_connect_phone_status, .s_connect_phone_opening_hours"
-                 data-drop-near="p, h1, h2, h3, blockquote, .card">
+                 data-drop-near="p, h1, h2, h3, blockquote, .card"
+                 groups="website.group_website_designer">
                 <we-select string="Phone Number" data-attribute-name="numberId">
                     <we-button t-foreach="request.env['connect.freeswitch.number'].website_schedule_numbers()" t-as="number"
                                t-att-data-select-data-attribute="number['id']">
@@ -23,12 +27,12 @@
                     </we-button>
                 </we-select>
             </div>
-            <div data-selector=".s_connect_phone_status">
+            <div data-selector=".s_connect_phone_status" groups="website.group_website_designer">
                 <we-checkbox string="Show Time" data-select-data-attribute="true" data-attribute-name="showTime"/>
                 <we-checkbox string="Phone Link" data-select-data-attribute="true" data-attribute-name="linkPhone"/>
                 <we-input string="Status Link" data-select-data-attribute="" data-attribute-name="linkPage" placeholder="/contactus"/>
             </div>
-            <div data-selector=".s_connect_phone_opening_hours">
+            <div data-selector=".s_connect_phone_opening_hours" groups="website.group_website_designer">
                 <we-input string="Days Ahead" data-select-data-attribute="" data-attribute-name="days" data-min="1" data-max="60"/>
                 <we-checkbox string="Show Labels" data-select-data-attribute="true" data-attribute-name="showLabels"/>
                 <we-select string="Date Format" data-attribute-name="dateFormat">

@@ -9,6 +9,8 @@ import requests
 from odoo import _, api, fields, models, release
 from odoo.exceptions import UserError, ValidationError
 
+from odoo.addons.connect.compat import check_access
+
 logger = logging.getLogger(__name__)
 
 SYNC_HTTP_TIMEOUT = 3  # seconds; reconcile cron is the safety net for misses
@@ -100,7 +102,8 @@ class FirewallWhitelist(models.Model):
             # Compare on normalized values so textual variants of the
             # same entry (incl. legacy pre-normalization rows) collide.
             duplicates = [
-                other for other in self.search([("id", "!=", rec.id)])
+                other for other in self.search(
+                    [("id", "!=", rec.id), ("active", "=", True)])
                 if _safe_normalize(other.ip_or_cidr) == normalized
             ]
             if duplicates:
@@ -154,7 +157,8 @@ class FirewallBlacklist(models.Model):
             # Compare on normalized values so textual variants of the
             # same entry (incl. legacy pre-normalization rows) collide.
             duplicates = [
-                other for other in self.search([("id", "!=", rec.id)])
+                other for other in self.search(
+                    [("id", "!=", rec.id), ("active", "=", True)])
                 if _safe_normalize(other.ip_or_cidr) == normalized
             ]
             if duplicates:
@@ -459,6 +463,8 @@ class FirewallAgent(models.Model):
         returned — the service must already know it (the very same
         token authenticated this request).
         """
+        # Settings are read with sudo() below, so check the caller here.
+        check_access(self.browse(), "read")
         settings = self.env["connect.settings"].sudo()
         keys = [
             "firewall_enabled",

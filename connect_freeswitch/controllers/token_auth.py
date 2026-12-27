@@ -8,7 +8,6 @@ record_session) must present the freeswitch_webhook_token shared secret.
 Fail-closed: requests are rejected when no token is configured. ADR-025.
 """
 import base64
-import binascii
 import secrets
 
 from odoo.http import request, Response
@@ -37,7 +36,8 @@ def check_fs_webhook_auth(token_from_path=None):
         try:
             decoded = base64.b64decode(auth[6:].strip()).decode('utf-8')
             candidates.append(decoded.split(':', 1)[-1])
-        except (binascii.Error, UnicodeDecodeError):
+        except ValueError:
+            # Covers malformed base64, bad UTF-8 and a non-ASCII header.
             pass
     elif auth.lower().startswith('bearer '):
         candidates.append(auth[7:].strip())
