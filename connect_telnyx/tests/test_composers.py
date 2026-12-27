@@ -267,11 +267,8 @@ class TestTelnyxComposers(TelnyxTestCommon):
         self.assertEqual(self.contact.message_ids, before)
 
     def _share_cursor(self):
-        if hasattr(self, 'registry_enter_test_mode'):
-            self.registry_enter_test_mode()
-        else:
-            self.registry.enter_test_mode(self.env.cr)
-            self.addCleanup(self.registry.leave_test_mode)
+        if not self._registry_patched:
+            self.enterContext(self.registry_test_mode())
 
     def _batch(self, shared_cursor=True):
         if shared_cursor:

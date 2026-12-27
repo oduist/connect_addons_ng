@@ -186,11 +186,12 @@ class TestEmployeeQuotes(SalesCase, HttpCase):
         for offset, zone in ((-1, 'America/New_York'), (1, 'Pacific/Auckland')):
             self.user.tz = zone
             with patch.object(fields.Date, 'context_today', return_value=today + timedelta(days=offset)):
-                self.order.validity_date = today
+                # Odoo 20 Sales expires quotations on the reader's own date.
+                self.order.validity_date = today + timedelta(days=offset)
                 self.assertFalse(self.order.is_expired)
                 listed = self.tool('list_pending_quotations')
                 self.assertEqual(len(listed['quotations']), 1)
-                self.order.validity_date = today - timedelta(days=1)
+                self.order.validity_date = today + timedelta(days=offset - 1)
                 self.assertTrue(self.order.is_expired)
                 self.assertFalse(self.tool('get_quotation_details', selection=listed['selection'], position=1)['ok'])
                 self.assertEqual(self.tool('list_pending_quotations')['quotations'], [])

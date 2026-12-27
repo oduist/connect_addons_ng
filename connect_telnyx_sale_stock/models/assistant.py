@@ -1,9 +1,8 @@
 """Optional warehouse and delivery facts inside the existing Sales tools."""
 import math
 
-from odoo import api, fields, models, release
+from odoo import api, fields, models
 from odoo.exceptions import ValidationError
-from odoo.tools import float_compare
 
 from odoo.addons.connect_telnyx_sale.models.assistant import ADMIN, LOOKUP
 
@@ -109,12 +108,11 @@ class Assistant(models.Model):
                     if line.qty_delivered_method != 'stock_move':
                         continue
                     # Portal buyers may read the order lines without access to the unit catalog.
-                    unit = line.product_uom_id if release.version_info[0] >= 19 else line.product_uom
-                    rounding = unit.sudo().rounding
-                    if float_compare(line.product_uom_qty, 0, precision_rounding=rounding) <= 0:
+                    unit = line.product_uom_id.sudo()
+                    if unit.compare(line.product_uom_qty, 0) <= 0:
                         continue
-                    shipped |= float_compare(line.qty_delivered, 0, precision_rounding=rounding) > 0
-                    short |= float_compare(line.qty_delivered, line.product_uom_qty, precision_rounding=rounding) < 0
+                    shipped |= unit.compare(line.qty_delivered, 0) > 0
+                    short |= unit.compare(line.qty_delivered, line.product_uom_qty) < 0
                 if short:
                     # A completed internal pick followed by a cancelled shipment
                     # and a full return can both leave zero net units delivered.

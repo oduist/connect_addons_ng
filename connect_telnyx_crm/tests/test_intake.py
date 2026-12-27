@@ -5,6 +5,8 @@ from odoo.exceptions import AccessError
 from odoo.tests import TransactionCase, tagged
 from odoo.tests.common import new_test_user
 
+from odoo.addons.connect.compat import invalidate_read_access
+
 
 @tagged('post_install', '-at_install')
 class TestTelnyxCRMIntake(TransactionCase):
@@ -82,6 +84,7 @@ class TestTelnyxCRMIntake(TransactionCase):
         lead = self.lead.with_user(self.owner).with_context(allowed_company_ids=[self.env.company.id])
         self.assertEqual(lead.telnyx_product, 'Visible')
         rec.partner = partner
+        invalidate_read_access(self.env, 'connect.recording')
         self.assertFalse(rec.with_env(lead.env).has_access('read'))
         self.assertFalse(lead.telnyx_product)
         self.assertFalse(lead.telnyx_intake_recording)

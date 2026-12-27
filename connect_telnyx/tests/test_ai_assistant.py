@@ -645,13 +645,13 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         if release.version_info[0] < 19:
             self.skipTest('Requires the Odoo 19 retry signal')
         from odoo.exceptions import ConcurrencyError
-        from odoo.service.model import retrying
+        from odoo.http.retrying import retrying
 
         caller = self.env['connect.telnyx.outgoing_callerid'].create({
             'number': '+15550009999', 'friendly_name': 'Test caller'})
         wizard = self.env['connect.telnyx.ai_call_wizard'].create({
             'assistant': self.assistant.id, 'caller_id': caller.id, 'to_number': '+12025550136'})
-        self.registry_enter_test_mode()
+        self.enterContext(self.registry_test_mode())
         with self.registry.cursor() as cr, patch.object(
                 Settings, '_telnyx_api_request', return_value={'call_sid': 'v3:retry-ai'}) as send:
             env = api.Environment(cr, self.env.uid, {})
@@ -663,7 +663,7 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
                 if len(attempts) == 1:
                     raise ConcurrencyError('Concurrent callback')
 
-            retrying(action, env)
+            retrying(action, env, close_on_commit=False)
             send.assert_called_once()
             leg = env['connect.channel'].search([('sid', '=', 'v3:retry-ai')]).ensure_one()
             self.assertEqual(leg.call.telnyx_ai_assistant, self.assistant)

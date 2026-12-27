@@ -644,11 +644,8 @@ class TestTelnyxBooking(TransactionCase):
     def _enable_sms_workers(self):
         # Worker cursors must see the uncommitted fixture and roll back with it.
         self.env.flush_all()
-        if hasattr(self, 'registry_enter_test_mode'):
-            self.registry_enter_test_mode()
-        else:
-            self.registry.enter_test_mode(self.env.cr)
-            self.addCleanup(self.registry.leave_test_mode)
+        if not self._registry_patched:
+            self.enterContext(self.registry_test_mode())
 
     def _check_worker_dispatch(self, api, row):
         with patch.object(fields.Datetime, 'now', return_value=row.sms_due), patch.object(

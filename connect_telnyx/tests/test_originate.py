@@ -129,10 +129,10 @@ class TestTelnyxOriginate(TelnyxTestCommon):
     def test_concurrent_callback_wins_the_unique_sid_during_rpc(self):
         if release.version_info[0] < 19:
             self.skipTest('Requires the Odoo 19 retry signal')
-        from odoo.service.model import retrying
+        from odoo.http.retrying import retrying
         from odoo.tools.misc import mute_logger
 
-        self.registry_enter_test_mode()
+        self.enterContext(self.registry_test_mode())
         with self.registry.cursor() as callback_cr:
             event = api.Environment(callback_cr, self.env.uid, {})
             event['connect.call']._on_telnyx_call_status({
@@ -159,7 +159,7 @@ class TestTelnyxOriginate(TelnyxTestCommon):
                 patch.object(model, 'search', snapshot), mute_logger('odoo.sql_db'):
             env = api.Environment(cr, self.env.uid, {})
             retrying(lambda: env['connect.settings'].originate_call(
-                '+15559998888', user=self.caller.user.with_env(env)), env)
+                '+15559998888', user=self.caller.user.with_env(env)), env, close_on_commit=False)
             self.assertGreaterEqual(len(attempts), 2)
             submit.assert_called_once()
             leg = env['connect.channel'].search([('sid', '=', 'racing-leg')]).ensure_one()
@@ -170,9 +170,9 @@ class TestTelnyxOriginate(TelnyxTestCommon):
         if release.version_info[0] < 19:
             self.skipTest('Requires the Odoo 19 retry signal')
         from odoo.exceptions import ConcurrencyError
-        from odoo.service.model import retrying
+        from odoo.http.retrying import retrying
 
-        self.registry_enter_test_mode()
+        self.enterContext(self.registry_test_mode())
         with self.registry.cursor() as cr, patch.object(Settings, 'get_telnyx_client', return_value=object()), \
                 patch.object(Settings, '_telnyx_api_request', return_value={'sid': 'retry-leg'}) as submit:
             env = api.Environment(cr, self.env.uid, {})
@@ -187,7 +187,7 @@ class TestTelnyxOriginate(TelnyxTestCommon):
                 if len(attempts) == 1:
                     raise ConcurrencyError('Retry after submission')
 
-            retrying(call, env)
+            retrying(call, env, close_on_commit=False)
             self.assertEqual(len(attempts), 3)
             submit.assert_called_once()
             self.assertEqual(env['connect.channel'].search([('sid', '=', 'retry-leg')]).caller_user,
@@ -201,7 +201,7 @@ class TestTelnyxOriginate(TelnyxTestCommon):
         tx = self.env['payment.transaction'].create({
             'partner_id': partner.id, 'amount': 12, 'currency_id': self.env.company.currency_id.id,
             'provider_id': self.env['payment.provider'].search([('company_id', '=', self.env.company.id)], limit=1).id,
-            'payment_method_id': self.env['payment.method'].with_context(active_test=False).search([], limit=1).id,
+            'payment_method_id': self.env['payment.method'].create({'name': 'Test method', 'code': 'telnyx_test'}).id,
             'reference': 'telnyx-payment-test'})
         partner.country_id = self.env.ref('base.be')
         defaults = self.env['connect.telnyx.whatsapp_composer'].with_context(

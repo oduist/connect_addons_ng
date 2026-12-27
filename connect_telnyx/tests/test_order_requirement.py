@@ -147,12 +147,12 @@ class TestNumberRequirements(TelnyxTestCommon):
                     item.action_register()
                 self.assertEqual(provider.call_args.args, ('POST', path))
             self.assertFalse(item.item_ref)
-        self.assertEqual(self.proof.document, self.file)
+        self.assertEqual(self.proof.document.to_base64(), self.file)
         self.assertEqual(self.location.street_address, self.address['street_address'])
         self.assertNotIn('proof', self.order.event_ids.mapped('kind'))
 
     def test_invalid_inputs_and_bad_address(self):
-        for file in (b'malformed!', base64.b64encode(b'<html>'), self.file * 400000):
+        for file in ('malformed!', base64.b64encode(b'<html>').decode(), self.file * 400000):
             with self.assertRaises(ValidationError):
                 self.proof.write({'document': file})
         self.location.write(self.address)

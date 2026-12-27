@@ -39,7 +39,8 @@ class TelnyxWhatsappTemplate(models.Model):
     _rec_name = 'name'
     _order = 'name'
 
-    name = fields.Char(required=True, help='Template name (lowercase, digits and underscores).')
+    name = fields.Char(required=True, copy=True,  # The default "(copy)" suffix is not a valid template name.
+        help='Template name (lowercase, digits and underscores).')
     language = fields.Char(required=True, default='en',
         help='Template language code, e.g. en, en_US, es.')
     category = fields.Selection(selection=WHATSAPP_CATEGORIES, required=True, default='UTILITY')

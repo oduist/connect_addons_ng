@@ -239,14 +239,16 @@ class TestTelnyxWebhookSignature(HttpCase):
         row = self.env['connect.message'].sudo().create({
             'message_type': 'sms', 'from_number': '+12025550192', 'to_number': '+12025550137',
             'num_media': 1, 'telnyx_mms_state': 'saved', 'telnyx_mms_until': int(time.time()) + 600,
-            'telnyx_mms_data': base64.b64encode(b'PK-truncated')})
+            'telnyx_mms_data': base64.b64encode(b'PK-truncated').decode()})
         self.assertEqual(self.url_open(row._mms_urls('/')[0]).status_code, 404)
 
     def test_signed_sound_requires_the_original_attachment(self):
+        from odoo.tools.binary import BinaryBytes
+
         from .test_sound import wav_data
 
         sound = self.env['connect.telnyx.sound'].create({
-            'name': 'Greeting', 'audio': base64.b64encode(wav_data())})
+            'name': 'Greeting', 'audio': base64.b64encode(wav_data()).decode()})
         url = urlsplit(sound._media_url())
         path = url.path + '?' + url.query
         self.assertEqual(self.url_open(path).content, wav_data())
@@ -254,7 +256,7 @@ class TestTelnyxWebhookSignature(HttpCase):
             ('res_model', '=', sound._name), ('res_id', '=', sound.id), ('res_field', '=', 'audio')])
         attachment.ensure_one()
         # Simulate storage damage without writing through the sound model.
-        attachment.write({'datas': base64.b64encode(wav_data()[:-2])})
+        attachment.write({'raw': BinaryBytes(wav_data()[:-2])})
         sound.invalidate_recordset(['audio'])
         self.assertEqual(self.url_open(path).status_code, 404)
         attachment.unlink()

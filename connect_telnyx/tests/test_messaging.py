@@ -2,7 +2,7 @@
 from datetime import timedelta
 from unittest.mock import Mock, patch
 
-from odoo import fields, release
+from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 from odoo.tests.common import new_test_user
@@ -234,12 +234,11 @@ class TestTelnyxMessaging(TelnyxTestCommon):
         post = self.env['mail.message'].sudo().search([('connect_message', '=', reply.id)]).ensure_one()
         self.assertEqual((post.model, post.res_id), (customer._name, customer.id))
 
-        if release.version_info[0] >= 19:
-            from odoo.addons.mail.tools.discuss import Store
-            note = customer.message_post(body='Internal note', message_type='comment')
-            items = Store().add(post | note).get_result()['mail.message']
-            self.assertEqual({item['id']: item['telnyx_can_reply'] for item in items if item['id'] in (post | note).ids},
-                             {post.id: True, note.id: False})
+        from odoo.addons.mail.tools.discuss import Store
+        note = customer.message_post(body='Internal note', message_type='comment')
+        items = Store().add(post | note, '_store_message_fields').as_dict()['mail.message']
+        self.assertEqual({item['id']: item['telnyx_can_reply'] for item in items if item['id'] in (post | note).ids},
+                         {post.id: True, note.id: False})
 
     def test_unidentified_sms_cannot_route_a_reply_to_an_old_document(self):
         messages = self.env['connect.message'].sudo()

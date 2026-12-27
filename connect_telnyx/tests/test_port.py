@@ -361,7 +361,7 @@ class TestNumberPort(TelnyxTestCommon):
         if task == 'reply':
             wizard.body = 'Please check the invoice.'
         else:
-            wizard.document = b'JVBERi0xLjQ='
+            wizard.document = 'JVBERi0xLjQ='
         payload = wizard._payload()
         wizard.action_send()
         reference = self.port.request_ref
@@ -410,7 +410,7 @@ class TestNumberPort(TelnyxTestCommon):
         self.enable()
         self.port.action_refresh()
         wizard = self.form('loa')
-        wizard.document = b'JVBERi0xLjQ='
+        wizard.document = 'JVBERi0xLjQ='
         self.env.flush_all()
         self.env.cr.execute((Path(__file__).parents[1] / 'data' / 'neutralize.sql').read_text())
         self.env.invalidate_all()

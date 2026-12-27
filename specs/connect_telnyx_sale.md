@@ -135,7 +135,8 @@ original link or to staff. Native portal list filters remain unchanged.
 
 ## Quotation expiry
 
-Use the Sales server date for the quotation list and recheck it before acting on a selection.
+Odoo 20 Sales expires quotations on the date in the reader's time zone. Use the same date, in the
+employee's time zone, for the quotation list and recheck it before acting on a selection.
 
 Withdrawing access to an order takes effect even when another call is active.
 
