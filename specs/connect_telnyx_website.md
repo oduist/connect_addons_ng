@@ -47,6 +47,8 @@ does, because Odoo rotates the rest for signed-in visitors.
 The SDK accepts one matching inbound invitation. Page exit, cancellation
 and failures stop local audio and close the connection. When an invitation
 ends before the HTTP response, only a matching nonce ends the attempt.
+After a network change the SDK replaces the call object under the same ID.
+Follow `recoveredCallId` so mute, keypad and a remote hangup keep working.
 
 Signed TeXML forms arrive on `/telnyx/webhook/website/voice` and
 `/telnyx/webhook/website/status`. Correlate by the server's outbound SID

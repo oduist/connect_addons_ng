@@ -85,7 +85,7 @@ class QueueAgent(models.Model):
             raise ValidationError('This assignment has expired.')
         self.sudo().write({'desired': desired, 'observed': 'pending'})
         self.env['connect.settings']._asterisk_agent_sync()
-        return {'type': 'ir.actions.client', 'tag': 'reload'}
+        return {'type': 'ir.actions.client', 'tag': 'soft_reload'}
 
     def action_ready(self):
         return self._change('ready')
@@ -221,7 +221,7 @@ class Callback(models.Model):
         if self.state != 'open':
             raise ValidationError('This request has already been resolved.')
         self.sudo().write({'state': state, 'resolved_at': fields.Datetime.now()})
-        return {'type': 'ir.actions.client', 'tag': 'reload'}
+        return {'type': 'ir.actions.client', 'tag': 'soft_reload'}
 
     def action_done(self):
         return self._resolve('done')
@@ -244,4 +244,4 @@ class Callback(models.Model):
         self.sudo().write({'last_dial': now, 'attempts': self.attempts + 1})
         self.flush_recordset(['attempts', 'last_dial'])
         settings.originate_call(self.number)
-        return {'type': 'ir.actions.client', 'tag': 'reload'}
+        return {'type': 'ir.actions.client', 'tag': 'soft_reload'}

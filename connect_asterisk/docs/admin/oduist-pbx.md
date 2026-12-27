@@ -294,6 +294,10 @@ Back up the Odoo database and filestore together with the settings and
 messages volumes. Protect these backups as credentials and personal data.
 To restore, stop the service, restore the matching volumes and database,
 start the service, check the active revision and place a test call.
+If only the database went back to an older copy, the PBX keeps its newer
+revision and reports **Rejected: older than the active revision**. Restore
+the matching settings volume, or publish until the number after # in
+**Published** exceeds the active revision.
 Monitor free space on both volumes. The status page warns below 1 GB of
 free space, at 1,000 pending events or on a failed publication. Set
 `RECORDING_DELETE_AFTER_UPLOAD=true` to remove local copies immediately

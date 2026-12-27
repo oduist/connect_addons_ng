@@ -136,7 +136,9 @@ class User(models.Model):
 
     @api.model
     def _verto_login_for_user(self, user):
-        local = (user.login or '').split('@', 1)[0] or 'user'
+        # The login is part of originate and bridge strings, where a space,
+        # quote or comma would break the call.
+        local = re.sub(r'[^\w.+-]', '', (user.login or '').split('@', 1)[0]) or 'user'
         if local[-1].isdigit():
             # The trailing underscore distinguishes these logins from every
             # legacy login while separating a numeric local suffix from the ID.
@@ -154,7 +156,7 @@ class User(models.Model):
         if not 0 < uid <= 2147483647:
             return users
         user = users.sudo().browse(uid).exists()
-        if user and self._verto_login_for_user(user) == login_str:
+        if user and user.active and self._verto_login_for_user(user) == login_str:
             return user
         return users
 
@@ -166,6 +168,7 @@ class User(models.Model):
         if not bridge_number:
             return ''
         number = exten._dialed_number(params) if exten else bridge_number
+        bridge_number = self._bridge_address(bridge_number)
 
         recording_url = ''
         if self.record_calls:
@@ -196,6 +199,18 @@ class User(models.Model):
             'voicemail_recording_url': voicemail_recording_url,
         })
 
+    def _bridge_address(self, number=None):
+        """Directory name that rings this user, empty without an extension.
+
+        An extension pattern such as 1001|1002 or 10[0-9]{2,3} contains the
+        characters that separate the targets of a bridge string.
+        """
+        self.ensure_one()
+        number = number or self.freeswitch_exten_number
+        if number and re.search(r'[,|]', number):
+            return 'fs_user+{}+'.format(self.id)
+        return number or ''
+
     def _parallel_device_legs(self, fs_domain):
         """Bridge legs for the devices of this user in a call to several users.
 
@@ -215,7 +230,7 @@ class User(models.Model):
         if re.fullmatch(r'[0-9A-Za-z*#+]+', number):
             presence = '[presence_id={}@{}]'.format(number, fs_domain)
         return ['{}user/{}@{}'.format(presence, target, fs_domain)
-                for target in targets or [number]]
+                for target in targets or [self._bridge_address()]]
 
     def _render_freeswitch_voicemail_prompt(self):
         """Render and XML-escape the prompt for use in a dialplan attribute."""

@@ -109,6 +109,15 @@ class TestUserCallerId(TwilioTestCommon):
 
         self.assertEqual(channel.caller_number, self.pbx_user.username)
 
+    def test_only_twilio_addresses_identify_the_employee(self):
+        users = self.env['connect.user']
+        name = self.pbx_user.username
+        for uri in ('client:' + self.identity, 'sip:' + self.identity, 'client:%s?autoAnswer=yes' % self.identity,
+                    'sip:%s@calleridtest.sip.dublin.twilio.com;transport=tls' % name):
+            self.assertEqual(users.get_user_by_uri(uri), self.pbx_user, uri)
+        for host in ('infobip', 'vonage', 'pbx.example.com', 'twilio.com.example.com'):
+            self.assertNotEqual(users.get_user_by_uri('client:%s@%s' % (name, host)), self.pbx_user, host)
+
     def _render_client(self, caller):
         from twilio.twiml.voice_response import VoiceResponse
 

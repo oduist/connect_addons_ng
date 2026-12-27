@@ -160,6 +160,15 @@ test("a failed lookup does not prevent the call", async () => {
     assert.equal(phone.state.callerId.phoneNumber, "101")
 })
 
+test("separators alone are not dialled as an empty number", async () => {
+    const {phone, notices} = setup()
+    const dialled = []
+    phone.makeCall = (props) => dialled.push(props.phone)
+    for (const typed of ["-", ".", "( )"]) await phone.prepareCall({phone: typed})
+    assert.deepEqual(dialled, [])
+    assert.equal(notices.length, 3)
+})
+
 test("token renewal is retried until Odoo answers", async () => {
     const timers = []
     const {phone} = setup({setTimeout: (fn) => timers.push(fn)})

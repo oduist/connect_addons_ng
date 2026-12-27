@@ -36,6 +36,8 @@ def moment(value):
         return None
     if isinstance(value, str):
         try:
+            # Python before 3.11 reads only 3 or 6 fractional digits.
+            value = re.sub(r'\.(\d+)', lambda match: '.' + match[1][:6].ljust(6, '0'), value, count=1)
             value = datetime.fromisoformat(value.replace('Z', '+00:00'))
         except ValueError:
             raise UserError(INVALID) from None
