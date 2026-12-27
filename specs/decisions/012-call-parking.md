@@ -126,3 +126,16 @@ Frontend (`phone_service.js`) subscribes via `bus_service.subscribe("parking_sta
 The release callback carries the UUID originally sent on entry. A delayed
 hangup must leave a replacement occupant in the slot. Keep accepting a
 missing UUID for calls parked before the upgrade and existing custom XML.
+
+## Retrieval and caller data
+
+`api_hangup_hook` runs at hangup, so it cannot report a retrieval: both legs
+live on after pickup. The `entered` callback runs before `valet_park`. When
+another channel dials an occupied slot, Odoo checks `valet_info`: if the
+recorded UUID is still in the lot, the new channel is retrieving it and the
+slot is freed. Otherwise the recorded state is stale and is replaced. Pickup
+from Odoo frees the slot once `originate` reports an answer.
+
+Odoo renders the caller number and name URL-encoded into the callback.
+Do not use `${caller_id_name}` there. FreeSWITCH expands variable values
+recursively, so a caller name such as `${system(...)}` would be executed.

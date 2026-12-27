@@ -4,9 +4,11 @@ from unittest.mock import Mock, call, patch
 from xml.etree import ElementTree as ET
 
 from odoo import Command
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import new_test_user, tagged
 
+from ..controllers.freeswitch_cdr import FreeSwitchCDRController
+from ..controllers.freeswitch_xml import FreeSwitchXMLController
 from ..models.call import Call
 from .common import FsTestCommon
 
@@ -55,6 +57,7 @@ class TestRoutingRegressions(FsTestCommon):
         self.assertIn("origination_caller_id_name='Bob'", args)
         self.assertIn("verto_h_auto_answer=true]user/%s@pbx.example" % caller._get_verto_login(), args)
         self.assertTrue(args.endswith("'&valet_park(default 9849)'"))
+        self.assertFalse(slot.parked_uuid)
 
     def test_internal_click_to_call_uses_selected_handset_and_xml(self):
         owner = new_test_user(
@@ -167,3 +170,297 @@ class TestRoutingRegressions(FsTestCommon):
         ]:
             for name in names:
                 self.assertTrue(getattr(getattr(self.env[model], name), '_api_private', False), name)
+
+    def test_contact_name_cannot_expand_in_dialplan(self):
+        did = self.env['connect.freeswitch.number'].create({'phone_number': '+15552229997'})
+        partner = self.env['res.partner'].create({'name': '${system(id)}'})
+        with patch.object(type(partner), 'get_partner_by_number', return_value=partner):
+            xml = did.generate_dialplan({'Caller-Caller-ID-Number': '123'})
+        self.assertNotIn('${system', xml)
+
+    def test_channel_identifier_cannot_add_api_arguments(self):
+        slot = self.env['connect.freeswitch.parking.slot'].create({'name': 'Safe', 'exten': '9848'})
+        with self.assertRaises(UserError):
+            self.env['connect.call'].action_fs_park_by_uuid('leg system:id inline', slot.id)
+        with self.assertRaises(UserError):
+            self.env['connect.channel'].start_softphone_recording({
+                'provider': 'freeswitch', 'call_id': 'leg system:id inline'})
+        self.api.assert_not_called()
+
+    def test_parking_claims_slot_before_transfer(self):
+        slot = self.env['connect.freeswitch.parking.slot'].create({'name': 'Claim', 'exten': '9847'})
+        claimed = []
+
+        def fake_api(command, args=''):
+            if command == 'uuid_transfer':
+                self.env.cr.execute(
+                    'SELECT parked_uuid FROM connect_freeswitch_parking_slot WHERE id = %s', (slot.id,))
+                claimed.append(self.env.cr.fetchone()[0])
+                return '+OK'
+            return '_undef_'
+
+        self.api.side_effect = fake_api
+        slot.action_park_channel_uuid('live-leg')
+        self.assertEqual(claimed, ['live-leg'])
+
+    def test_parking_webhook_encodes_caller(self):
+        self.env['connect.freeswitch.parking.slot'].create({'name': 'Hook', 'exten': '9846'})
+        controller = FreeSwitchXMLController()
+        with patch('odoo.addons.connect_freeswitch.controllers.freeswitch_xml.request',
+                   SimpleNamespace(env=self.env)):
+            xml = controller._route_internal('9846', {
+                'Caller-Caller-ID-Number': '+123',
+                'Caller-Caller-ID-Name': "John ${system(id)}'",
+            })
+        url = ET.fromstring('<x>%s</x>' % xml).find(".//action[@application='curl']").get('data')
+        self.assertIn('caller_number=%2B123&caller_name=John%20%24%7Bsystem%28id%29%7D%27 ', url)
+        self.assertEqual(url.count(' '), 1)
+        self.assertNotIn('${caller_id_name}', xml)
+
+    def test_click_to_call_quotes_headers_and_cleans_names(self):
+        caller = self._create_connect_user('fs_quoted')
+        self.env['connect.freeswitch.endpoint'].create({
+            'name': 'Desk', 'connect_user_id': caller.id, 'auth_user': 'fs_quoted_desk',
+            'auto_answer_header': 'Alert-Info: Info=Auto Answer',
+        })
+        legs, _devices = self.env['connect.call']._fs_callback_legs(
+            caller, 'pbx.example', "O'Neil} ${x}", '123')
+        self.assertIn("sip_h_Alert-Info='Info=Auto Answer'", legs)
+        self.assertIn("origination_caller_id_name='ONeil x'", legs)
+
+    def test_extension_numbers_with_metacharacters(self):
+        star, pattern = [self._create_connect_user(login) for login in ('fs_star', 'fs_pattern')]
+        for number, user in [('*985', star), ('98[45]9', pattern)]:
+            self.extens.create({'number': number, 'model': 'connect.user', 'res_id': user.id})
+        xml = ET.fromstring(star.freeswitch_exten.generate_dialplan({}))
+        self.assertEqual(xml.find('condition').get('expression'), r'^\*985$')
+        self.assertEqual(
+            xml.find(".//action[@application='bridge']").get('data'), 'user/*985@pbx.example')
+        xml = ET.fromstring(pattern.freeswitch_exten.generate_dialplan({
+            'Caller-Destination-Number': '9849'}))
+        self.assertEqual(xml.find('condition').get('expression'), '^9849$')
+        with self.assertRaises(ValidationError):
+            star.freeswitch_exten.copy()
+
+    def test_user_recording_after_answer_and_before_voicemail(self):
+        user = self._create_connect_user(
+            'fs_rec_now', record_calls=True, voicemail_enabled=True, voicemail_prompt='Hi')
+        line = self.extens.create({'number': '9845', 'model': 'connect.user', 'res_id': user.id})
+        xml = line.generate_dialplan({'Answer-State': 'ringing'})
+        self.assertIn('execute_on_answer=record_session', xml)
+        self.assertNotIn('application="record_session"', xml)
+        self.assertLess(xml.index('application="unset"'), xml.index('application="answer"'))
+        self.assertNotIn('stop_record_session', xml)
+        xml = line.generate_dialplan({'Answer-State': 'answered'})
+        self.assertLess(xml.index('application="record_session"'), xml.index('application="bridge"'))
+        self.assertLess(xml.index('application="stop_record_session"'), xml.index('application="record"'))
+        self.assertNotIn('application="record_session"', line.generate_dialplan({
+            'Answer-State': 'answered', 'variable_odoo_recording_state': 'on'}))
+
+    def test_multi_digit_invalid_binding_has_no_comma(self):
+        target = self.extens.create({'number': '9844'})
+        flow = self.flows.create({
+            'name': 'Long menu', 'gather_input': True, 'gather_digits': 2,
+            'choices': [Command.create({'choice_digits': '10', 'exten': target.id})],
+        })
+        self.assertIn('~^[23456789*#][23456789*#]?$,exec:', flow.generate_dialplan({}))
+
+    def test_queue_rings_only_the_selected_handset(self):
+        owner = self._create_connect_user('fs_queue_owner')
+        endpoint = self.env['connect.freeswitch.endpoint'].create({
+            'name': 'Queue desk', 'connect_user_id': owner.id, 'auth_user': 'fs_queue_desk'})
+        self.assertEqual(
+            self.env['connect.fs_fifo']._member_dial_string('pbx.example', endpoint=endpoint),
+            'user/fs_ep+%d+@pbx.example' % endpoint.id)
+        self.assertFalse(endpoint.copy().auth_user)
+        with self.assertRaises(ValidationError):
+            endpoint.copy({'auth_user': endpoint.auth_user})
+
+    def test_bulk_webrtc_enable_issues_one_password_per_user(self):
+        first, second = [self._create_connect_user(login) for login in ('fs_rtc_1', 'fs_rtc_2')]
+        first.webrtc_password = 'keep-me'
+        third = self._create_connect_user('fs_rtc_3')
+        (first | second | third).write({'webrtc_enabled': True})
+        self.assertEqual(first.webrtc_password, 'keep-me')
+        self.assertTrue(second.webrtc_password)
+        self.assertNotEqual(second.webrtc_password, third.webrtc_password)
+
+    def test_user_can_tune_but_not_redirect_own_endpoint(self):
+        login = new_test_user(
+            self.env, login='fs_ep_owner', groups='base.group_user,connect.group_user')
+        owner = self.env['connect.user'].create({'user': login.id})
+        colleague = self._create_connect_user('fs_ep_colleague')
+        endpoint, foreign = self.env['connect.freeswitch.endpoint'].create([
+            {'name': 'Mine', 'connect_user_id': owner.id, 'auth_user': 'fs_ep_mine'},
+            {'name': 'Theirs', 'connect_user_id': colleague.id, 'auth_user': 'fs_ep_theirs'},
+        ])
+        mine = endpoint.with_user(login)
+        mine.write({'name': 'Desk', 'originate_ring': False, 'auto_answer_header': 'Answer-Mode: Auto'})
+        self.assertEqual(endpoint.name, 'Desk')
+        for vals in ({'connect_user_id': colleague.id}, {'auth_user': '101'}, {'active': False},
+                     {'auth_password': 'chosen'}, {'exten': False}):
+            with self.assertRaises(AccessError):
+                mine.write(vals)
+        with self.assertRaises(AccessError):
+            mine.create({'name': 'New', 'connect_user_id': owner.id})
+        before = endpoint.auth_password
+        mine.action_regenerate_auth_password()
+        self.assertNotEqual(endpoint.auth_password, before)
+        with self.assertRaises(AccessError):
+            foreign.with_user(login).action_regenerate_auth_password()
+        admin = new_test_user(
+            self.env, login='fs_ep_admin', groups='base.group_user,connect.group_admin')
+        endpoint.with_user(admin).write({'connect_user_id': colleague.id, 'auth_user': 'fs_ep_moved'})
+        self.assertEqual(endpoint.connect_user_id, colleague)
+
+    def test_sip_login_cannot_capture_an_extension(self):
+        owner, colleague = [self._create_connect_user(login) for login in ('fs_cap_a', 'fs_cap_b')]
+        self.extens.create({'number': '9843', 'model': 'connect.user', 'res_id': owner.id})
+        Endpoint = self.env['connect.freeswitch.endpoint']
+        own = Endpoint.create({'name': 'Own', 'connect_user_id': owner.id, 'auth_user': '9843'})
+        with self.assertRaises(ValidationError):
+            own.connect_user_id = colleague
+        own.auth_user = 'fs_cap_own'
+        with self.assertRaises(ValidationError):
+            Endpoint.create({'name': 'Trap', 'connect_user_id': colleague.id, 'auth_user': '9843'})
+        Endpoint.create({'name': 'Early', 'connect_user_id': owner.id, 'auth_user': '9842'})
+        with self.assertRaises(ValidationError):
+            self.extens.create({'number': '9842', 'model': 'connect.user', 'res_id': colleague.id})
+
+    def test_directory_never_returns_an_empty_password(self):
+        owner = self._create_connect_user('fs_no_secret')
+        self.extens.create({'number': '9841', 'model': 'connect.user', 'res_id': owner.id})
+        with patch('odoo.addons.connect_freeswitch.controllers.freeswitch_xml.request',
+                   SimpleNamespace(env=self.env)), \
+                patch.object(FreeSwitchXMLController, '_xml_response_str', side_effect=str):
+            body = FreeSwitchXMLController()._get_user_xml(
+                '9841', 'pbx.example', {'action': 'sip_auth'})
+        xml = ET.fromstring(body)
+        self.assertTrue(xml.find(".//param[@name='password']").get('value'))
+
+    def test_dialed_number_cannot_expand_in_outgoing_route(self):
+        routes = self.env['connect.freeswitch.outgoing_route']
+        routes.search([]).write({'active': False})
+        gateway = self.env['connect.freeswitch.gateway'].create({
+            'name': 'fs_safe', 'proxy': 'sip.example'})
+        routes.create({'name': 'Open', 'gateway': gateway.id, 'pattern': '^09'})
+        self.assertIn('fs_safe/0912', routes.generate_dialplan({'Caller-Destination-Number': '0912'}))
+        for number in ('0912${system(id)}', '0912,sofia/gateway/other/1'):
+            self.assertFalse(routes.generate_dialplan({'Caller-Destination-Number': number}))
+
+    def test_user_name_cannot_expand_in_voicemail_prompt(self):
+        user = self._create_connect_user(
+            'fs_vm_name', voicemail_prompt='{{ user.name }} costs $5')
+        user.user.name = '$${system(id)}'
+        self.assertEqual(user._render_freeswitch_voicemail_prompt(), '{system(id)} costs $5')
+
+    def test_menu_choice_clears_bindings_before_leaving(self):
+        user = self._create_connect_user('fs_menu_user')
+        person = self.extens.create({'number': '9839', 'model': 'connect.user', 'res_id': user.id})
+        other = self.extens.create({'number': '9838'})
+        flow = self.flows.create({
+            'name': 'Leaving menu', 'gather_input': True, 'record_calls': True,
+            'voicemail_enabled': True, 'voicemail_prompt': 'Leave a message',
+            'choices': [Command.create({'choice_digits': digit, 'exten': exten.id})
+                        for digit, exten in (('1', person), ('*', other))],
+        })
+        menu = flow.generate_dialplan({})
+        self.assertNotIn('exec:transfer', menu)
+        self.assertLess(menu.index('application="stop_record_session"'), menu.index('application="record"'))
+        for digit, leaving in (('1', 'bridge'), ('*', 'transfer')):
+            self.assertIn('exec:execute_extension,cf_call_%d_%s XML' % (flow.id, digit), menu)
+            xml = ET.fromstring(flow._generate_ivr_choice_dialplan(digit))
+            apps = [action.get('application') for action in xml.iter('action')]
+            self.assertLess(apps.index('clear_digit_action'), apps.index(leaving))
+
+    def _cdr(self, **variables):
+        return FreeSwitchCDRController()._parse_cdr_xml(
+            '<cdr><channel_data><direction>outbound</direction></channel_data><variables>%s</variables>'
+            '<callflow><caller_profile><caller_id_number>+15550001</caller_id_number>'
+            '<destination_number>desk</destination_number></caller_profile></callflow></cdr>'
+            % ''.join('<%s>%s</%s>' % (key, value, key) for key, value in variables.items()))
+
+    def test_unanswered_click_to_call_keeps_its_user(self):
+        self.assertEqual(self._cdr(uuid='a', odoo_caller_pbx_user_id='7')['caller_pbx_user_id'], 7)
+
+    def test_queue_member_leg_joins_the_caller(self):
+        agent = self._create_connect_user('fs_queue_agent')
+        data = self._cdr(uuid='fs-agent', fifo_bridge_uuid='fs-caller', billsec='20',
+                         odoo_connect_user_id=agent.id, effective_caller_id_number='9837')
+        self.assertEqual((data['other_leg_uuid'], data['caller']), ('fs-caller', '+15550001'))
+        self.assertEqual(data['called_pbx_user_id'], agent.id)
+        calls = self.env['connect.call'].sudo()
+        # autospec: a plain Mock has a truthy _ondelete and unlink() would call it.
+        with patch.object(type(calls), 'register_call', autospec=True) as register:
+            calls._process_cdr_locked(data)
+            register.assert_not_called()
+            call_id = calls._process_cdr_locked({
+                'uuid': 'fs-caller', 'caller': '+15550001', 'called': '9836',
+                'direction': 'inbound', 'hangup_cause': 'NORMAL_CLEARING', 'duration': 30})
+            register.assert_called_once()
+        call = calls.browse(call_id)
+        self.assertEqual(sorted(call.channels.mapped('sid')), ['fs-agent', 'fs-caller'])
+        self.assertEqual(call.answered_pbx_user, agent)
+        self.assertEqual(call.called_users, agent.user)
+        self.assertEqual((call.called, call.direction), ('9836', 'incoming'))
+
+    def test_late_child_leg_does_not_register_the_call_again(self):
+        calls = self.env['connect.call'].sudo()
+        cdr = {'caller': '+15550003', 'called': '9834', 'duration': 5,
+               'hangup_cause': 'NORMAL_CLEARING'}
+        # Core registration ends in the post, so the FreeSWITCH guard stays active.
+        with patch.object(type(calls), '_get_registration_records', autospec=True,
+                          side_effect=lambda call: call.browse()) as records:
+            call_id = calls._process_cdr_locked(dict(cdr, uuid='fs-first'))
+            posted = records.call_count
+            self.assertTrue(posted)
+            self.assertEqual(call_id, calls._process_cdr_locked(
+                dict(cdr, uuid='fs-second', other_leg_uuid='fs-first')))
+            self.assertEqual(records.call_count, posted)
+
+    def test_voicemail_stops_an_inherited_recording(self):
+        user = self._create_connect_user(
+            'fs_vm_inherit', voicemail_enabled=True, voicemail_prompt='Hi')
+        line = self.extens.create({'number': '9833', 'model': 'connect.user', 'res_id': user.id})
+        menu_choice = Command.create({'choice_digits': '1', 'exten': line.id})
+        flow = {'voicemail_enabled': True, 'voicemail_prompt': 'Hi'}
+        targets = [
+            line,
+            self.env['connect.fs_fifo'].create({
+                'name': 'Inherit', 'timeout_action': 'voicemail', 'voicemail_user_id': user.id}),
+            self.flows.create(dict(flow, name='Box')),
+            self.flows.create(dict(flow, name='Group', ring_users=[Command.set(user.ids)])),
+            self.flows.create(dict(flow, name='Menu', gather_input=True, choices=[menu_choice])),
+        ]
+        for target in targets:
+            with self.subTest(target=target):
+                self.assertNotIn('stop_record_session', target.generate_dialplan({}))
+                xml = target.generate_dialplan({
+                    'Answer-State': 'answered', 'variable_odoo_recording_state': 'on'})
+                self.assertLess(xml.index('application="stop_record_session"'),
+                                xml.index('application="record"'))
+
+    def test_cdr_status_and_deleted_user(self):
+        calls = self.env['connect.call'].sudo()
+        for sid, duration, status in (('fs-timer', 40, 'completed'), ('fs-late', 0, 'no-answer')):
+            call_id = calls._process_cdr_locked({
+                'uuid': sid, 'caller': '+15550002', 'called': '9835', 'duration': duration,
+                'hangup_cause': 'RECOVERY_ON_TIMER_EXPIRE', 'caller_pbx_user_id': 2147483000})
+            self.assertEqual(calls.browse(call_id).status, status)
+
+    def test_template_changes_are_rendered_at_once(self):
+        templates = self.env['connect.freeswitch.template']
+        template = templates.create({
+            'name': 'Cache', 'key': 'test_cache', 'section': 'dialplan',
+            'content': 'old {{ value }}', 'default_content': 'default {{ value }}'})
+        self.assertEqual(templates.render('test_cache', {'value': 1}), 'old 1')
+        template.content = 'new {{ value }}'
+        self.assertEqual(templates.render('test_cache', {'value': 1}), 'new 1')
+        template.reset_to_default()
+        self.assertEqual(templates.render('test_cache', {'value': 1}), 'default 1')
+        # A module update supplies both fields.
+        template.write({'content': 'shipped', 'default_content': 'shipped'})
+        self.assertEqual(templates.render('test_cache', {}), 'shipped')
+        template.unlink()
+        with self.assertRaises(ValueError):
+            templates.render('test_cache', {})

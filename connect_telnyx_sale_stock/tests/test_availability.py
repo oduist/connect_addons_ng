@@ -18,7 +18,7 @@ class TestTelnyxStock(OrderCase):
                                                 'stock_move_sms_validation') if name in company._fields})
         cls.warehouse = cls.env['stock.warehouse'].search([('company_id', '=', cls.env.company.id)], limit=1)
         cls.assistant.sales_warehouse_id = cls.warehouse
-        cls.product.is_storable = True
+        cls.product.detailed_type = 'product'
         cls.quant = cls.env['stock.quant']
 
     def _stock(self, quantity, warehouse=None):
@@ -42,7 +42,7 @@ class TestTelnyxStock(OrderCase):
         other = self.env['stock.warehouse'].create({'name': 'Annex', 'code': 'TNXA'})
         self._stock(35, other)
         self.assertEqual(self.lookup()['availability'], 'unavailable')
-        override = self.assistant.with_context(warehouse_id=other.id, location=other.lot_stock_id.id)
+        override = self.assistant.with_context(warehouse=other.id, location=other.lot_stock_id.id)
         self.assertEqual(override._execute_tool(
             'lookup_catalog_product', {'reference': 'CH-42'}, self.leg.sid)['availability'], 'unavailable')
         self._stock(1)
@@ -57,7 +57,7 @@ class TestTelnyxStock(OrderCase):
         self.assertEqual(self.lookup()['availability'], 'available')
         order = self._confirm()
         order.picking_ids.action_assign()
-        self.assertEqual(self.product.with_context(warehouse_id=self.warehouse.id).qty_available, 3)
+        self.assertEqual(self.product.with_context(warehouse=self.warehouse.id).qty_available, 3)
         self.assertEqual(self.lookup()['availability'], 'unavailable')
         self._consent(order)
         order.picking_ids.action_cancel()
@@ -81,7 +81,7 @@ class TestTelnyxStock(OrderCase):
     def test_no_warehouse_or_untracked_item_keeps_price_without_stock(self):
         self.assistant.sales_warehouse_id = False
         self.assertNotIn('availability', self.lookup())
-        self.product.is_storable = False
+        self.product.detailed_type = 'consu'
         self.assistant.sales_warehouse_id = self.warehouse
         result = self.lookup()
         self.assertEqual(result['price'], 88.75)
@@ -186,7 +186,7 @@ class TestTelnyxStock(OrderCase):
         self._consent(order)
         pick = order.picking_ids.filtered(lambda p: p.picking_type_code == 'internal').ensure_one()
         pick.action_assign()
-        pick.move_ids.picked = True
+        pick.move_ids.quantity_done = 3
         pick.with_context(skip_sms=True)._action_done()
         shipment = order.picking_ids.filtered(lambda p: p.picking_type_code == 'outgoing').ensure_one()
         shipment.action_cancel()
@@ -201,8 +201,7 @@ class TestTelnyxStock(OrderCase):
         self._consent(order)
         picking = order.picking_ids.ensure_one()
         picking.action_assign()
-        picking.move_ids.quantity = 1
-        picking.move_ids.picked = True
+        picking.move_ids.quantity_done = 1
         picking.with_context(skip_sms=True)._action_done()
         remaining = order.picking_ids.filtered(lambda p: p.state not in ('done', 'cancel')).ensure_one()
         remaining.action_cancel()
@@ -218,15 +217,14 @@ class TestTelnyxStock(OrderCase):
         self._consent(order)
         picking = order.picking_ids.ensure_one()
         picking.action_assign()
-        picking.move_ids.quantity = 1
-        picking.move_ids.picked = True
+        picking.move_ids.quantity_done = 1
         picking.with_context(skip_sms=True)._action_done()
         self.assertEqual(order.delivery_status, 'partial')
         self.assertEqual(self.assistant._order_status(order.with_user(self.portal))['delivery_status'],
                          'partially_delivered')
         remaining = order.picking_ids.filtered(lambda p: p.state not in ('done', 'cancel')).ensure_one()
         remaining.action_assign()
-        remaining.move_ids.picked = True
+        remaining.move_ids.quantity_done = 2
         remaining.with_context(skip_sms=True)._action_done()
         self.assertEqual(order.delivery_status, 'full')
         self.assertEqual(self.check(), {'ok': True, 'order_status': 'confirmed', 'delivery_status': 'delivered'})

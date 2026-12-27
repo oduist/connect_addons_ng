@@ -1,15 +1,41 @@
 # -*- coding: utf-8 -*-
 import logging
+import re
 import uuid
 
-from odoo import api, models
+from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
 logger = logging.getLogger(__name__)
 
 
+def check_channel_uuid(value):
+    """Return a channel identifier that is safe as a single API argument.
+
+    FreeSWITCH splits API arguments on spaces, so an unchecked value from RPC
+    could add its own transfer destination or inline dialplan (ADR-140).
+    """
+    value = str(value or '')
+    if not re.fullmatch(r'[A-Za-z0-9_.@:+-]{1,128}', value):
+        raise UserError('Invalid FreeSWITCH call identifier.')
+    return value
+
+
 class Channel(models.Model):
     _inherit = 'connect.channel'
+
+    # The shared ledger does not say which provider owns a leg.
+    freeswitch_leg = fields.Boolean(readonly=True, copy=False)
+
+    def _ready_for_registration(self):
+        """Wait until the legs of one FreeSWITCH call have joined (ADR-137)."""
+        ready = super()._ready_for_registration()
+        if not ready or not self.freeswitch_leg:
+            return ready
+        if self.parent_sid and not self.parent_channel:
+            return False
+        return not self.search_count([
+            ('parent_channel', '=', self.id), ('call', '!=', self.call.id)], limit=1)
 
     @api.model
     def _freeswitch_clean_var(self, value):
@@ -44,7 +70,7 @@ class Channel(models.Model):
         call_id = (payload or {}).get('call_id') or (payload or {}).get('channel_sid')
         if not call_id:
             raise UserError('Missing active FreeSWITCH call identifier.')
-        return call_id
+        return check_channel_uuid(call_id)
 
     @api.model
     def _freeswitch_current_user_connect_id(self):

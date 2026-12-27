@@ -104,7 +104,10 @@ def inbound_routes(snapshot, start, attempt):
                 lines.append('same => n,GotoIf($["x${PBX_DID}"!="x' + r.match + f'"]?skip{i})')
             lines += [f'same => n,Set(PBX_PROVIDER=provider-{r.trunk})']
             if snapshot.selective:
-                lines += [f'same => n,Set(__PBX_FROM_RECORD={recording[r.trunk]})']
+                # The endpoint carries the primary provider's policy. A transfer to
+                # from-internal reads the channel value again.
+                lines += [f'same => n,Set(__PBX_FROM_RECORD={recording[r.trunk]})',
+                          f'same => n,Set(PBX_DEVICE_RECORD={recording[r.trunk]})']
             if notices:
                 lines += ['same => n,Set(__SPYGROUP=)', 'same => n,Set(PBX_MONITOR_OK=0)']
             if surveys:

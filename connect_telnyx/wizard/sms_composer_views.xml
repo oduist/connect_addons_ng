@@ -13,6 +13,9 @@
                 <attribute name="onchange_on_keydown">True</attribute>
             </xpath>
             <!-- Wrap the native widgets to preserve their attrs when several providers are installed. -->
+            <xpath expr="(//field[@name='body'][@widget='sms_widget'])[1]" position="replace">
+                <div class="d-inline-block" attrs="{'invisible': [('telnyx_uploads', '!=', False)]}">$0</div>
+            </xpath>
             <xpath expr="(//field[@name='body'][@widget='sms_widget'])[2]" position="replace">
                 <div class="d-inline-block" attrs="{'invisible': [('telnyx_uploads', '!=', False)]}">$0</div>
             </xpath>

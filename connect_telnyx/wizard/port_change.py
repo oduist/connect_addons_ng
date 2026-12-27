@@ -99,6 +99,8 @@ class PortChange(models.TransientModel):
                 raise UserError('Select a cutover time.')
             return {'activation_settings': {'foc_datetime_requested': self.cutover.isoformat() + 'Z'}}
         if self.task in ('loa', 'invoice'):
+            # A pending value is cached per context. Store it before reading the full content.
+            self.flush_recordset(['document'])
             data = self.with_context(bin_size=False, bin_size_document=False).document
             ext = _file_format(data)
             return {'file': data.decode('ascii') if isinstance(data, bytes) else data,

@@ -53,3 +53,13 @@ rule explicitly.
   with a clear error instead of being silently passed to FreeSWITCH.
 - The 20-character cap on dialled numbers is generous for E.164 (max 15)
   while bounding abuse.
+
+## Refinement: identifiers and action data
+
+- Channel identifiers received over RPC must match `[A-Za-z0-9_.@:+-]{1,128}`.
+  FreeSWITCH splits API arguments on spaces, so a free-form value could add
+  an inline dialplan to `uuid_transfer`.
+- Display names in click-to-call and parking use one filter, which also drops
+  `$`. Inbound caller names drop `$` because FreeSWITCH expands `${...}`,
+  including API calls, in dialplan action data. The parking callback carries
+  URL-encoded caller data rendered by Odoo for the same reason (ADR-012).

@@ -25,7 +25,7 @@ def _account_savepoint(env):
     except Exception:
         # Reinstalling the standard TeXML apps caches their new XML ID
         # mappings outside the ORM record cache restored by the savepoint.
-        env.registry.clear_cache()
+        env.registry.clear_caches()
         raise
 
 
@@ -238,7 +238,7 @@ class TelnyxAccountChange(models.Model):
 
         # Reinstall just the four stock applications, with fresh local IDs
         # and no user edits or remote links. Sync runs after the new key is set.
-        convert_file(env, 'connect_telnyx', 'data/texml.xml', {}, mode='init')
+        convert_file(env.cr, 'connect_telnyx', 'data/texml.xml', {}, mode='init')
 
     def _telnyx_rotate_pending(self, previous, current):
         # Only verified rotations on this deployment can carry pending work forward.

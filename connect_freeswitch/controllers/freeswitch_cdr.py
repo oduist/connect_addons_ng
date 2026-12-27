@@ -102,10 +102,10 @@ class FreeSwitchCDRController(http.Controller):
         hangup_cause = self._xml_text(root, './/hangup_cause', 'NORMAL_CLEARING')
 
         # With continue_on_fail, an unanswered bridge can end the caller's
-        # dialplan normally even when the recipient explicitly declined.
+        # dialplan normally even when the recipient declined or never answered.
         if direction == 'inbound' and hangup_cause == 'NORMAL_CLEARING':
             disposition = self._xml_text(root, './variables/originate_disposition')
-            if (disposition in ('CALL_REJECTED', 'USER_BUSY')
+            if (disposition not in ('', 'SUCCESS')
                     and self._xml_text(root, './variables/answer_epoch', '0') == '0'
                     and self._xml_text(root, './/times/answered_time', '0') == '0'
                     and self._xml_text(root, './variables/billsec', '0') == '0'):
@@ -135,6 +135,11 @@ class FreeSwitchCDRController(http.Controller):
         odoo_call_direction = None
 
         if variables is not None:
+            # A queue rings its members without an originating session. The
+            # member leg only names its caller in `fifo_bridge_uuid`, and an
+            # answered one carries the member's own caller-id.
+            queue_caller_uuid = self._xml_text(variables, 'fifo_bridge_uuid')
+
             # Click-to-call originates `user/<login>@<domain>` and the
             # user directory rewrites the channel's effective caller-id
             # back to the extension, silently overriding any globals
@@ -153,7 +158,7 @@ class FreeSwitchCDRController(http.Controller):
                 variables, 'effective_caller_id_number'))
             if odoo_caller_id:
                 caller = odoo_caller_id
-            elif effective_caller:
+            elif effective_caller and not queue_caller_uuid:
                 caller = effective_caller
 
             # Click-to-call originates `user/<login>@<domain>`, so the
@@ -174,6 +179,7 @@ class FreeSwitchCDRController(http.Controller):
             originator_uuid = (
                 self._xml_text(variables, 'originator')
                 or self._xml_text(variables, 'originating_leg_uuid')
+                or queue_caller_uuid
             )
 
             # `other_leg_uuid` drives parent-channel linking in
@@ -199,7 +205,10 @@ class FreeSwitchCDRController(http.Controller):
                     called_pbx_user_id = int(odoo_user)
             else:
                 # A-leg: odoo_connect_user_id is the caller,
-                # odoo_called_user_id is the called user.
+                # odoo_called_user_id is the called user. The directory sets
+                # the former on a click-to-call leg only once it answers.
+                odoo_user = odoo_user or self._xml_text(
+                    variables, 'odoo_caller_pbx_user_id')
                 if odoo_user:
                     caller_pbx_user_id = int(odoo_user)
                 if odoo_called_user:

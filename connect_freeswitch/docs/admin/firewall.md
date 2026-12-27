@@ -47,7 +47,8 @@ they even reach FreeSWITCH.
 3. An INVITE without an established session emits
    `sofia::wrong_call_state` → treated as toll-fraud, IP banned.
 
-A whitelisted IP / CIDR short-circuits the whole pipeline.
+A whitelisted IP / CIDR short-circuits the whole pipeline. Service version
+1.2.4 and newer also never auto-bans it.
 
 ## Components
 
@@ -168,7 +169,12 @@ With service version 1.2.2 or newer, saving the settings refreshes port
 lists and timeouts without a restart. Supply up to 15 comma-separated
 port numbers per protocol. Clear a list to stop filtering that protocol.
 Timeouts apply when entries are added or renewed. Existing entries keep
-their remaining lifetime.
+their remaining lifetime. Use values from 1 to 2147483 seconds (about 24
+days): service version 1.2.3 and newer ignores zero and negative values and
+caps larger ones at that limit.
+
+If a host tool such as `iptables -F` removes the rules, service version 1.2.3
+and newer restores them at the next sync, within five minutes.
 
 Turning **Firewall Enabled** off detaches the service's rules and stops
 processing registration events. The dashboard and heartbeat stay online.
@@ -252,7 +258,8 @@ If the agent stays *offline* in Odoo:
   container — Odoo sends notifications to this URL, not the service
   to Odoo.
 
-If you see events arrive in Odoo but no auto-bans land in `ipset`:
+If you see **Service Error** events (*Could not ban this IP*) in Odoo and no
+auto-bans land in `ipset`:
 
 * the container is running without `NET_ADMIN` — `ipset add` returns
   `Operation not permitted`, visible in the service logs;

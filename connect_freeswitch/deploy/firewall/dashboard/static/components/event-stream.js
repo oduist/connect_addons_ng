@@ -50,6 +50,8 @@ class EventStream extends LitElement {
     connectedCallback() {
         super.connectedCallback();
         this._sse = new EventSource("/firewall/events");
+        // Every (re)connect starts with a snapshot of recent events.
+        this._sse.onopen = () => { this.events = []; };
         // We don't know the event names in advance — listen to anything via the default channel.
         this._sse.onmessage = e => this._push(e.data);
         ["auto_ban", "auth_success", "challenge", "unban",
