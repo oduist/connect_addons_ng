@@ -282,6 +282,7 @@ this order:
    **Connect > FreeSWITCH > Outgoing Caller IDs** flagged **Default** — used when the user
    has no per-user number assigned.
 3. The user's **extension number**, when neither of the above is configured.
+   An extension that is a dial pattern, such as `98[45]9`, is never sent.
 
 Only the **number** is sent to the PSTN — the caller-id **name** is
 intentionally left blank so the internal caller's name is never disclosed to
@@ -499,6 +500,7 @@ When you upgrade, Odoo updates the default for every template and replaces
 only unedited copies. Compare customized templates with the new default to
 bring in changes to recording, queue voicemail, or parking. XML values are
 escaped automatically. Enter normal text in names and prompts.
+Odoo refuses to save a template with a Jinja syntax error.
 
 Odoo omits XML request parameters and response bodies from debug output.
 Those values may include SIP credentials, recording URLs, or agent secrets.
