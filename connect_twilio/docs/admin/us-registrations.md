@@ -56,6 +56,9 @@ Check that the operation and account match your intent. Submission can
 trigger fees or an SMS. Removing a campaign or verification can disrupt
 delivery. It does not release the number.
 
+If Twilio rejects the request, the error shows its code and nothing is
+submitted. The draft stays in place. Correct it and review it again.
+
 After submission, save the returned identifier and check its status.
 The input fields are cleared. If the result is uncertain, investigate
 directly in Twilio. **Mark as reviewed** clears the submission hold and

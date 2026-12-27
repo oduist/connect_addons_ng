@@ -10,7 +10,7 @@ from .message_api import utc_naive
 from .messaging_service import verify
 from .registration_inputs import ACTIONS, BRAND_ACTIONS, SERVICE_ACTIONS, clean, identifier
 from .twilio_api import (
-    account_sid, messaging_client, paid_request, read_pages, request, require_admin,
+    account_sid, messaging_client, paid_request, read_pages, rejection, request, require_admin,
     require_us1, revision, valid_sid,
 )
 
@@ -306,7 +306,11 @@ class Registration:
     def submit(self):
         try:
             result = self._submit()
-        except (UserError, KeyError, TypeError, AttributeError, ValueError):
+        except (UserError, KeyError, TypeError, AttributeError, ValueError) as exc:
+            if rejection(exc):
+                # Nothing was submitted. Keep the long shared draft for a correction.
+                raise UserError('Twilio rejected the submission (%s). Nothing was changed. '
+                                'Correct the draft and review it again.' % rejection(exc)) from None
             return {'pending': True, 'result': UNCONFIRMED}
         return {'pending': False, 'result': result}
 

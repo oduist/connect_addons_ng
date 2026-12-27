@@ -180,7 +180,11 @@ export class Contacts extends Component {
 
     /** One entry point for a picked result; the mode decides what it means. */
     _onClickContact(phoneNumber) {
-        if (!phoneNumber) return
+        if (!phoneNumber) {
+            this.notification.add('There is no number or extension to call.',
+                {title: 'Connect', type: 'warning'})
+            return
+        }
         if (this.isForward) {
             this._onClickMakeForward(phoneNumber)
         } else {
