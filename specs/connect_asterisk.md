@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Asterisk
 - **Technical:** `connect_asterisk`
-- **Version:** 18.0.2.2.2
+- **Version:** 18.0.2.2.4
 
 The PBX image installs credential-free static configuration readable by
 the unprivileged PBX process regardless of the build host's umask. The
@@ -258,11 +258,15 @@ endpoint. External agents keep their existing contract.
    The managed agent also sends Pickup. TargetLinkedid connects the picking
    employee to the original call, suppressing the standalone *8 attempt.
    The first answered child leg determines talk time after an IVR or queue.
+   Entering another queue clears the previous result. An overflow into it
+   continues the wait. A transfer after an answer starts a new wait. Queue
+   wait and an answered result only count children answered after that start.
    If a transferor leaves two active child legs, asterisk_transferred_at
    captures that time and the root remains the duration anchor until the
    last child hangs up.
    An IVR answer alone does not count as a conversation. A missed call can
    have a private message uploaded by PUT **/asterisk/webhook/voicemail/<owner>-<sid>.wav**.
+   A message for a deleted Odoo user is logged, acknowledged and discarded.
    MixMonitor uploads bridged audio through the existing recording endpoint.
    Optional retention uses a local upload receipt with file size and timestamp.
    The hourly worker skips pending, changed and unacknowledged files. The
@@ -376,7 +380,7 @@ each builds a generic dict and calls core `process_channel_event` +
 | `_on_ami_new_callerid` | `NewCallerid` | updates caller on the active managed Local dialplan leg and its call after the route selects the outbound number |
 | `_on_ami_new_state` | `Newstate` (Up only) | `status='in-progress'`, stamps `asterisk_answered` |
 | `_on_ami_new_connected_line` | `NewConnectedLine` | fills a missing/`s` number with the other party: caller on a dialed leg, called on an originating leg. The root value also reaches the call |
-| `_on_ami_hangup` | `Hangup` | answered → `completed` + duration from `asterisk_answered`; unanswered via `UNANSWERED_CAUSE_MAP` (Q.850: 16→canceled, 17/21→busy, 18/19→no-answer, 26→canceled, else failed); replays are idempotent; runs orphan channel/recording relink |
+| `_on_ami_hangup` | `Hangup` | answered → `completed` + duration from `asterisk_answered`; unanswered via `UNANSWERED_CAUSE_MAP` (Q.850: 16→canceled, 17/21→busy, 0/18/19→no-answer, 26/127→canceled, else failed). Cause 0 is a ring timeout and 127 is how PJSIP reports a SIP CANCEL; replays are idempotent; runs orphan channel/recording relink |
 | `_on_ami_originate_response_failure` | `OriginateResponse` (Failure) | leg `failed`, `error_data` on the call, sticky notification to the originator |
 | `_on_ami_var_set` | `VarSet` (`MIXMONITOR_FILENAME`) | stores the recording path |
 | `_on_ami_var_set` | `VarSet` (`PBX_DEST`) | A managed employee's root phone call is internal when its first extension destination matches the exact dialed digits. Service-only calls may have no employee leg. Later routing steps, provider calls and external PBX events do not change direction through this marker. |
@@ -517,6 +521,8 @@ aligned with the `connect_twilio` phone widget (already core-wired):
   timer. Keypad buttons send the digit alone, excluding letter labels.
   Idle tabs also announce their closing, so the last open tab registers and
   rings. A call held by one tab makes the others decline a second call.
+  When every tab gets an auto-answered call, the last open tab answers and
+  the others wait 500 ms, because two answers would end the call.
   `mask_call_number` covers customer numbers on call screens and in the
   Recent, Favourites and search lists. Colleagues' extensions stay readable.
   The registry keys and the tab channel are prefixed with `connect_asterisk`,
@@ -535,7 +541,7 @@ aligned with the `connect_twilio` phone widget (already core-wired):
 - No new groups; reuses `connect.group_user/admin/webhook`.
 - `connect.asterisk.template`: admin-only (see above).
 - `connect.asterisk.endpoint`: user read+write (own records only via
-  record rule on `connect_user_id.user`), admin full CRUD, webhook read.
+  record rule on `connect_user_id.user`, only admins reassign), admin full CRUD, webhook read.
 - `connect.asterisk.number`: user read, admin full CRUD.
 - All other data lives on core models with existing ACLs.
 - Secrets: `asterisk_agent_token` masked via `PROTECTED_FIELDS` +
