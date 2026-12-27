@@ -45,7 +45,7 @@ class CatalogHTTP:
         self.content = {'account_sid': ACCOUNT, 'sid': CONTENT, 'friendly_name': 'order_alert', 'language': 'en',
                         'types': {'twilio/text': {'body': 'private template body'}},
                         'date_created': '2025-01-21T11:53:22Z', 'variables': {'1': 'Alice'},
-                        'approval_requests': {'whatsapp': {'status': 'approved', 'category': 'UTILITY'}}}
+                        'approval_requests': {'status': 'approved', 'category': 'UTILITY', 'rejection_reason': ''}}
         self.sip = {'account_sid': ACCOUNT, 'domain_name': SUBDOMAIN + '.sip.twilio.com', 'sid': DOMAIN}
         self.mapping = {'account_sid': ACCOUNT, 'sid': LIST, 'friendly_name': DOMAIN}
         self.employees = [{'sid': 'CR' + '6' * 32, 'credential_list_sid': LIST,
@@ -729,8 +729,12 @@ class TestCatalog(TwilioTestCommon):
 
     def test_caller_id_changes_are_account_scoped(self):
         caller = self.callers.create({'friendly_name': 'External', 'number': self.api.caller['phone_number']})
+        self.assertTrue(self.callers.sudo().update_status({'AccountSid': ACCOUNT, 'Called': caller.number,
+                                                            'VerificationStatus': 'failed'}))
+        self.assertEqual(caller.status, 'validation failed')
         caller.validate()
         self.assertEqual(caller.validation_code, '987654')
+        self.assertEqual(caller.status, 'not validated')
         callback = {'AccountSid': ACCOUNT, 'VerificationStatus': 'success', 'Called': caller.number,
                     'OutgoingCallerIdSid': CALLER}
         self.assertFalse(self.callers.sudo().update_status(dict(callback, AccountSid=OTHER)))

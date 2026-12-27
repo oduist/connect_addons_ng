@@ -14,7 +14,9 @@ a representation supported by the delivery channel.
    to preview a full catalog import. Confirm the preview within 15 minutes.
    A new record retains its language code, primary representation and other
    channel variants. Subsequent imports refresh approval information and keep
-   local copy, examples and draft edits.
+   local copy, examples and draft edits. The review marks a template as
+   *Unsupported* or *Unknown approval* when Odoo cannot use it and still
+   imports the others. Former categories are shown under their current names.
 3. For old records imported with a single body, check all representations in
    Twilio before editing. A saved local copy may predate rich content support.
    Replacement stops if the new draft would drop an existing representation.

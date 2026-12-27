@@ -7,12 +7,11 @@ from urllib.parse import urlsplit
 import requests
 from odoo import fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
-from twilio.base.exceptions import TwilioRestException
 
 from .catalog import ADMIN, check_review, review_values
 from .messaging_consent import CONSENT
 from .twilio_api import (
-    JsonPayload, account_sid, messaging_client, paid_request, request, require_admin,
+    JsonPayload, REST_ERRORS, account_sid, messaging_client, paid_request, request, require_admin,
     require_us1, revision, valid_sid,
 )
 from .whatsapp import is_phone
@@ -121,7 +120,7 @@ def geo_rows(response, country, *, updated=False):
 def safe_entry(resource, phone):
     try:
         row = resource.fetch(phone_number=phone)
-    except TwilioRestException as exc:
+    except REST_ERRORS as exc:
         if exc.status == 404:
             return False
         raise

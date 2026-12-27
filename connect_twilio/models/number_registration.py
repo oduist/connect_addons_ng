@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from odoo.exceptions import UserError, ValidationError
 
 from .catalog import check_rows
-from .number_inventory import INVALID, canonical, checked, verify
+from .number_inventory import INVALID, canonical, checked, moment, verify
 from .pricing import display
 from .twilio_api import read_pages, request, valid_sid
 
@@ -60,8 +60,8 @@ def check_rule(inv, rule, sid=None):
 def describe_bundle(row):
     if row.status not in STATUSES:
         raise UserError(INVALID)
-    until = row.valid_until
-    expired = until and until.astimezone(timezone.utc) <= datetime.now(timezone.utc)
+    until = moment(row.valid_until)
+    expired = until and until <= datetime.now(timezone.utc)
     return ' · '.join(filter(None, (row.sid, row.regulation_sid, row.status,
                                     ('expires ' + until.isoformat()) if until else None,
                                     'expired' if expired else None)))
@@ -150,7 +150,7 @@ def bundle_details(inv):
     for item in check_rows(evaluations, 'EL', inv.account, 'evaluation'):
         if item.bundle_sid != sid or item.regulation_sid != rule.sid or item.status not in ('compliant', 'noncompliant'):
             raise UserError(INVALID)
-        errors = evaluation_errors(item)
-        lines.append(' · '.join(filter(None, (item.sid, item.status, item.date_created and item.date_created.isoformat(),
+        errors, created = evaluation_errors(item), moment(item.date_created)
+        lines.append(' · '.join(filter(None, (item.sid, item.status, created and created.isoformat(),
                                                errors and 'Errors ' + errors))))
     return lines

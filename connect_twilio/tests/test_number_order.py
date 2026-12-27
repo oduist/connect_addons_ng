@@ -11,6 +11,7 @@ from .common import TwilioTestCommon
 from .number_http import ADDRESS, BUNDLE, IDENTITY, NUMBER, PHONE, NumberHTTP
 from ..models.catalog import CALLER, NUMBER as PBX_NUMBER
 from ..models.number_address import label as address_label
+from ..models.number_inventory import moment
 from ..models.number_inventory import TYPES
 from ..models.number_order import ORDER
 from ..models.twilio_api import TwilioTransport
@@ -234,6 +235,19 @@ class TestNumberOrder(TwilioTestCommon):
     def test_long_address_label_explains_its_limit(self):
         with self.assertRaisesRegex(ValidationError, 'label'):
             address_label(self._order(label='A' * 64))
+
+    def test_provider_timestamps_are_read_on_every_python(self):
+        for text, expected in (('2099-01-05T10:00:00.1Z', '2099-01-05T10:00:00.100000+00:00'),
+                               ('2099-01-05T10:00:00.1234567Z', '2099-01-05T10:00:00.123456+00:00'),
+                               ('2099-01-05T10:00:00-0530', '2099-01-05T10:00:00-05:30')):
+            with self.subTest(text=text):
+                self.assertEqual(moment(text).isoformat(), expected)
+        with self.assertRaises(UserError):
+            moment('soon')
+
+    def test_invalid_form_text_is_not_reported_as_provider_data(self):
+        with self.assertRaisesRegex(ValidationError, 'printable characters'):
+            self._order(reference='R' * 256).action_review()
 
     def test_release_checks_local_and_provider_dependencies(self):
         self.api.seed(trunk_sid='TK' + uuid4().hex, emergency_status='Active',
