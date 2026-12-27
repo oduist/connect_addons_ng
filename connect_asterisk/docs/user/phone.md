@@ -34,7 +34,8 @@ to hide the phone and open the guides.
 - **Favourites** gives you quick access to numbers starred in **Recent**.
   Select a tile to call or use its trash button to remove the shortcut.
 
-Use **Answer** or **Decline** for incoming calls. The ringer button silences
+Use **Answer** or **Decline** for incoming calls. Declining reports you as
+busy, as does a second call during a conversation. The ringer button silences
 ringing. During a conversation, **Mute** switches off your microphone.
 
 Open **Keypad** during a call to send DTMF tones, or use **Forward** to

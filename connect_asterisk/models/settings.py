@@ -178,6 +178,10 @@ class Settings(models.Model):
                 self._validate_asterisk_agent_token(
                     vals["display_asterisk_agent_token"]
                 )
+                # Both sides compare the token without surrounding spaces.
+                if vals["display_asterisk_agent_token"]:
+                    vals = dict(vals, display_asterisk_agent_token=vals[
+                        "display_asterisk_agent_token"].strip())
         res = super().write(vals)
         # Nudge the agent to re-pull its config when Asterisk settings
         # change. Status fields are excluded — they are written by agent

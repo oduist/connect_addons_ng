@@ -157,6 +157,9 @@ def replace_contents(
 
     When comments are supplied we always re-apply them (an ipset add with
     ``-exist`` updates the comment for entries that already exist).
+
+    Raises ``RuntimeError`` after processing every entry if ipset refused
+    any of them, so a partial list is not reported as a successful sync.
     """
     pairs: list[tuple[str, str]] = []
     for item in desired_entries:
@@ -171,16 +174,21 @@ def replace_contents(
     desired_set = set(desired_map.keys())
     to_add = desired_set - current
     to_del = current - desired_set
-    for entry in to_add:
-        add_entry(name, entry, comment=desired_map.get(entry) or None)
+    failed = [
+        entry for entry in to_add
+        if not add_entry(name, entry, comment=desired_map.get(entry) or None)
+    ]
     for entry in desired_set & current:
         # Refresh comment for entries that survived — name/note in Odoo
         # may have changed.
         c = desired_map.get(entry)
         if c:
             add_entry(name, entry, comment=c)
-    for entry in to_del:
-        del_entry(name, entry)
+    failed += [entry for entry in to_del if not del_entry(name, entry)]
+    if failed:
+        raise RuntimeError("{}: ipset refused {} entries: {}".format(
+            name, len(failed), ", ".join(sorted(failed)[:5]),
+        ))
     return len(to_add), len(to_del)
 
 

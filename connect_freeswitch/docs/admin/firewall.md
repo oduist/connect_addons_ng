@@ -47,7 +47,15 @@ they even reach FreeSWITCH.
 3. An INVITE without an established session emits
    `sofia::wrong_call_state` → treated as toll-fraud, IP banned.
 
-A whitelisted IP / CIDR short-circuits the whole pipeline.
+A whitelisted IP / CIDR short-circuits the whole pipeline. Service version
+1.2.4 and newer also never auto-bans it.
+
+With service version 1.2.5 and newer, only the first unanswered challenge
+opens the 30-second window. An IP that keeps sending requests without
+credentials is dropped when the window ends. It stays blocked for the
+Default-Deny TTL and is not listed under active auto-bans. If a phone was
+blocked this way before you finished configuring it, add its IP to the
+whitelist.
 
 ## Components
 
@@ -257,7 +265,8 @@ If the agent stays *offline* in Odoo:
   container — Odoo sends notifications to this URL, not the service
   to Odoo.
 
-If you see events arrive in Odoo but no auto-bans land in `ipset`:
+If you see **Service Error** events (*Could not ban this IP*) in Odoo and no
+auto-bans land in `ipset`:
 
 * the container is running without `NET_ADMIN` — `ipset add` returns
   `Operation not permitted`, visible in the service logs;
