@@ -169,6 +169,27 @@ test("separators alone are not dialled as an empty number", async () => {
     assert.equal(notices.length, 3)
 })
 
+test("a phone without a published application explains why it cannot dial", async () => {
+    const {phone, notices, device} = withDevice()
+    device.connect = () => assert.fail("must not dial")
+    phone.dialingUnavailable = true
+    await phone.prepareCall({phone: "101"})
+    assert.match(notices.at(-1), /Outgoing calls are not set up/)
+    phone.state.phoneNumber = "+12025550144"
+    phone._onClickMakeCall()
+    phone.orm = {call: () => assert.fail("must not authorize")}
+    await phone._onClickWhatsappCall()
+    assert.equal(notices.length, 3)
+    assert.equal(phone.state.phoneNumber, "+12025550144")
+    phone.orm = {call: async () => ({token: "fresh", outgoing: true})}
+    await phone.updateToken()
+    let dialled
+    device.connect = async ({params}) => { dialled = params.To; return new FakeCall("connecting") }
+    await phone.prepareCall({phone: "101"})
+    await flush()
+    assert.equal(dialled, "101")
+})
+
 test("token renewal is retried until Odoo answers", async () => {
     const timers = []
     const {phone} = setup({setTimeout: (fn) => timers.push(fn)})
@@ -374,6 +395,7 @@ test("tones follow the typed character, stay in the field and wait for a session
 test("Enter waits for both searches before taking a single match", async () => {
     const Contacts = load("contacts/contacts.js", "Contacts")
     const forwarded = []
+    const notices = []
     let answer
     const contacts = Object.assign(Object.create(Contacts.prototype), {
         contactSearch: "all", isForward: true,
@@ -383,7 +405,7 @@ test("Enter waits for both searches before taking a single match", async () => {
             searchRead: () => new Promise((resolve) => { answer = resolve }),
         },
         bus: {trigger: (name, number) => forwarded.push(number)},
-        notification: {add() {}},
+        notification: {add: (text) => notices.push(text)},
     })
     contacts._contactSearchQuery({searchQuery: "john"})
     await flush()
@@ -393,6 +415,11 @@ test("Enter waits for both searches before taking a single match", async () => {
     await flush()
     contacts._contactCall()
     assert.deepEqual(forwarded, ["101"])
+    contacts.state.users = [{id: 1, exten_number: ""}]
+    notices.length = 0
+    contacts._contactCall()
+    assert.deepEqual(forwarded, ["101"])
+    assert.equal(notices.length, 1)
 })
 
 test("a call placed to your own group is outgoing", () => {

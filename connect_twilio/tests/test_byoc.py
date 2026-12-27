@@ -208,6 +208,21 @@ class TestByoc(TwilioTestCommon):
         self.assertIn('Unconfirmed', rec.result)
         self.assertEqual(len(self.api.calls), calls)
 
+    def test_rejected_change_keeps_the_active_trunk_in_service(self):
+        _, _, sid = self.api.seed_trunk()
+        rec = activate(self.env, sid)
+        self.api.reject = (400, 20001)
+        # Odoo 20 rolls this block back. The review is an earlier, committed request.
+        reviewed = self._review(rec, name='South')
+        with self.assertRaisesRegex(UserError, r'rejected the change \(20001\)') as error:
+            reviewed.action_apply()
+        self.assertNotIn('secret', str(error.exception))
+        self.assertEqual((rec.state, rec.name), ('linked', 'South'))
+        self.assertEqual(self.settings._twilio_byoc('+12025550144'), {'byoc': sid})
+        self.api.reject = (409, 20409)
+        self._review(rec, name='South').action_apply()
+        self.assertEqual(rec.state, 'uncertain')
+
     def test_interconnect_records_mappings_and_deletion_order(self):
         trunk = self._apply(self._draft('trunk'))
         domains = [self._apply(self._draft('domain', hostname=host + '.sip.twilio.com', trunk_sid=trunk.sid))
