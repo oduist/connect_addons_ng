@@ -101,7 +101,8 @@ class TestTwilioExten(TwilioTestCommon):
         extens = self.env['connect.twilio.exten']
         first = extens.create({'number': '8299'})
         second = extens.create({'number': '8300'})
-        copies = (first + second).copy()
+        # Odoo 17 copies one record at a time.
+        copies = first.copy() + second.copy()
         self.assertEqual(copies.mapped('number'), ['8301', '8302'])
         self.assertFalse(any(copies.mapped('model')))
         self.assertFalse(self.exten.copy().dst)
