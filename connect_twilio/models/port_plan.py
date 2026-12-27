@@ -137,7 +137,7 @@ def port_result(inv, receipt):
         raise UserError('Twilio has not confirmed cancellation yet. Check the original request again.')
     final = status.status in ('completed', 'canceled', 'expired')
     if order.operation == 'port_cancel' and status.status == 'canceled':
-        final = status.parent == 'canceled'
+        final = status.parent in ('canceled', 'expired')
     if create and status.status == 'completed':
         if not inv.owned():
             raise UserError('Wait until the completed number appears in this account before linking it.')

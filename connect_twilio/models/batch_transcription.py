@@ -21,12 +21,6 @@ UNIQUE = 'UNIQUE(twilio_account_sid, twilio_batch_job)'
 DUPLICATE = 'This transcription belongs to another recording.'
 
 
-def _metadata(row):
-    return {'id': row.id, 'sourceId': row.source_id, 'mediaUrl': row.media_url, 'accountId': row.account_id,
-            'status': row.status, 'conversationId': row.conversation_id,
-            'transcriptionConfigurationId': row.transcription_configuration_id}
-
-
 class BatchRecording(models.Model):
     _inherit = 'connect.recording'
 
@@ -231,8 +225,10 @@ class BatchRecording(models.Model):
         if job:
             if not JOB.fullmatch(job):
                 raise ValidationError('Check the Voice transcription job ID.')
-            item = request('transcription status', client.voice.v3.transcriptions(job).fetch)
-            row = _metadata(item)
+            # Unlike a list entry, a single job is wrapped in a status envelope.
+            row = request('transcription status', client.voice.v3.transcriptions(job).fetch).transcription
+            if not isinstance(row, dict):
+                raise UserError('Missing transcription response.')
         else:
             if self._s3_object():
                 raise UserError('Enter the Twilio job ID to reconcile an external recording.')
