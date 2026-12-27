@@ -69,7 +69,10 @@ def load_runtime_cache(path: str) -> Optional[dict]:
     if not p.is_file():
         return None
     try:
-        return json.loads(p.read_text())
+        data = json.loads(p.read_text())
+        if not isinstance(data, dict):
+            raise ValueError("expected a JSON object")
+        return data
     except Exception as exc:
         logger.warning("Cannot read runtime cache %s: %s", path, exc)
         return None
@@ -80,7 +83,10 @@ def save_runtime_cache(path: str, data: dict) -> None:
     p = Path(path)
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(data, indent=2, sort_keys=True))
+        # Replace atomically so a crash cannot leave a truncated cache.
+        tmp = p.with_name(p.name + ".tmp")
+        tmp.write_text(json.dumps(data, indent=2, sort_keys=True))
+        os.replace(tmp, p)
     except Exception as exc:
         logger.warning("Cannot write runtime cache %s: %s", path, exc)
 
