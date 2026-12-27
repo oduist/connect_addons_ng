@@ -744,11 +744,9 @@ class TelnyxAIAssistant(models.Model):
 
     def _tool_payload(self):
         self.ensure_one()
-        # An assistant imported from Telnyx already carries its own
-        # hangup tool; sending ours would add a second one and Telnyx
-        # rejects the update ("Only one tool of type 'hangup'").
-        tools = [] if (self.imported and self.sid) else [
-            {"type": "hangup", "hangup": {}}]
+        # An update replaces the whole tool list, also on an assistant that
+        # was imported from Telnyx. Omitting hangup would remove it there.
+        tools = [{"type": "hangup", "hangup": {}}]
         tools.append(self._webhook_tool(
             "register_call_request",
             "Register the caller's qualified request on the current Odoo call.",
