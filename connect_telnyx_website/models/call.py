@@ -66,6 +66,12 @@ class Call(models.Model):
 class Channel(models.Model):
     _inherit = 'connect.channel'
 
+    def _telnyx_notification_caller(self):
+        # The SIP leg presents our published number, not the visitor.
+        if self.call.telnyx_website_visitor:
+            return VISITOR
+        return super()._telnyx_notification_caller()
+
     def _replace_leg(self, leg, response):
         # Blind transfers update the parent via REST, outside the webhook controller.
         call = leg.call

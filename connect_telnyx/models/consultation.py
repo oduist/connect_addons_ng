@@ -260,6 +260,11 @@ class ConsultChannel(models.Model):
                 or parent.status in CALL_END_STATUSES or parent.parent_channel
                 or parent.call == source.call or parent.call.telnyx_consult_source):
             return hangup.to_xml()
+        if not parent.called:
+            # The code was hidden from an earlier status event, which left the call without a destination.
+            parent.write({'called': number, 'to': number})
+        if not parent.call.called:
+            parent.call.called = parent.called_number
         source.telnyx_consult_parent = parent
         source.call.telnyx_consultation_id = parent.call
         parent.call.write({'telnyx_consult_source': source.call.id,

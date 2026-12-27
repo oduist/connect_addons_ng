@@ -56,6 +56,9 @@ WhatsApp number or RCS agent that received the message. If that line is
 unavailable, choose a sender explicitly. Older messages without a Telnyx
 receipt use your usual defaults.
 
+Incoming messages show the option a customer tapped, the caption and the
+attached file. Contact cards and shared locations appear without content.
+
 For a manual WhatsApp reply, select the number that received the customer's
 message in the last 24 hours. Otherwise choose an approved template for the
 same business account. When you send from a document, you need permission
