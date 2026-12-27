@@ -46,6 +46,7 @@ export class VertoClient {
         this.heartbeatTimer = null;
         this.heartbeatInterval = 25000;
         this.lastPong = Date.now();
+        this.echoPending = false;
         
         // Every open tab receives a click-to-call leg. Hidden tabs wait so
         // that the tab in use answers it.
@@ -282,9 +283,12 @@ export class VertoClient {
     _startHeartbeat() {
         this._stopHeartbeat();
         this.lastPong = Date.now();
+        this.echoPending = false;
         
+        // Elapsed time alone does not prove a dead socket: browsers run the
+        // timers of a hidden tab only once a minute.
         this.heartbeatTimer = setInterval(() => {
-            if (Date.now() - this.lastPong > this.heartbeatInterval * 2) {
+            if (this.echoPending && Date.now() - this.lastPong > this.heartbeatInterval * 2) {
                 console.log('[Verto] Heartbeat timeout, reconnecting...');
                 this.ws?.close();
                 return;
@@ -292,6 +296,7 @@ export class VertoClient {
             
             // Only a received frame proves liveness. A local RPC timeout
             // must not postpone reconnecting a dead socket.
+            this.echoPending = true;
             this._sendRpc('echo', {}).catch(() => {});
         }, this.heartbeatInterval);
     }
@@ -430,6 +435,7 @@ export class VertoClient {
         }
         
         this.lastPong = Date.now();
+        this.echoPending = false;
         if (!msg.method && this.pendingRequests.has(msg.id)) {
             const { resolve, reject } = this.pendingRequests.get(msg.id);
             this.pendingRequests.delete(msg.id);
@@ -535,14 +541,17 @@ export class VertoClient {
         if (!params.sdp) return;
 
         const call = this.currentCall;
-        const muted = this.isMuted();
+        // A connection lost again offers the call anew while the previous
+        // recovery may still be opening the microphone.
+        const recovery = call.recovery = {};
         this.localStream?.getTracks().forEach(track => track.stop());
         this.peerConnection?.close();
+        this.peerConnection = null;
         try {
-            await this._answerOffer(call, params.sdp, muted, 'verto.attach');
+            await this._answerOffer(call, params.sdp, 'verto.attach');
         } catch (error) {
             // The connection dropped again. The next login offers the call anew.
-            if (!this._isSocketOpen()) return;
+            if (!this._isSocketOpen() || call.recovery !== recovery) return;
             if (this.currentCall === call) {
                 this.onError('Call recovery failed');
                 await this.hangup();
@@ -607,7 +616,14 @@ export class VertoClient {
         const call = this.currentCall;
         const pc = this.peerConnection;
         if (params.sdp && call && pc && pc.signalingState !== 'stable') {
-            call.earlyMedia = pc.setRemoteDescription({ type: 'pranswer', sdp: params.sdp })
+            const { sdp } = params;
+            call.earlyMedia = pc.setRemoteDescription({ type: 'pranswer', sdp })
+                .catch(error => {
+                    // Firefox has no provisional answers. FreeSWITCH does not
+                    // send another SDP after early media, so this one is final.
+                    if (error?.name !== 'NotSupportedError') throw error;
+                    return pc.setRemoteDescription({ type: 'answer', sdp });
+                })
                 .catch(error => console.warn('[Verto] Early media unavailable:', error));
         }
     }
@@ -731,12 +747,16 @@ export class VertoClient {
         });
     }
 
-    async _prepareMedia(call, muted = false) {
+    async _prepareMedia(call) {
+        const { recovery } = call;
         const stream = await this._getMediaStream();
-        if (this.currentCall !== call) {
+        if (this.currentCall !== call || call.recovery !== recovery) {
             stream.getTracks().forEach(track => track.stop());
             return null;
         }
+        // Recovery replaces the stream. The user may have muted the old one
+        // while the browser was opening the microphone again.
+        const muted = this.isMuted();
         this.localStream = stream;
         const pc = this._createPeerConnection();
         this.peerConnection = pc;
@@ -796,8 +816,8 @@ export class VertoClient {
         }
     }
 
-    async _answerOffer(call, sdp, muted = false, method = 'verto.answer') {
-        const pc = await this._prepareMedia(call, muted);
+    async _answerOffer(call, sdp, method = 'verto.answer') {
+        const pc = await this._prepareMedia(call);
         if (!pc) return;
         await pc.setRemoteDescription({ type: 'offer', sdp });
         await pc.setLocalDescription(await pc.createAnswer());
@@ -820,6 +840,8 @@ export class VertoClient {
         if (!call?.incoming) throw new Error('No incoming call');
         if (call.answering) return;
         call.answering = true;
+        // Stops the ringtone while the media is being prepared.
+        if (this.callState === 'incoming') this._setCallState('incoming');
         try {
             await this._answerOffer(call, call.sdp);
         } catch (error) {

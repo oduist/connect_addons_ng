@@ -196,19 +196,21 @@ class Reconciler:
         baseline_error = None
         if scope in ("all", "settings"):
             cfg = await self.odoo.get("/config")
-            if isinstance(cfg, dict) and "firewall_enabled" in cfg:
-                was_enabled = self._applied and self._applied[0]
-                await self._apply_settings(cfg)
-                try:
-                    self.apply_baseline()
-                except Exception as exc:
-                    # A bad port list must not stop whitelist and blacklist
-                    # updates. Re-raised below so the failure is reported.
-                    logger.warning("Could not apply firewall rules: %s", exc)
-                    baseline_error = exc
-                if not was_enabled and self.settings.firewall_enabled:
-                    # Lists may have changed while filtering was disabled.
-                    scope = "all"
+            if not isinstance(cfg, dict) or "firewall_enabled" not in cfg:
+                # Accepting it would report a sync that applied no settings.
+                raise ValueError("Odoo returned no firewall settings")
+            was_enabled = self._applied and self._applied[0]
+            await self._apply_settings(cfg)
+            try:
+                self.apply_baseline()
+            except Exception as exc:
+                # A bad port list must not stop whitelist and blacklist
+                # updates. Re-raised below so the failure is reported.
+                logger.warning("Could not apply firewall rules: %s", exc)
+                baseline_error = exc
+            if not was_enabled and self.settings.firewall_enabled:
+                # Lists may have changed while filtering was disabled.
+                scope = "all"
         if self.settings.firewall_enabled:
             await self._sync_lists(scope)
         if baseline_error is not None:

@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {readFileSync} from "node:fs"
+import {runInNewContext} from "node:vm"
 import {answerWithApproval, checkSupervision, coachReference, forgetSupervision, isCoachInvite, respondToSupervision} from '../static/src/components/phone/phone/supervision.js'
 import {TelnyxLine} from '../static/src/components/phone/phone/lines.js'
 
@@ -157,4 +159,27 @@ test('a failed decision is not submitted again when checking the current state',
     assert.equal(calls.filter(c => c[0] === 'answer_supervision').length, 1)
     line.ended = true
     forgetSupervision(phone, line)
+})
+
+test("a background refresh keeps the reason a supervision request failed", async () => {
+    const source = readFileSync(new URL("../static/src/components/queues/supervision.js", import.meta.url), "utf8")
+    const Board = runInNewContext(source.replace(/^import .*$/gm, "").replace("export class", "class") + "\nSupervision",
+        {Component: class {}, _t: text => text, registry: {category: () => ({add() {}})}})
+    let denied = true
+    const page = Object.assign(Object.create(Board.prototype), {
+        state: {board: {}, busy: false, error: "", notice: ""},
+        orm: {async call(_, method) {
+            if (method === "request_supervision" && denied) throw {data: {message: "The call ended."}}
+            return {employees: []}
+        }},
+    })
+    await page.run("request_supervision", "key", "monitor")
+    await page.run(null)
+    assert.equal(page.state.error, "The call ended.")
+    assert.ok(page.state.board)
+    await page.run()
+    assert.equal(page.state.error, "")
+    denied = false
+    await page.run("request_supervision", "key", "monitor")
+    assert.equal(page.state.error, "")
 })

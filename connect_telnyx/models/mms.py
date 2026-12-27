@@ -54,9 +54,14 @@ def normalize(data, mime):
             if (image.width * image.height > 12500000
                     or (mime != 'image/jpeg' and getattr(image, 'n_frames', 1) != 1)):
                 raise ValidationError('Choose a still image up to 12 megapixels.')
-            clean = ImageOps.exif_transpose(image).convert(
-                'RGBA' if mime != 'image/jpeg' and ('A' in image.getbands() or 'transparency' in image.info)
-                else 'RGB')
+            if mime != 'image/jpeg' and ('A' in image.getbands() or 'transparency' in image.info):
+                mode = 'RGBA'
+            elif mime == 'image/png' and image.mode in ('1', 'L', 'P'):
+                # Expanding a scan or screenshot to RGB can inflate it past the size limit.
+                mode = image.mode
+            else:
+                mode = 'RGB'
+            clean = ImageOps.exif_transpose(image).convert(mode)
             clean.info.clear()
             # A higher quality than the source inflates a photo past the size limit.
             for quality in (90, 80, 70, 60, 50):
@@ -65,7 +70,11 @@ def normalize(data, mime):
                 if mime == 'image/png' or result.tell() <= len(data):
                     break
             return result.getvalue()
-    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+    except UserError:
+        raise
+    except Exception as exc:
+        # Damaged metadata can raise struct.error, KeyError and others. One
+        # unreadable picture must not stop the job for all other messages.
         raise ValidationError('Invalid or unsupported MMS image.') from exc
 
 
