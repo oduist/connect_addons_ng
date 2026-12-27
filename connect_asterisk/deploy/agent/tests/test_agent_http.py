@@ -167,3 +167,23 @@ async def test_outbox_survives_a_transient_database_error(tmp_path, monkeypatch)
         with suppress(asyncio.CancelledError):
             await task
         await client.close()
+
+
+@pytest.mark.parametrize("online", [True, False])
+async def test_shutdown_delivers_events_left_in_memory(online):
+    client = OdooClient("https://odoo.invalid", "token", batch_size=2, batch_window=10)
+    client.post = AsyncMock(return_value={"ok": True})
+    client.last_call_ok = online
+    task = asyncio.create_task(client.outbox_worker())
+    client.enqueue_event({"Uniqueid": "1"})
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert client.outbox_depth() == 0
+    task.cancel()
+    with suppress(asyncio.CancelledError):
+        await task
+    for uid in ("2", "3"):
+        client.enqueue_event({"Uniqueid": uid})
+    await client.close()
+    sent = [event["Uniqueid"] for call in client.post.await_args_list for event in call.args[1]]
+    assert sent == (["1", "2", "3"] if online else [])

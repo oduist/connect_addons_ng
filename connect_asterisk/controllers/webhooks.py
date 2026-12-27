@@ -338,6 +338,11 @@ class AsteriskWebhooksController(http.Controller):
             return Response('Expected WAV', status=400)
         Mail = request.env['connect.asterisk.voicemail'].sudo()
         if not Mail.search_count([('filename', '=', filename)]):
+            if not request.env['res.users'].sudo().browse(int(owner)).exists():
+                # Stored messages are deleted with their owner. Acknowledge this
+                # one too, or the PBX keeps uploading it forever.
+                logger.warning('Discarded voicemail %s: its owner no longer exists.', filename)
+                return Response('OK')
             channel = request.env['connect.channel'].sudo()._asterisk_get(sid)
             Mail.create({'owner_id': int(owner), 'filename': filename,
                          'call_id': channel.call.id if channel else False,

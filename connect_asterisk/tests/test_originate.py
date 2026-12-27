@@ -232,6 +232,12 @@ class TestOriginate(AsteriskTestCommon):
         self.assertFalse(self.Channel._on_ami_originate_response_failure(
             self._ami_event('OriginateResponse', 'x', Response='Success')))
 
+    def test_record_name_stays_on_one_header_line(self):
+        self.partner.name = 'Two\r\nlines'
+        mock = self._originate(res_model='res.partner', res_id=self.partner.id)
+        self.assertEqual(mock.call_args.kwargs['json']['action']['CallerID'],
+                         'To: Two lines <15551234567>')
+
     def test_originate_without_pbx_user_raises(self):
         user = self.env['res.users'].create({
             'name': 'No PBX', 'login': 'ast_no_pbx'})
