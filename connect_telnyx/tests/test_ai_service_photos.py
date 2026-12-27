@@ -11,7 +11,7 @@ from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
 
 from ..models.ai_assistant import TelnyxAIAssistant
-from ..models.ai_service_photos import MAX_BYTES, fetch_photo, media_items
+from ..models.ai_service_photos import MAX_BYTES, clean_photo, fetch_photo, media_items
 from ..models.queue_agent import SIGNED_DOMAIN
 from .test_ai_messaging import MessagingCase
 
@@ -409,6 +409,11 @@ class TestTelnyxServicePhotos(MessagingCase):
                 side_effect=TypeError('metadata')):
             with self.assertRaises(ValueError):
                 fetch_photo(item)
+
+    def test_reencoding_does_not_inflate_a_photo_past_the_limit(self):
+        stream = BytesIO()
+        Image.effect_noise((600, 600), 80).convert('RGB').save(stream, 'JPEG', quality=75)
+        self.assertLessEqual(len(clean_photo(stream.getvalue(), 'image/jpeg')), len(stream.getvalue()))
 
     def test_phone_jpeg_with_an_embedded_preview_is_accepted(self):
         stream = BytesIO()
