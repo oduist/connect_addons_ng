@@ -400,6 +400,7 @@ class TestConference(TwilioTestCommon):
         self.assertFalse(self.room.consult_id)
         self.assertFalse(has_access(self.room.with_user(self.bob.user), 'read'))
         self.assertEqual(self.room.state, 'live')
+        self.assertFalse(self.room.issue)
 
     def test_end_unbridged_waiting_caller_on_agent_busy(self):
         self._incoming()
@@ -646,6 +647,17 @@ class TestConference(TwilioTestCommon):
         self.assertFalse(records.media_url)
         self.assertTrue(self._recording('completed'))
         self.assertFalse(records.media_url)
+
+    def test_recording_before_conference_start_is_retried(self):
+        self._live()
+        self.room.sid = False
+        self.assertFalse(self._recording('in-progress', AccountSid=key('AC')))
+        with self.assertRaises(UserError):
+            self._recording('in-progress')
+        self.assertFalse(self.room.recording_sid)
+        self.room.sid = self.api.sid
+        self.assertTrue(self._recording('in-progress'))
+        self.assertEqual(self.room.recording_status, 'in-progress')
 
     def test_external_recording_keeps_its_bucket(self):
         self._live()

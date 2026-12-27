@@ -70,7 +70,8 @@
         <field name="inherit_id" ref="connect.view_connect_recording_form"/>
         <field name="arch" type="xml">
             <button name="get_transcript" position="attributes">
-                <attribute name="invisible">twilio_audio_state in ('encrypted', 'review', 'unavailable', 'deleted')</attribute>
+                <!-- Another provider may hide its own recordings here. -->
+                <attribute name="invisible" add="twilio_audio_state in ('encrypted', 'review', 'unavailable', 'deleted')" separator=" or "/>
             </button>
             <xpath expr="//header" position="inside">
                 <field name="twilio_can_remove_audio" invisible="1" groups="connect.group_admin"/>

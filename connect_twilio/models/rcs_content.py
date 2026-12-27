@@ -9,6 +9,7 @@ from odoo.exceptions import ValidationError
 
 from .catalog import TEMPLATE
 from .content_types import parsed, representations
+from .message_content_template import language_subtag
 from .twilio_api import account_sid, messaging_client, request, revision, valid_sid
 
 VARIABLE = re.compile(r'{{\s*([\w.-]+)\s*}}')
@@ -84,7 +85,7 @@ class RcsContent(models.Model):
     def _rcs_verify_content(self, client):
         types = self._rcs_representations()
         row = request('RCS Content check', client.content.v1.contents(self.sid).fetch)
-        tag = self.twilio_language_tag or self.language.code.split('_')[0]
+        tag = self.twilio_language_tag or language_subtag(self.language.code)
         if (row.sid != self.sid or row.account_sid != self.twilio_account_sid or row.types != types
                 or row.language != tag):
             raise ValidationError('The RCS template changed in Twilio. Refresh Content and review the message.')
