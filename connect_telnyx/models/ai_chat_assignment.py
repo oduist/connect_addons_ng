@@ -199,7 +199,8 @@ class ChatAssignment(models.Model):
             current = profile.with_context({}, allowed_company_ids=[profile.company_id.id])
             by_sid = {r.conversation_sid: r for r in records}
             try:
-                chats = current.list_assistant_chats()
+                # An assigned chat can be older than the newest 50 on a busy sender.
+                chats = current._list_chats(pages=10)
             except UserError:
                 # A version awaiting review must not strand paused chats on other profiles.
                 failed = True

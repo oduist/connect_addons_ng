@@ -105,6 +105,34 @@ class TestWebsiteCalls(TelnyxTestCommon):
             api.assert_not_called()
         self.assertFalse(self.settings.get_param('telnyx_website_connection'))
 
+    def test_account_change_is_not_blocked_by_guests_of_an_unreachable_account(self):
+        settings = self.settings.search([], limit=1)
+        self.guest.write({'credential_id': 'unreachable', 'connection': CONNECTION})
+
+        def reset(_settings):
+            self.number.unlink()
+
+        with patch.object(TelnyxAccountChange, '_telnyx_reset_bindings', autospec=True, side_effect=reset), \
+                patch.object(type(settings), '_telnyx_api_request') as api:
+            settings._telnyx_reset_bindings()
+            api.assert_not_called()
+        self.assertFalse(self.number.exists())
+        self.assertFalse(self.guest.exists())
+
+    def test_unverified_new_connection_is_kept_for_the_next_check(self):
+        settings = self.settings.search([], limit=1)
+        settings.telnyx_website_connection = False
+        with patch.object(type(settings), '_telnyx_require_admin'), \
+                patch.object(type(settings), '_telnyx_api_request',
+                             side_effect=[{'data': {'id': '451230009'}}, UserError('Timeout')]) as api:
+            action = settings.action_setup_website_calls()
+            self.assertEqual(action['params']['type'], 'warning')
+            self.assertEqual(settings.telnyx_website_connection, '451230009')
+            api.side_effect = UserError('Timeout')
+            with self.assertRaises(UserError):
+                settings.action_setup_website_calls()
+        self.assertEqual([c.args[0] for c in api.call_args_list], ['POST', 'GET', 'GET'])
+
     def test_blind_transfer_keeps_visitor_identity_on_the_employee_phone(self):
         target = self._create_web_phone_user('website_transfer')
         call = self.env['connect.call'].create({
@@ -439,6 +467,20 @@ class TestWebsiteCallHTTP(HttpCase):
             self.assertEqual(post('invite', ticket=guest['ticket']).json(), {'error': 'expired'})
             self.assertEqual(post('state', ticket=guest['ticket']).json(), {'state': 'connecting'})
             self.assertEqual(api.call_count, 3)
+
+    def test_cached_public_pages_follow_the_number(self):
+        shown = 'data-number="' + self.phone + '"'
+        self.assertIn(shown, self.url_open('/contactus').text)
+        self.number.action_pause_inbound()
+        self.assertNotIn(shown, self.url_open('/contactus').text)
+        self.number.action_resume_inbound()
+        self.assertIn(shown, self.url_open('/contactus').text)
+        self.number.website_ids = False
+        self.assertNotIn(shown, self.url_open('/contactus').text)
+        self.number.website_ids = self.site
+        self.assertIn(shown, self.url_open('/contactus').text)
+        self.number.unlink()
+        self.assertNotIn(shown, self.url_open('/contactus').text)
 
     def test_signed_in_session_rotation_keeps_the_invitation(self):
         new_test_user(self.env, 'website-rotation', groups='base.group_portal', password='website-rotation')

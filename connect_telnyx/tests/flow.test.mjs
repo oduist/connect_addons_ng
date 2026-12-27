@@ -111,11 +111,11 @@ test("preview sends only current fields and the selected mode", () => {
     assert.equal(previewInputs(form).intake, '{}')
 })
 
-function designer() {
+function designer(globals = {}) {
     const source = readFileSync(new URL("../static/src/components/flow/designer.js", import.meta.url), "utf8")
     const Designer = runInNewContext(source.replace(/^import .*$/gm, "").replace("export class", "class") +
         "\nFlowDesigner", {Component: class {}, _t: text => text, registry: {category: () => ({add() {}})}, removeNode,
-            SelectCreateDialog: {}, FormViewDialog: {}})
+            SelectCreateDialog: {}, FormViewDialog: {}, ...globals})
     return Object.assign(Object.create(Designer.prototype), {
         state: {editable: true, selectedId: "menu", graph: graph(), labels: {}, layout: {}, serial: 0},
         undoStack: [], notify: {add() {}},
@@ -187,4 +187,22 @@ test("renaming a routed choice onto a different route cannot discard either dest
     editor.choice(0, "key", input)
     assert.equal(editor.current.exits["key:3"], "queue")
     assert.equal(editor.current.exits["key:1"], undefined)
+})
+
+test("a reloaded designer still knows its call flow", () => {
+    let mounted
+    const saved = {}
+    const open = params => {
+        const editor = designer({
+            useService: () => ({}), usePlugin: () => ({}), signal: {ref: () => () => null}, proxy: state => state,
+            useProps() {}, useLayoutEffect() {}, useListener() {}, ActionPlugin: {}, NotificationPlugin: {},
+            useSetupAction() {}, onWillStart() {}, onMounted: callback => { mounted = callback }, window: {},
+        })
+        editor.props = {action: {params}, updateActionState: state => Object.assign(saved, state)}
+        editor.setup()
+        mounted()
+        return editor
+    }
+    open({flow_id: 12})
+    assert.equal(open({action: "connect_telnyx.flow_designer", ...saved}).flowId, 12)
 })

@@ -107,3 +107,35 @@ for (const removed of [1, 2]) {
         assert.equal(view.ready, removed !== 1)
     })
 }
+
+test('a reloaded assistant chat page keeps its profile and restores the operator filter', async () => {
+    const source = readFileSync(new URL('../static/src/components/chat/chats.js', import.meta.url), 'utf8')
+    let mounted
+    const AssistantChats = runInNewContext(source.replace(/^import .*$/gm, '').replace('export class', 'class') +
+        '\nAssistantChats', {
+        Component: class {}, Layout: {}, registry: {category: () => ({add() {}})},
+        useService: () => ({}), proxy: state => state, signal: {ref: () => () => null}, useProps() {}, t: {}, useLayoutEffect() {}, document: {},
+        onMounted: callback => { mounted = callback }, onWillDestroy() {}, useListener() {}, usePlugin: () => ({}), BusPlugin: {}, _t: text => text,
+        chatRequest, forgetConversation, mayReply, sameRoute, selectConversation,
+    })
+    const domain = [['share', '=', false]]
+    const open = async params => {
+        const view = new AssistantChats(), calls = [], saved = {}
+        view.props = {action: {params}, updateActionState: state => Object.assign(saved, state)}
+        view.setup()
+        view.orm = {call: async (model, method, args) => {
+            calls.push([model, method, args[0]?.[0]])
+            return method === 'action_open_chats' ? {params: {name: 'Service', operatorDomain: domain}} : []
+        }}
+        mounted()
+        await new Promise(resolve => setImmediate(resolve))
+        return {view, calls, saved}
+    }
+    const first = await open({profile: 13, name: 'Service', operatorDomain: domain})
+    assert.deepEqual(first.calls, [['connect.telnyx.ai.messaging', 'list_assistant_chats', 13]])
+    const again = await open({action: 'connect_telnyx.live_chats', ...first.saved})
+    assert.deepEqual(again.calls, [['connect.telnyx.ai.messaging', 'action_open_chats', 13],
+        ['connect.telnyx.ai.messaging', 'list_assistant_chats', 13]])
+    assert.equal(again.view.name, 'Service')
+    assert.equal(again.view.operatorDomain, domain)
+})

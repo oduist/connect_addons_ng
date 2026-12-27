@@ -65,7 +65,11 @@ export class FlowDesigner extends Component {
             silence: _t("Silence"), timeout: _t("Timeout"), overflow: _t("Overflow"),
         }
         onWillStart(() => this.reload())
-        onMounted(() => this.fit(false))
+        onMounted(() => {
+            // Odoo restores a reloaded client action from its URL state only.
+            this.props.updateActionState?.({flow_id: this.flowId})
+            this.fit(false)
+        })
         useLayoutEffect(() => {
             if (this.state.path.length) this.trace()?.scrollIntoView({block: "start"})
         }, () => [this.state.path])

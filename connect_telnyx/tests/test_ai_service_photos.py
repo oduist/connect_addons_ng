@@ -380,3 +380,16 @@ class TestTelnyxServicePhotos(MessagingCase):
                 else:
                     with self.assertRaises(ValueError):
                         fetch_photo(item)
+
+    def test_phone_jpeg_with_an_embedded_preview_is_accepted(self):
+        stream = BytesIO()
+        Image.new('RGB', (8, 8), 'red').save(
+            stream, 'MPO', save_all=True, append_images=[Image.new('RGB', (4, 4), 'blue')])
+        image = stream.getvalue()
+        response = self.response()
+        response.iter_content.return_value = [image]
+        response.headers['Content-Type'] = 'image/jpeg'
+        item = {'url': 'https://media.telnyx.com/photo.jpg', 'content_type': 'image/jpeg', 'size': len(image)}
+        with patch('requests.get', return_value=response):
+            with Image.open(BytesIO(fetch_photo(item))) as clean:
+                self.assertEqual(clean.size, (8, 8))
