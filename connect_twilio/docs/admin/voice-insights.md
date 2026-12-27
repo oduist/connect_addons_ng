@@ -19,6 +19,8 @@ choose what to enable or disable and record the fee and privacy review.
 Check the account and preview the proposed settings. Only the same administrator
 can apply this review within 15 minutes. A change to the current remote values
 requires a new review. After an uncertain result, read the account again.
+If Twilio rejects the change, Connect shows the error code and keeps your
+entries for a correction.
 Turning off a local switch does not turn off billing in Twilio.
 
 ## Diagnose an ended call
@@ -108,6 +110,8 @@ Select the elapsed period. The default is seven days. Number reports allow
 Record the approval, review and submit once. **Fetch report** checks that
 job. An empty number result can be checked again. It does not confirm zero
 calls. Check Twilio before ordering another report after an uncertain submission.
+If Twilio rejects a report or an annotation, Connect shows the error code and
+keeps your input for a correction.
 
 ![Voice Insights report in Ready state with JSON and CSV downloads](../images/insights-report.png)
 

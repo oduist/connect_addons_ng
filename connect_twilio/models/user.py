@@ -96,6 +96,8 @@ class User(models.Model):
         string='Twilio Extension Number')
     twilio_outgoing_callerid = fields.Many2one(
         'connect.twilio.outgoing_callerid', ondelete='set null',
+        # Twilio rejects every call from an external number it has not verified.
+        domain=['|', ('callerid_type', '=', 'number'), ('status', '=', 'validated')],
         string='Twilio Outgoing CallerID')
 
     def create_twilio_extension(self):

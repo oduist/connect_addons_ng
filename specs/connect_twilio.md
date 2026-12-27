@@ -389,6 +389,8 @@ accepted SequenceNumber plus one. Only the bridged agent gets a completed
 leg. Later answers are canceled in the ledger. Ring all, round robin and
 longest idle use enabled agent endpoints. Known failed attempts can rotate
 on a later wait after the timeout. Uncertain POST results stop automatic retries.
+Agent legs are ordinary voice calls. `from_` never carries a `whatsapp:` prefix.
+A browser leg gets the bare extension or the WhatsApp address as a `From` parameter.
 `answer/<channel_id>` verifies caller membership by SID and reserves one leg. `bridge/<entry_id>` checks CallSid and
 DequeingCallSid before setting assigned_agent_id and cancelling other legs.
 `on_action` records QueueResult and QueueTime, including exits without a wait.
