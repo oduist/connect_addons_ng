@@ -20,7 +20,7 @@ out of the box after upgrading the `connect_freeswitch` module to
   slots.
 - **Six default slots** (701–706) are created on first install from
   `data/parking_slots.xml` (`noupdate="1"` — changes survive module
-  upgrades).
+  upgrades, and a slot you delete is not created again).
 
 ## Managing slots
 
