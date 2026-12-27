@@ -31,7 +31,7 @@ export class Favorites extends Component {
         })
     }
 
-    getFavorites() {
+    async getFavorites() {
         const fields = [
             "id",
             "name",
@@ -40,9 +40,18 @@ export class Favorites extends Component {
             "phone_number",
         ]
 
-        this.orm.searchRead("connect.favorite", [], fields, {limit: 30}).then((records) => {
-            this.state.favorites = records
-        })
+        const records = await this.orm.searchRead("connect.favorite", [], fields)
+        const partners = records.filter(record => record.partner).map(record => record.partner[0])
+        if (partners.length) {
+            // The display name also holds the parent company, and any name can contain a comma.
+            const rows = await this.orm.searchRead("res.partner", [["id", "in", partners]], ["name"],
+                {context: {active_test: false}})
+            const names = new Map(rows.map(row => [row.id, row.name]))
+            for (const record of records) {
+                if (record.partner) record.partnerName = names.get(record.partner[0]) || record.partner[1]
+            }
+        }
+        this.state.favorites = records
     }
 
     _onClickContactCall(phone_number) {

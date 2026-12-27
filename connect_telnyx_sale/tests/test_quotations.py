@@ -95,6 +95,15 @@ class TestEmployeeQuotes(SalesCase, HttpCase):
         self.assertFalse(self.tool('list_pending_quotations')['ok'])
         self.assertEqual(len(self.verifications), 1)
 
+    def test_empty_email_arguments_only_preview_the_recipient(self):
+        for empty in ({'request_code': False}, {'code': ''}, {'request_code': False, 'code': ''}):
+            result = self.tool('send_quotation', **empty, **self.selection)
+            self.assertEqual((result.get('status'), result.get('recipient')), ('confirm_email', self.partner.email))
+        self.assertEqual(len(self.verifications), 1)
+        self.assertEqual(self.tool('send_quotation', request_code=True, code='', **self.selection)['status'], 'code_sent')
+        self.assertEqual(self.tool('send_quotation', request_code=False, code='012345', **self.selection)['status'],
+                         'queued')
+
     def test_late_confirmation_preserves_full_code_lifetime(self):
         now = fields.Datetime.now()
         self.assertEqual(self.tool('send_quotation', **self.selection)['recipient'], self.partner.email)

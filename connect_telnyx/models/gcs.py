@@ -64,7 +64,13 @@ def read(target):
 
 def remove(target):
     try:
-        _blob(target).delete(if_generation_match=int(target['generation']), timeout=TIMEOUT, retry=None)
+        blob = _blob(target)
+        generation = target.get('generation')
+        if not generation:
+            # A failed copy may still have uploaded. Its random name is ours.
+            blob.reload(timeout=TIMEOUT, retry=None)
+            generation = blob.generation
+        blob.delete(if_generation_match=int(generation), timeout=TIMEOUT, retry=None)
     except Exception as exc:
         # A committed delete can precede a lost HTTP response. Other errors,
         # including a generation mismatch, require administrator intervention.

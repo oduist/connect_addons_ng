@@ -91,8 +91,8 @@
                                     <field name="check_registration_before_transfer" attrs="{'invisible': ['|', ('transfer_enabled', '=', False), ('keypad_acceptance', '!=', False)]}"/>
                                     <field name="warm_transfer_instructions" attrs="{'invisible': ['|', ('transfer_enabled', '=', False), ('keypad_acceptance', '!=', False)]}"/>
                                     <field name="warm_transfer_message_delay_ms" attrs="{'invisible': ['|', ('transfer_enabled', '=', False), ('keypad_acceptance', '!=', False)]}"/>
-                                    <field name="require_transfer_acceptance" attrs="{'readonly': [('keypad_acceptance', '!=', False)], 'invisible': [('transfer_enabled', '=', False)]}"/>
-                                    <field name="keypad_acceptance" attrs="{'readonly': [('keypad_voice_reply', '!=', False)], 'invisible': ['|', ('transfer_enabled', '=', False), ('require_transfer_acceptance', '=', False)]}"/>
+                                    <field name="require_transfer_acceptance" force_save="1" attrs="{'readonly': [('keypad_acceptance', '!=', False)], 'invisible': [('transfer_enabled', '=', False)]}"/>
+                                    <field name="keypad_acceptance" force_save="1" attrs="{'readonly': [('keypad_voice_reply', '!=', False)], 'invisible': ['|', ('transfer_enabled', '=', False), ('require_transfer_acceptance', '=', False)]}"/>
                                     <field name="keypad_voice_reply" attrs="{'invisible': ['|', ('transfer_enabled', '=', False), ('keypad_acceptance', '=', False)]}"/>
                                     <div class="text-muted" colspan="2" attrs="{'invisible': ['|', ('transfer_enabled', '=', False), ('keypad_voice_reply', '=', False)]}">
                                         Wait for the code, then say “connect line” and the digit in English,

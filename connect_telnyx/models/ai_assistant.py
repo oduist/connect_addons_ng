@@ -6,7 +6,7 @@ import re
 import secrets
 from time import monotonic
 
-from markupsafe import escape
+from markupsafe import Markup, escape
 
 from odoo import api, fields, models, release
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -117,6 +117,10 @@ DEFAULT_ENDPOINTING_NO_PUNCTUATION_SECS = 1.0
 DEFAULT_ENDPOINTING_NUMBER_SECS = 0.6
 MAX_TURN_TAKING_SECS = 10.0
 
+# Telnyx merges updates, so an omitted value keeps the previous one. These
+# settings cannot be reset: null is rejected or breaks later updates.
+PUBLISHED_REQUIRED = ("model", "voice", "transcription_model")
+
 DEFAULT_INSTRUCTIONS = (
     "You are a professional voice receptionist. Be concise, transparent, "
     "and use the available Odoo tools only when they are needed."
@@ -171,7 +175,11 @@ class TelnyxAIAssistant(models.Model):
         default=DEFAULT_INSTRUCTIONS,
     )
     greeting = fields.Text(default=DEFAULT_GREETING, groups=ASSISTANT_CONFIG)
-    model = fields.Char(help="Leave empty to use the Telnyx default model.", groups=ASSISTANT_CONFIG)
+    model = fields.Char(
+        groups=ASSISTANT_CONFIG,
+        help="Leave empty before the first publication to start with the "
+             "Telnyx default model. A published assistant can change its "
+             "model but not clear it.")
     voice_language = fields.Selection(
         groups=ASSISTANT_CONFIG,
         selection="_get_voice_language_selection",
@@ -192,7 +200,8 @@ class TelnyxAIAssistant(models.Model):
         help="Telnyx voice used by the assistant, selected from the voices "
              "available to the account. Choose a multilingual voice such as "
              "Telnyx Ultra, Azure Multilingual, MiniMax, or Inworld when one "
-             "assistant must speak several languages.")
+             "assistant must speak several languages. A published assistant "
+             "can change its voice but not clear it.")
     voice_label = fields.Char(
         groups=ASSISTANT_CONFIG,
         compute="_compute_voice_label", string="Voice Name",
@@ -227,7 +236,8 @@ class TelnyxAIAssistant(models.Model):
         groups=ASSISTANT_CONFIG,
         default="deepgram/nova-3",
         help="Speech recognition model. Telnyx recommends deepgram/nova-3 "
-             "for multilingual assistants."
+             "for multilingual assistants. A published assistant can change "
+             "this model but not clear it."
     )
     transcription_language = fields.Char(
         groups=ASSISTANT_CONFIG,
@@ -401,7 +411,7 @@ class TelnyxAIAssistant(models.Model):
     )
     exten = fields.Many2one(
         "connect.telnyx.exten", ondelete="set null", readonly=True,
-        string="Telnyx Extension",
+        string="Telnyx Extension", copy=False,
     )
     exten_number = fields.Char(
         related="exten.number", store=True, string="Extension Number",
@@ -618,15 +628,16 @@ class TelnyxAIAssistant(models.Model):
     def _onchange_voice_filters(self):
         if not self.voice:
             return
+        # A new form also runs this onchange. Keep a voice the cached catalog
+        # does not list yet, unless its ID names a different provider.
         entry = next((
             item for item in self._voice_catalog()
             if item["id"] == self.voice
-        ), None)
-        if (not entry
-                or (entry["language"]
-                    and entry["language"] != self.voice_language)
-                or (entry["provider"]
-                    and entry["provider"] != self.voice_provider)):
+        ), {})
+        language = entry.get("language")
+        provider = entry.get("provider") or self._voice_provider_from_id(self.voice)
+        if (language and language != self.voice_language
+                or provider and provider != self.voice_provider):
             self.voice = False
 
     @api.onchange("voice")
@@ -1109,6 +1120,10 @@ class TelnyxAIAssistant(models.Model):
             payload["model"] = self.model
         if self.voice:
             voice_settings = {
+                # Null restores the provider default. Omitting the key would
+                # keep a hint that was cleared in Odoo.
+                "language_boost": (
+                    self._clean_language_boost(self.language_boost) or None),
                 "voice": self.voice,
                 "voice_speed": self.voice_speed,
                 # The form hides the switch for a voice without expressive
@@ -1117,15 +1132,15 @@ class TelnyxAIAssistant(models.Model):
                 "expressive_mode": bool(
                     self.expressive_mode and self.voice_is_expressive),
             }
-            language_boost = self._clean_language_boost(self.language_boost)
-            if language_boost:
-                voice_settings["language_boost"] = language_boost
             payload["voice_settings"] = voice_settings
         transcription = {}
         if self.transcription_model:
             transcription["model"] = self.transcription_model
         if self.transcription_language:
             transcription["language"] = self.transcription_language
+        elif self.sid:
+            # Telnyx replaces null with the default language of the model.
+            transcription["language"] = None
         if transcription:
             payload["transcription"] = transcription
         group_id = self.env["connect.settings"].sudo().get_param(
@@ -1167,6 +1182,12 @@ class TelnyxAIAssistant(models.Model):
         interruption = data.get("interruption_settings") or {}
         speaking = interruption.get("start_speaking_plan") or {}
         endpointing = speaking.get("transcription_endpointing_plan") or {}
+
+        def pause(key, default):
+            # Zero is a valid provider value. Only a missing one gets a default.
+            value = endpointing.get(key)
+            return default if value is None else value
+
         vals = {
             "sid": data.get("id"),
             "version_id": data.get("version_id"),
@@ -1199,11 +1220,11 @@ class TelnyxAIAssistant(models.Model):
                 if speaking.get("wait_seconds") is not None
                 else DEFAULT_START_SPEAKING_WAIT_SECS),
             "endpointing_punctuation_secs": (
-                endpointing.get("on_punctuation_seconds") or 0.0),
+                pause("on_punctuation_seconds", DEFAULT_ENDPOINTING_PUNCTUATION_SECS)),
             "endpointing_no_punctuation_secs": (
-                endpointing.get("on_no_punctuation_seconds") or 0.0),
+                pause("on_no_punctuation_seconds", DEFAULT_ENDPOINTING_NO_PUNCTUATION_SECS)),
             "endpointing_number_secs": (
-                endpointing.get("on_number_seconds") or 0.0),
+                pause("on_number_seconds", DEFAULT_ENDPOINTING_NUMBER_SECS)),
             "record_calls": bool(recording.get("enabled")),
             "imported": imported,
             "last_sync_at": fields.Datetime.now(),
@@ -1248,6 +1269,9 @@ class TelnyxAIAssistant(models.Model):
             self._ensure_intake_group()
         payload = self._remote_payload()
         payload["telephony_settings"]["default_texml_app_id"] = app.sid
+        # Employee and protected assistants publish no insight group. Detach
+        # the one from an earlier configuration, which omission would keep.
+        payload.setdefault("insight_settings", {"insight_group_id": None})
         try:
             return self._unwrap(
                 settings._telnyx_api_request("POST", path, payload=payload))
@@ -1263,6 +1287,7 @@ class TelnyxAIAssistant(models.Model):
                 DEFAULT_VOICE)
             payload["voice_settings"] = {
                 "voice": DEFAULT_VOICE,
+                "language_boost": None,
                 "voice_speed": self.voice_speed or 1.0,
                 "expressive_mode": False,
             }
@@ -1275,7 +1300,7 @@ class TelnyxAIAssistant(models.Model):
             })
             settings.connect_notify(
                 "Voice of the AI assistant '{}' was not available in Telnyx "
-                "and was replaced with {}.".format(self.name, DEFAULT_VOICE),
+                "and was replaced with {}.".format(escape(self.name), DEFAULT_VOICE),
                 title="AI Assistant Voice", warning=True, sticky=True)
             return data
 
@@ -1316,7 +1341,20 @@ class TelnyxAIAssistant(models.Model):
     def _telnyx_remote_fields(self):
         return REMOTE_FIELDS
 
+    def _check_published_settings(self, vals):
+        # A write with the Telnyx ID mirrors or detaches the remote record.
+        if "sid" in vals:
+            return
+        for name in PUBLISHED_REQUIRED:
+            if (name in vals and not (vals[name] or "").strip()
+                    and any(rec.sid and rec[name] for rec in self.sudo())):
+                raise ValidationError(translate(
+                    "Telnyx keeps the previous %s of a published assistant. "
+                    "Choose another value instead of clearing it.",
+                    self._fields[name].get_description(self.env, ["string"])["string"]))
+
     def write(self, vals):
+        self._check_published_settings(vals)
         res = super().write(vals)
         if (self.env.context.get("skip_telnyx_ai_sync")
                 or not self._telnyx_remote_fields().intersection(vals)
@@ -1345,9 +1383,15 @@ class TelnyxAIAssistant(models.Model):
             for rec in self:
                 if rec.sid:
                     # Recently Deleted assistants keep their shared tool links.
-                    result = self.env["connect.settings"]._telnyx_api_request(
-                        "DELETE", "ai/assistants/{}".format(rec.sid)
-                    )
+                    try:
+                        result = self.env["connect.settings"]._telnyx_api_request(
+                            "DELETE", "ai/assistants/{}".format(rec.sid)
+                        )
+                    except ValidationError as exc:
+                        # The assistant may already be deleted in the portal.
+                        if "HTTP 404" not in str(exc):
+                            raise
+                        continue
                     if has_errors(result):
                         raise ValidationError("Telnyx did not confirm assistant deletion.")
         return super().unlink()
@@ -1415,7 +1459,7 @@ class TelnyxAIAssistant(models.Model):
                 self.env["connect.settings"].connect_notify(
                     "AI assistant '{}' could not be synchronized "
                     "(model '{}'): {}".format(
-                        rec.name, rec.model or "default", e),
+                        escape(rec.name), escape(rec.model or "default"), escape(str(e))),
                     title="AI Assistant Sync Warning", warning=True,
                     sticky=True)
         return True
@@ -1569,12 +1613,14 @@ class TelnyxAIAssistant(models.Model):
         self.ensure_one()
         language_code = language_code or self.env.user.lang or "en_US"
         localized_env = self.with_context(lang=language_code).env
+        # The display name of a company contact starts with the company.
+        customer_name = partner and (partner.name or partner.display_name)
         if fallback_user:
             if partner:
                 return translate(
                     "Hello, %(customer_name)s. I'm %(user_name)s's personal AI assistant. "
                     "What are you calling about today?",
-                    customer_name=partner.display_name, user_name=fallback_user.name,
+                    customer_name=customer_name, user_name=fallback_user.name,
                 )
             return translate(
                 "Hello, I'm %(user_name)s's personal AI assistant. "
@@ -1589,14 +1635,19 @@ class TelnyxAIAssistant(models.Model):
                 "%(customer_name)s? I can register your request or connect "
                 "you with a colleague. Before I do, could you briefly tell "
                 "me what you are calling about?",
-                customer_name=partner.display_name,
+                customer_name=customer_name,
             )
             source = CONTACT_GREETING % {
-                "customer_name": partner.display_name,
+                "customer_name": customer_name,
             }
             if language_base != "en" and localized == source:
                 return self.greeting or DEFAULT_GREETING
             return localized
+        # An edited greeting is written in the agent language. Translations
+        # replace only the standard text or serve another language.
+        if (self.greeting and self.greeting != DEFAULT_GREETING
+                and language_code == self.default_lang.code):
+            return self.greeting
         localized = translate(
             "Hello! I can register your request or connect you with a "
             "colleague. Before I do, could you briefly tell me what you are "
@@ -1637,7 +1688,7 @@ class TelnyxAIAssistant(models.Model):
             "match_count": 1,
             "identity_confirmation_required": True,
             "partner_id": partner.id,
-            "customer_name": partner.display_name,
+            "customer_name": partner.name or partner.display_name,
             "company_name": partner.parent_id.display_name or (
                 partner.display_name if partner.is_company else ""
             ),
@@ -1663,7 +1714,15 @@ class TelnyxAIAssistant(models.Model):
 
     def _call_partner_match(self, phone, call):
         """A reassigned number must not switch customers during a live call."""
-        partner, count = self._strict_partner_match(phone, call._telnyx_route_company())
+        company = call._telnyx_route_company()
+        partner, count = self._strict_partner_match(phone, company)
+        # An administrator can pick one of several contacts sharing the dialed
+        # number. Keep that choice while the contact still owns the number.
+        if count > 1 and company and call.direction == "outgoing" and call.partner:
+            matches = find_partner_matches(
+                self.env["res.partner"].sudo(), phone, company.country_id.code, company)
+            if call.partner in matches:
+                return matches.browse(call.partner.id), 1, False
         if partner and call.partner and partner != call.partner:
             return self.env["res.partner"].sudo(), 0, True
         return partner, count, False
@@ -1736,11 +1795,12 @@ class TelnyxAIAssistant(models.Model):
                 result.update(callback_assigned=bool(assigned.deadline), callback_requested=True)
                 if not created:
                     return result
-            body = "<strong>{}</strong><br/>{}".format(
-                escape(title), escape(summary))
+            # Odoo escapes a plain string body. Markup keeps the layout and
+            # still escapes the text supplied by the model.
+            body = Markup("<strong>{}</strong><br/>{}").format(title, summary)
             if requested_action:
-                body += "<br/><strong>Requested action:</strong> {}".format(
-                    escape(requested_action))
+                body += Markup("<br/><strong>Requested action:</strong> {}").format(
+                    requested_action)
             call._post_voice_note(tool_name, call, body)
             if partner and not call.partner:
                 call.sudo().partner = partner
@@ -1754,6 +1814,8 @@ class TelnyxAIAssistant(models.Model):
         if tool_name == "add_contact_note":
             if not partner or (company and partner.company_id != company):
                 return {"ok": False, "error": "contact_not_found"}
+            if not note:
+                raise ValidationError("A note is required.")
             call._post_voice_note(tool_name, partner, escape(note))
             return {"ok": True, "partner_id": partner.id}
         title = (payload.get("title") or "").strip()[:255]
