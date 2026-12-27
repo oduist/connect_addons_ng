@@ -298,6 +298,7 @@ class ConnectMessage(models.Model):
                                         composer_id=kwargs.get('twilio_composer_id'), send_at=kwargs.get('twilio_send_at'),
                                         shorten=kwargs.get('twilio_shorten_urls', False),
                                         location=kwargs.get('twilio_location'))
+        # Only the Connect groups can read caller IDs. Take the number, not the record.
         sender = (outgoing_callerid or self.env.user.connect_user.twilio_outgoing_callerid.number
                   or self.env['connect.twilio.outgoing_callerid'].sudo()._active().number)
         return self._twilio_send(
