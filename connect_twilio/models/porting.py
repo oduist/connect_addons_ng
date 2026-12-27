@@ -14,7 +14,8 @@ PORTS = {'port': 'Port in a US number', 'port_cancel': 'Cancel single-number por
 INVALID = 'Twilio returned unexpected porting data. Verify the account, request and phone number.'
 STATUSES = {'pending', 'in_review', 'waiting_for_signature', 'in_progress', 'action_required', 'completed',
             'canceling', 'canceled', 'rejected', 'scheduled', 'submitted', 'not_portable', 'in_process',
-            'port_submitted', 'port_pending', 'port_rejected', 'port_approved', 'approved', 'port_date_confirmed'}
+            'port_submitted', 'port_pending', 'port_rejected', 'port_approved', 'approved', 'port_date_confirmed',
+            'expired'}
 
 
 def state(value):
@@ -144,6 +145,9 @@ class PortStatus:
         self.sid, self.pu, self.row, self.item, self.count = sid, pu, row, item, len(phones)
         self.parent = state(row.port_in_request_status)
         self.status = state(item.port_in_phone_number_status)
+        if self.parent == 'expired' and self.status not in ('completed', 'canceled'):
+            # The unsigned request has ended, whatever its number still reports.
+            self.status = 'expired'
         self.lines = [request_summary(sid, self.parent, len(phones)),
                       ' · '.join(filter(None, (pu, inv.phone, self.status.replace('_', ' '),
                                               error_code(item.rejection_reason_code))))]
@@ -157,9 +161,9 @@ class PortStatus:
         blockers = []
         if whole and self.count != 1:
             blockers.append('Use the individual phone action for a multi-number request.')
-        if (self.parent in ('completed', 'canceled', 'canceling')
-                or self.status in ('completed', 'canceled', 'canceling')):
-            blockers.append('Transfer is complete or cancellation is already in progress.')
+        if (self.parent in ('completed', 'canceled', 'canceling', 'expired')
+                or self.status in ('completed', 'canceled', 'canceling', 'expired')):
+            blockers.append('Transfer is complete, expired or cancellation is already in progress.')
         cutoff = datetime.now(timezone.utc) + timedelta(hours=72)
         when = self.item.port_date
         if when:

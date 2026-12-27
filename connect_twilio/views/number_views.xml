@@ -25,7 +25,8 @@
                 <sheet>
                     <group>
                         <group string="Number">
-                            <field name="phone_number"/>
+                            <field name="sid" invisible="1"/>
+                            <field name="phone_number" readonly="sid"/>
                             <field name="friendly_name"/>
                             <field name="is_ignored"/>
                         </group>
