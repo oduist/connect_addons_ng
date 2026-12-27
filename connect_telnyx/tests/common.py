@@ -1,8 +1,28 @@
 # -*- coding: utf-8 -*-
+from io import BytesIO
+import struct
 from types import SimpleNamespace
 
 from odoo import release
 from odoo.tests import TransactionCase, new_test_user
+
+
+def phone_jpeg(photo, preview):
+    """Join two pictures as phones do. The Pillow of this series reads MPO files but cannot write them."""
+    parts = []
+    for picture in (photo, preview):
+        stream = BytesIO()
+        picture.save(stream, format='JPEG')
+        parts.append(stream.getvalue())
+    # Offsets count from the TIFF header, 10 bytes into the file. The block adds 90 bytes.
+    first = len(parts[0]) + 90
+    index = b'MM\0*' + struct.pack('>LH', 8, 3)
+    index += struct.pack('>HHL4s', 0xB000, 7, 4, b'0100') + struct.pack('>HHLL', 0xB001, 4, 1, 2)
+    index += struct.pack('>HHLL', 0xB002, 7, 32, 50) + struct.pack('>L', 0)
+    index += struct.pack('>LLLHH', 0x030000, first, 0, 0, 0)
+    index += struct.pack('>LLLHH', 0, len(parts[1]), first - 10, 0, 0)
+    block = b'\xff\xe2' + struct.pack('>H', len(index) + 6) + b'MPF\0' + index
+    return parts[0][:2] + block + parts[0][2:] + parts[1]
 
 
 class TelnyxTestCommon(TransactionCase):
