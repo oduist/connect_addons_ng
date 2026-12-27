@@ -81,7 +81,8 @@ class TestByoc(TwilioTestCommon):
         rec = self._policy()
         self.api.calls.clear()
         copied = rec.copy()
-        self.assertEqual((copied.state, copied.region, copied.name), ('draft', 'us1', rec.name))
+        # Odoo 20 marks the name of a duplicated record.
+        self.assertEqual((copied.state, copied.region, copied.name), ('draft', 'us1', rec.name + ' (copy)'))
         self.assertFalse(copied.sid or copied.target_ids or copied.created_here)
         self.assertFalse(self.api.calls)
 
