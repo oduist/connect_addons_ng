@@ -50,6 +50,13 @@ they even reach FreeSWITCH.
 A whitelisted IP / CIDR short-circuits the whole pipeline. Service version
 1.2.4 and newer also never auto-bans it.
 
+With service version 1.2.5 and newer, only the first unanswered challenge
+opens the 30-second window. An IP that keeps sending requests without
+credentials is dropped when the window ends. It stays blocked for the
+Default-Deny TTL and is not listed under active auto-bans. If a phone was
+blocked this way before you finished configuring it, add its IP to the
+whitelist.
+
 ## Components
 
 ```

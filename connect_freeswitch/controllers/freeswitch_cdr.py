@@ -139,6 +139,8 @@ class FreeSwitchCDRController(http.Controller):
             # member leg only names its caller in `fifo_bridge_uuid`, and an
             # answered one carries the member's own caller-id.
             queue_caller_uuid = self._xml_text(variables, 'fifo_bridge_uuid')
+            # Only the caller leg of an inbound DID call carries this one.
+            odoo_number_id = self._xml_text(variables, 'odoo_number_id')
 
             # Click-to-call originates `user/<login>@<domain>` and the
             # user directory rewrites the channel's effective caller-id
@@ -158,7 +160,8 @@ class FreeSwitchCDRController(http.Controller):
                 variables, 'effective_caller_id_number'))
             if odoo_caller_id:
                 caller = odoo_caller_id
-            elif effective_caller and not queue_caller_uuid:
+            elif (effective_caller and not queue_caller_uuid
+                    and not odoo_number_id):
                 caller = effective_caller
 
             # Click-to-call originates `user/<login>@<domain>`, so the
@@ -214,8 +217,6 @@ class FreeSwitchCDRController(http.Controller):
                 if odoo_called_user:
                     called_pbx_user_id = int(odoo_called_user)
 
-            odoo_number_id = self._xml_text(variables, 'odoo_number_id')
-
             # The dialplan stamps the business-logic call direction on the
             # channel (`odoo_call_direction`: 'inbound' on inbound DID
             # routes, 'outgoing' on outgoing routes). It is a plain word,
@@ -225,6 +226,10 @@ class FreeSwitchCDRController(http.Controller):
             # such calls as incoming (issue #43).
             odoo_call_direction = self._xml_text(
                 variables, 'odoo_call_direction') or None
+            if odoo_number_id:
+                # Transferring the caller to an outside number runs an outgoing
+                # route on this leg, which restamps direction and caller ID.
+                odoo_call_direction = 'inbound'
 
         return {
             'uuid': uuid,

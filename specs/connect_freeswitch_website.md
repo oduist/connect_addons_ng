@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect FreeSWITCH Website
 - **Technical:** `connect_freeswitch_website`
-- **Version:** 18.0.1.0.4
+- **Version:** 18.0.1.0.5
 - **Depends:** `connect_freeswitch`, `website`
 - **Application:** False
 - **Auto-install:** False (explicit opt-in: it adds public endpoints)

@@ -3,11 +3,13 @@
     <template id="snippets" inherit_id="website.snippets" name="Connect FreeSWITCH snippets">
         <xpath expr="//snippets[@id='snippet_content']" position="inside">
             <t t-snippet="connect_freeswitch_website.s_phone_status"
-               string="Phone Status" group="content">
+               string="Phone Status" group="content"
+               t-thumbnail="/connect_freeswitch_website/static/description/icon.png">
                 <keywords>phone, schedule, open, hours, status</keywords>
             </t>
             <t t-snippet="connect_freeswitch_website.s_phone_opening_hours"
-               string="Phone Opening Hours" group="content">
+               string="Phone Opening Hours" group="content"
+               t-thumbnail="/connect_freeswitch_website/static/description/icon.png">
                 <keywords>phone, schedule, opening, hours</keywords>
             </t>
         </xpath>
