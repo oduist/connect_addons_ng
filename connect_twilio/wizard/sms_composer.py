@@ -50,6 +50,30 @@ class SendSMS(models.TransientModel):
     twilio_sms_region = fields.Char(compute='_compute_twilio_options')
     twilio_can_send_sms = fields.Boolean(compute='_compute_twilio_can_send_sms')
 
+    recipient_single_number_itf = fields.Char(compute='_compute_twilio_recipient')
+
+    # Odoo 16 fills the editable number while it computes the stored one. That
+    # restores a recipient the user has cleared, and the message is sent to the
+    # contact after all. Compute them separately, as Odoo 17 does.
+    @api.depends('res_model', 'number_field_name')
+    def _compute_twilio_recipient(self):
+        for composer in self:
+            records = composer._get_records()
+            if not records or not composer.comment_single_recipient:
+                composer.recipient_single_number_itf = ''
+            elif not composer.recipient_single_number_itf:
+                records.ensure_one()
+                info = records._sms_get_recipients_info(
+                    force_field=composer.number_field_name, partner_fallback=True)[records.id]
+                composer.recipient_single_number_itf = info['sanitized'] or info['number'] or ''
+
+    def _compute_recipient_single(self):
+        entered = [(composer, composer.recipient_single_number_itf) for composer in self]
+        super()._compute_recipient_single()
+        for composer, number in entered:
+            if composer.recipient_single_number_itf != number:
+                composer.recipient_single_number_itf = number
+
     # Odoo 18 needs a form dependency to evaluate these flags on the initial onchange.
     @api.depends('composition_mode', 'res_model')
     @api.depends_context('uid', 'company')

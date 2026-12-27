@@ -1,7 +1,8 @@
+import re
 from unittest.mock import patch
 
 from odoo.exceptions import UserError, ValidationError
-from odoo.tests import tagged
+from odoo.tests import Form, tagged
 
 from .common import TwilioTestCommon
 
@@ -40,6 +41,30 @@ class TestTwilioSmsComposer(TwilioTestCommon):
                 wizard.action_send_sms()
             send.assert_called_once()
         self.assertEqual(self.contact.phone, '+12025550126')
+
+    def test_number_cleared_in_the_form_is_not_restored(self):
+        form = Form(self.env['sms.composer'].with_context(
+            default_res_model='res.partner', default_res_id=self.contact.id, default_composition_mode='comment'))
+        self.assertEqual(form.recipient_single_number_itf, self.contact.phone)
+        form.body = 'Test'
+        form.recipient_single_number_itf = False
+        wizard = form.save()
+        # The web client reads the form again before it runs the button.
+        wizard.read(['recipient_single_number', 'recipient_single_number_itf'])
+        self.assertFalse(wizard.recipient_single_number_itf)
+        with patch.object(type(self.messages), 'send') as send, self.assertRaises(UserError):
+            wizard.action_send_sms()
+        send.assert_not_called()
+
+    def test_view_modifiers_compare_lists_with_lists(self):
+        """The client evaluates an empty x2many as [], which never equals False."""
+        data = self.env['ir.model.data'].search([('module', '=', 'connect_twilio'), ('model', '=', 'ir.ui.view')])
+        lists = {name for model in self.env.values() for name, field in model._fields.items()
+                 if field.type in ('one2many', 'many2many') and field._module == 'connect_twilio'} | {'recording_ids'}
+        self.assertIn('twilio_upload_ids', lists)
+        for view in self.env['ir.ui.view'].with_context(active_test=False).browse(data.mapped('res_id')):
+            compared = re.findall(r"\('(\w+)', '!?=', (?:False|True)\)", view.arch_db)
+            self.assertFalse(lists.intersection(compared), view.name)
 
     def test_retry_uses_the_original_sender_and_cannot_switch_an_identified_receipt(self):
         receipt = self.messages.create({'from_number': self.number.phone_number, 'status': 'failed',

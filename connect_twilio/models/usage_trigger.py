@@ -138,9 +138,11 @@ class TriggerPlan:
 def fired_at(text):
     if not isinstance(text, str) or len(text) > 64:
         return None
-    for parse in (parsedate_to_datetime, datetime.fromisoformat):
+    # Python 3.10 and older do not read a trailing Z in an ISO timestamp.
+    for parse, value in ((parsedate_to_datetime, text),
+                         (datetime.fromisoformat, text.replace('Z', '+00:00'))):
         try:
-            stamp = parse(text)
+            stamp = parse(value)
             if stamp.tzinfo:
                 return stamp.astimezone(timezone.utc).replace(tzinfo=None, microsecond=0)
         except (ValueError, TypeError, OverflowError, IndexError):

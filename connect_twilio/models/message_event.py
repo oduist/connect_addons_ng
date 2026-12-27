@@ -75,9 +75,11 @@ class MessageEvent(models.Model):
             if not msg:
                 # The send may still be uncommitted. Enrich its earlier
                 # status-only event, without replacing an address already seen.
+                # An empty From is stored as '', which "= False" does not match on
+                # Odoo 16.
                 pending = self.search([('account_sid', '=', account), ('message_sid', '=', sid),
                                        ('status', '=', status), ('processed', '=', False),
-                                       ('verified', '=', True), ('sender', '=', False)], limit=1)
+                                       ('verified', '=', True), ('sender', 'in', [False, ''])], limit=1)
                 if (pending and (not pending.recipient or pending.recipient == data.get('To'))
                         and (not pending.service_sid or pending.service_sid == data.get('MessagingServiceSid'))):
                     pending.write({'sender': data['From'], 'recipient': data.get('To'),

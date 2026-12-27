@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """connect.twilio.callflow tests (moved from the shared core callflow
 suite after the provider model separation, ADR-031)."""
+from ast import literal_eval
+
 from lxml import etree
 
 from odoo import Command
@@ -68,7 +70,8 @@ class TestTwilioCallflow(TwilioTestCommon):
 
         self.assertIs(gather_settings.getparent(), invalid_message.getparent())
         self.assertEqual(
-            gather_settings.getparent().get('invisible'), 'not gather_input'
+            literal_eval(gather_settings.getparent().get('attrs')),
+            {'invisible': [('gather_input', '=', False)]}
         )
 
     def test_callflow_with_choices(self):
