@@ -41,7 +41,7 @@ export class AssistantChats extends Component {
             if (thread.el) thread.el.scrollTop = thread.el.scrollHeight
         }, () => [this.state.chat?.messages])
         if (!this.profile) {
-            const bus = useService("bus_service")
+            const bus = this.env.services.bus_service
             const changed = ({id, removed}) => {
                 if (removed) {
                     this.generation++

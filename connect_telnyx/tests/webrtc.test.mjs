@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
+import {readdirSync, readFileSync} from 'node:fs'
 import test from 'node:test'
 import {runInNewContext} from 'node:vm'
 import {webcrypto} from 'node:crypto'
@@ -87,4 +87,14 @@ test('a replacement microphone that cannot be opened keeps the answered call', a
     // The public method ends the call on the same failure.
     await call.setAudioInDevice('spare')
     assert.equal(hangups.length, 1)
+})
+
+test('no component asks useService for the bus, which fails before Odoo 18', () => {
+    // The bus declares "async: true". useService then tries to iterate over it.
+    const root = new URL('../static/src/', import.meta.url)
+    const files = readdirSync(root, {recursive: true}).filter(path => path.endsWith('.js') && !path.startsWith('lib/'))
+    assert.ok(files.length > 30)
+    for (const path of files) {
+        assert.doesNotMatch(readFileSync(new URL(path, root), 'utf8'), /useService\(["'](?:bus_service|rpc)["']\)/, path)
+    }
 })
