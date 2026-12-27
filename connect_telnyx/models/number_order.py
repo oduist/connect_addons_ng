@@ -29,8 +29,9 @@ NOTIFICATION_IDS = {
     'advanced_order.new_comment': 'advanced_order_id',
 }
 # Telnyx cancels an order in the portal or after its requirements deadline.
-# Its number orders report this value on the order and on every number.
-CANCELLED = 'cancelled'
+# Both number order statuses mean that Telnyx will not deliver the numbers.
+# They appear on the order and on its numbers.
+UNDELIVERED = ('cancelled', 'deleted')
 REF = re.compile(r'[0-9a-zA-Z_-]{1,100}')
 STATES = [
     ('quoted', 'Awaiting confirmation'), ('changed', 'Quote needs review'),
@@ -87,8 +88,8 @@ def _order_rows(data, order):
         item = row.get('id')
         suborder = row.get('sub_number_order_id')
         requirements = row.get('requirements_status')
-        # A cancelled number was not delivered, so it settles as a failure.
-        status = 'failure' if row.get('status') == CANCELLED else row.get('status')
+        # These numbers are not in the account, so they settle as a failure.
+        status = 'failure' if row.get('status') in UNDELIVERED else row.get('status')
         if (not isinstance(phone, str) or not NUMBER.fullmatch(phone) or phone in rows
                 or not isinstance(item, str) or not REF.fullmatch(item) or item in items
                 or status not in ('success', 'failure', 'pending')
@@ -519,7 +520,7 @@ class NumberOrder(models.Model):
                 # The child pass computes the final state and next check once.
                 return True
         else:
-            if status not in ('pending', 'success', 'failure', CANCELLED):
+            if status not in ('pending', 'success', 'failure', *UNDELIVERED):
                 return False
             rows = _order_rows(data, self)
             known = {line.carrier_id: line.phone for line in self.line_ids if line.carrier_id}

@@ -53,6 +53,7 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.registered = True
         self.commands = []
         self.parties = []
+        self.peer_status = 'in-progress'
         self.api = self.startPatcher(patch.object(type(self.settings), '_telnyx_api_request',
                                                   side_effect=self._request))
 
@@ -64,6 +65,8 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
                 return None
             if path.endswith('/Participants'):
                 return {'participants': self.parties}
+            if path == 'texml/Accounts/account/Calls/v3%3Aemployee':
+                return {'sid': 'v3:employee', 'status': self.peer_status}
             self.assertEqual(path, 'ai/assistants/' + self.assistant.sid)
             return self.remote
         self.assertEqual(method, 'POST')
@@ -396,6 +399,81 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.assertEqual(len(self.commands), 2)
         self.assertEqual(self.commands[1][1], {'Status': 'completed'})
         self.assertFalse(self.callback('decision', Digits='1'))
+
+    def _assert_caller_released(self):
+        self.assertEqual(self.call.telnyx_keypad_state, 'unavailable')
+        self.assertFalse(self.call.telnyx_keypad_data)
+        self.assertFalse(self.call.telnyx_keypad_deadline)
+        self.assertTrue(self.call.telnyx_ai_ended_at)
+        self.assertFalse(self.agent._voice_tool_call(self.leg.sid))
+        self.assertFalse(self.call.answered_user)
+        self.assertEqual(len(self.commands), 3)
+        path, payload = self.commands[-1]
+        self.assertEqual(path, 'texml/Accounts/account/Calls/v3%3Acaller')
+        tree = ElementTree.fromstring(payload['Texml'])
+        self.assertEqual([item.tag for item in tree], ['Say', 'Pause', 'Hangup'])
+
+    def test_employee_leaving_before_the_caller_joins_releases_the_caller(self):
+        self.accepted()
+        self.conference()
+        self.conference(StatusCallbackEvent='participant-leave')
+        self._assert_caller_released()
+        # Replayed and late events must not repeat the message or credit the employee.
+        self.conference(StatusCallbackEvent='participant-leave')
+        self.conference(StatusCallbackEvent='conference-end', CallSid='')
+        self.callback('status', CallStatus='completed')
+        self.conference(CallSid='v3:caller')
+        self.conference()
+        self._assert_caller_released()
+
+    def test_employee_hangup_status_releases_the_caller(self):
+        self.accepted()
+        self.conference()
+        self.callback('status', CallStatus='completed')
+        self.conference(StatusCallbackEvent='participant-leave')
+        self._assert_caller_released()
+
+    def test_room_end_releases_the_caller(self):
+        self.accepted()
+        self.conference()
+        self.conference(StatusCallbackEvent='conference-end', CallSid='')
+        self._assert_caller_released()
+
+    def test_employee_leave_before_the_join_event_keeps_the_assistant(self):
+        self.accepted()
+        self.conference(StatusCallbackEvent='participant-leave')
+        self.conference()
+        self.assertEqual(self.call.telnyx_keypad_state, 'unavailable')
+        self.assertFalse(self.call.telnyx_ai_ended_at)
+        self.assertEqual(len(self.commands), 2)
+        self.assertTrue(self.commands[-1][0].endswith('/ai_assistant_add_messages'))
+
+    def test_caller_leaving_first_is_not_called_back_into_a_message(self):
+        self.accepted()
+        self.conference()
+        self.conference(CallSid='v3:caller', StatusCallbackEvent='participant-leave')
+        self.assertEqual(self.call.telnyx_keypad_state, 'unavailable')
+        self.assertEqual(len(self.commands), 2)
+
+    def test_missed_events_never_leave_the_caller_alone(self):
+        self.accepted()
+        self.conference()
+        expired = fields.Datetime.now() - timedelta(seconds=3)
+        self.call._store_voice_state(telnyx_keypad_deadline=expired)
+        self.call._expire_telnyx_keypad()
+        self.assertEqual(self.call.telnyx_keypad_state, 'unknown')
+        self.peer_status = 'completed'
+        self.call._store_voice_state(telnyx_keypad_deadline=expired)
+        self.call._expire_telnyx_keypad()
+        self._assert_caller_released()
+
+    def test_lone_caller_in_the_roster_is_released(self):
+        self.accepted()
+        self.conference()
+        self.parties = [{'call_sid': 'v3:caller', 'status': 'connected', 'conference_sid': 'room-1'}]
+        self.call._store_voice_state(telnyx_keypad_deadline=fields.Datetime.now() - timedelta(seconds=3))
+        self.call._expire_telnyx_keypad()
+        self._assert_caller_released()
 
     def test_partial_roster_never_disconnects_a_potentially_bridged_employee(self):
         self.accepted()
