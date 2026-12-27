@@ -2,10 +2,10 @@
 
 // Odoo 15 variant (ADR-172): the wowl bus_service with typed subscribe()
 // is 17+. On 15 the longpolling bus is a legacy AbstractService, so this
-// bridge subscribes on the legacy side and reaches the wowl notification
-// and action services through the root env (owl.Component.env, set by
-// startWebClient on Odoo 15).
+// bridge subscribes on the legacy side and keeps the services of the new
+// web client for code that runs outside its components.
 import {registry} from "@web/core/registry"
+import {webClient} from "@connect/utils/client"
 import AbstractService from "web.AbstractService"
 import core from "web.core"
 import session from "web.session"
@@ -15,7 +15,8 @@ const listeners = new Map()
 const channels = new Set()
 let legacy
 registry.category("services").add("connect.bus", {
-    start() {
+    start(env) {
+        webClient.services = env.services
         return {
             addChannel(name) {
                 channels.add(name)
@@ -55,11 +56,6 @@ export const PbxActionService = AbstractService.extend({
         this.call('bus_service', 'onNotification', this, this._onNotification)
     },
 
-    _wowlServices() {
-        const env = owl.Component.env
-        return (env && env.services) || {}
-    },
-
     _onNotification(notifications) {
         for (const notif of notifications) {
             const message = (notif && notif.message !== undefined) ? notif.message : notif
@@ -76,7 +72,7 @@ export const PbxActionService = AbstractService.extend({
     },
 
     connect_handle_reload_view(message) {
-        const {action} = this._wowlServices()
+        const {action} = webClient.services
         try {
             const controller = action && action.currentController
             if (controller && controller.action &&
@@ -98,7 +94,7 @@ export const PbxActionService = AbstractService.extend({
     },
 
     connect_handle_notify({title, message, sticky, warning}) {
-        const {notification} = this._wowlServices()
+        const {notification} = webClient.services
         if (!notification) {
             return
         }

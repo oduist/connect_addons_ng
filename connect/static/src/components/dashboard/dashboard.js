@@ -39,7 +39,6 @@ export class CallDashboard extends Component {
         ]
         this.ranks = [{key: "employees", label: _t("Leading employees"), detail: _t("Placed or answered")},
                       {key: "countries", label: _t("Contact countries"), detail: _t("Linked contacts")}]
-        this.emptyDomain = () => []
         this.duration = duration
         onWillStart(() => this.reload())
     }
@@ -50,7 +49,10 @@ export class CallDashboard extends Component {
             ...(!this.state.company ? [{key: "contact", label: _t("Contact"), model: "res.partner"}] : []),
             {key: "country", label: _t("Contact country"), model: "res.country"},
             ...(this.panel?.selectors(this.state.report) || []),
-        ]
+        // OWL 1 templates have no component as "this" outside event handlers.
+        ].map(field => ({
+            ...field, getDomain: () => field.domain || [], update: rows => this.select(field.key, rows?.[0]),
+        }))
     }
     // OWL 1 resolves a dynamic component by its tag name.
     get Panel() { return this.panel?.component }

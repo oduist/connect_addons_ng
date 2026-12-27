@@ -4,18 +4,18 @@
         <main class="o_action overflow-auto o_connect_dashboard" t-att-aria-busy="state.loading">
             <div class="cd_body">
                 <header class="cd_header">
-                    <div class="me-auto">
+                    <div class="mr-auto">
                         <h1 class="h2 mb-1" t-esc="title"/>
                         <div t-if="state.report" class="text-muted">
                             <t t-esc="range(state.report.current)"/> compared with <t t-esc="range(state.report.previous)"/>
-                            <span class="ms-2" t-esc="state.report.tz"/>
+                            <span class="ml-2" t-esc="state.report.tz"/>
                         </div>
                     </div>
                     <button t-if="state.report?.can_supervise" class="btn" type="button"
                             t-att-class="state.company ? 'btn-primary' : 'btn-secondary'"
                             t-att-disabled="state.loading" t-att-aria-pressed="state.company"
                             t-on-click="switchScope" title="Toggle company totals">
-                        <i class="fa fa-building-o me-2"/>Company totals
+                        <i class="fa fa-building-o mr-2"/>Company totals
                     </button>
                     <div class="btn-group" role="group" aria-label="Period">
                         <button t-foreach="[1,7,30,90]" t-as="d" t-key="d" type="button"
@@ -26,8 +26,8 @@
                     </div>
                     <button class="btn btn-secondary" type="button" t-on-click="() => this.state.expanded = !this.state.expanded"
                             t-att-aria-expanded="state.expanded">
-                        <i class="fa fa-sliders me-2"/>Filters
-                        <span class="badge text-bg-primary ms-2" t-if="filterCount" t-esc="filterCount"/>
+                        <i class="fa fa-sliders mr-2"/>Filters
+                        <span class="badge badge-primary ml-2" t-if="filterCount" t-esc="filterCount"/>
                     </button>
                     <button class="btn btn-secondary" type="button" title="Refresh" aria-label="Refresh" t-on-click="reload" t-att-disabled="state.loading">
                         <i t-attf-class="fa fa-refresh {{state.loading ? 'fa-spin' : ''}}"/>
@@ -57,8 +57,8 @@
                         <div class="cd_search">
                             <Many2XAutocomplete resModel="field.model" fieldString="field.label" id="'cd_' + field.key"
                                     value="state.selected[field.key] || ''" activeActions="{create:false,createEdit:false,write:false}"
-                                    getDomain="() => field.domain || []" placeholder="field.label"
-                                    update="rows => this.select(field.key, rows &amp;&amp; rows[0])"/>
+                                    getDomain="field.getDomain" placeholder="field.label"
+                                    update="field.update"/>
                         </div>
                     </div>
                     <label class="form-check" t-if="!state.company">
@@ -83,7 +83,7 @@
                             <strong t-esc="format(m.key, r.current.summary[m.key])"/>
                             <small>
                                 <span class="cd_delta" t-esc="delta(m.key)"/>
-                                <span class="text-muted ms-1">vs <t t-esc="format(m.key, r.previous.summary[m.key])"/></span>
+                                <span class="text-muted ml-1">vs <t t-esc="format(m.key, r.previous.summary[m.key])"/></span>
                             </small>
                         </button>
                     </div>
@@ -94,12 +94,12 @@
                             <h2 class="h4 mb-0" t-esc="metric.label"/>
                             <span class="cd_legend"><i/><t t-esc="range(r.current)"/></span>
                             <span class="cd_legend cd_prior"><i/><t t-esc="range(r.previous)"/></span>
-                            <button t-if="!r.aggregate_only" class="btn btn-link ms-auto" t-on-click="() => this.open(this.metric.filter, this.metric.label)">
-                                View calls <i class="fa fa-arrow-right ms-1"/>
+                            <button t-if="!r.aggregate_only" class="btn btn-link ml-auto" t-on-click="() => this.open(this.metric.filter, this.metric.label)">
+                                View calls <i class="fa fa-arrow-right ml-1"/>
                             </button>
                         </div>
                         <div class="cd_empty" t-if="!r.current.summary.total and !r.previous.summary.total">
-                            <i class="fa fa-phone me-2"/>No calls match these dates and filters.
+                            <i class="fa fa-phone mr-2"/>No calls match these dates and filters.
                         </div>
                         <t t-else="">
                             <div class="cd_chart">
@@ -130,7 +130,7 @@
                         <div class="cd_foot">
                             <span>Handled includes employee answers and completed outgoing calls. Consultations count with the original call.</span>
                             <button t-if="!r.aggregate_only" class="btn btn-link" t-on-click="() => this.open([['recording_ids', '!=', false]])">
-                                <i class="fa fa-microphone me-1"/>With recording · <t t-esc="r.recorded"/>
+                                <i class="fa fa-microphone mr-1"/>With recording · <t t-esc="r.recorded"/>
                             </button>
                         </div>
                     </section>
@@ -139,7 +139,7 @@
                         <section t-foreach="ranks" t-as="rank" t-key="rank.key" class="cd_panel">
                             <div class="cd_heading">
                                 <h2 class="h4 m-0" t-esc="rank.label"/>
-                                <small class="ms-auto text-muted" t-esc="rank.detail"/>
+                                <small class="ml-auto text-muted" t-esc="rank.detail"/>
                             </div>
                             <div t-if="!r[rank.key].length" class="text-muted py-3">No attributed conversations.</div>
                             <button t-foreach="r[rank.key]" t-as="row" t-key="row.id" class="cd_rank" t-att-disabled="r.aggregate_only"

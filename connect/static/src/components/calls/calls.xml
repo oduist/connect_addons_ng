@@ -117,10 +117,10 @@
                                     </div>
                                     <div class="card-date">
                                         <t t-if="call.called_users[0] === user">
-                                            <span class="icon-call_received me-2"/>
+                                            <span class="icon-call_received mr-2"/>
                                         </t>
                                         <t t-else="">
-                                            <span class="icon-call_made me-2"/>
+                                            <span class="icon-call_made mr-2"/>
                                         </t>
                                         <t t-esc="call.started_at"/>
                                     </div>
