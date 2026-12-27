@@ -50,6 +50,13 @@ class TestTelnyxDevice(TelnyxTestCommon):
         arch = self.devices.get_view(view_type='search')['arch']
         self.assertTrue(ElementTree.fromstring(arch).findall(".//field[@name='employee_id']"))
 
+    def test_user_list_keeps_the_voicemail_column_of_other_providers(self):
+        view = self.env.ref('connect.view_connect_user_tree')
+        arch = self.env['connect.user'].with_user(self.manager.user).get_view(view.id, 'list')['arch']
+        column = ElementTree.fromstring(arch).find(".//field[@name='voicemail_enabled']")
+        self.assertIsNotNone(column)
+        self.assertEqual(column.get('optional'), 'hide')
+
     def test_ringing_steps_and_attempts_stay_with_their_employee(self):
         steps = self.env['connect.telnyx.user_callflow']
         attempts = self.env['connect.telnyx.user_callflow_call']

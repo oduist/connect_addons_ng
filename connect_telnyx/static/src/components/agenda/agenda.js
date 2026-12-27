@@ -191,6 +191,12 @@ export class CallAgenda extends Component {
                 this.watchCall(row.id, row.call?.id)
             } else {
                 if (command === "finish") {
+                    if (this.state.waiting === row.id) {
+                        // The completed activity can never report its call again.
+                        // Polling on would block Call on every other activity.
+                        clearTimeout(this.timer)
+                        this.state.waiting = false
+                    }
                     // The next render can precede the refresh RPC. Remove the
                     // completed selection together with its editor state.
                     this.state.rows = this.state.rows.filter(item => item.id !== row.id)

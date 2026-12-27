@@ -113,6 +113,19 @@ class TestTelnyxMms(TelnyxTestCommon):
             self.assertEqual((clean.format, clean.size), ('JPEG', (8, 8)))
             self.assertGreater(clean.getpixel((4, 4))[0], 200)
 
+    def test_damaged_metadata_is_a_validation_error(self):
+        data = BytesIO()
+        Image.new('RGB', (4, 4), 'red').save(data, format='PNG', exif=b'Exif\x00\x00II*\x00')
+        with self.assertRaises(ValidationError):
+            normalize(data.getvalue(), 'image/png')
+
+    def test_indexed_and_gray_png_keep_their_compact_mode(self):
+        for mode in ('1', 'L', 'P'):
+            data = BytesIO()
+            Image.new(mode, (8, 8)).save(data, format='PNG')
+            with Image.open(BytesIO(normalize(data.getvalue(), 'image/png'))) as clean:
+                self.assertEqual(clean.mode, mode)
+
     def test_reencoding_does_not_inflate_a_photo_past_the_limit(self):
         photo = BytesIO()
         Image.effect_noise((600, 600), 80).convert('RGB').save(photo, format='JPEG', quality=75)
@@ -259,6 +272,21 @@ class TestTelnyxMms(TelnyxTestCommon):
             row._cron_mms_files()
             self.assertEqual(row.telnyx_mms_state, 'failed')
             self.assertFalse(row.telnyx_mms_job)
+
+    def test_damaged_picture_does_not_stop_other_incoming_files(self):
+        data = BytesIO()
+        Image.new('RGB', (4, 4), 'red').save(data, format='PNG', exif=b'Exif\x00\x00II*\x00')
+        damaged = data.getvalue()
+        blobs = {'https://media.telnyx.com/damaged.png': damaged, 'https://media.telnyx.com/good.png': picture()}
+        rows = self.Messages.sudo().create([{
+            'message_type': 'mms', 'message_sid': url, 'status': 'received', 'num_media': 1,
+            'from_number': '+12025550137', 'to_number': self.number.phone_number, 'telnyx_mms_state': 'pending',
+            'telnyx_mms_job': [{'url': url, 'size': len(blob), 'content_type': 'image/png'}],
+            'telnyx_sms_profile_sid': 'ordinary-mms'} for url, blob in blobs.items()])
+        with patch('odoo.addons.connect_telnyx.models.mms.fetch',
+                   side_effect=lambda item, key: (item['content_type'], blobs[item['url']])):
+            rows._cron_mms_files()
+        self.assertEqual(rows.mapped('telnyx_mms_state'), ['failed', 'saved'])
 
     def test_incoming_two_protected_files_and_no_external_redirect(self):
         payload = {'media': media(), 'id': 'incoming-batch', 'type': 'MMS', 'messaging_profile_id': 'ordinary-mms',

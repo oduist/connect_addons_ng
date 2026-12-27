@@ -1381,9 +1381,15 @@ class TelnyxAIAssistant(models.Model):
             for rec in self:
                 if rec.sid:
                     # Recently Deleted assistants keep their shared tool links.
-                    result = self.env["connect.settings"]._telnyx_api_request(
-                        "DELETE", "ai/assistants/{}".format(rec.sid)
-                    )
+                    try:
+                        result = self.env["connect.settings"]._telnyx_api_request(
+                            "DELETE", "ai/assistants/{}".format(rec.sid)
+                        )
+                    except ValidationError as exc:
+                        # The assistant may already be deleted in the portal.
+                        if "HTTP 404" not in str(exc):
+                            raise
+                        continue
                     if has_errors(result):
                         raise ValidationError("Telnyx did not confirm assistant deletion.")
         return super().unlink()
