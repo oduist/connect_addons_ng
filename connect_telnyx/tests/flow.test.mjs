@@ -5,6 +5,8 @@ import {runInNewContext} from "node:vm"
 import {arrange, connector, newNode, ports, removeNode} from "../static/src/components/flow/layout.js"
 import {previewInputs, sampleKey} from "../static/src/components/flow/preview.js"
 
+const sprintf = (text, ...values) => text.replace(/%s/g, () => values.shift())
+
 function graph() {
     return [
         {...newNode("start", "start"), exits: {next: "schedule"}},
@@ -114,7 +116,7 @@ test("preview sends only current fields and the selected mode", () => {
 function designer(globals = {}) {
     const source = readFileSync(new URL("../static/src/components/flow/designer.js", import.meta.url), "utf8")
     const Designer = runInNewContext(source.replace(/^import .*$/gm, "").replace("export class", "class") +
-        "\nFlowDesigner", {Component: class {}, _t: text => text, registry: {category: () => ({add() {}})}, removeNode,
+        "\nFlowDesigner", {Component: class {}, _t: text => text, sprintf, registry: {category: () => ({add() {}})}, removeNode,
             SelectCreateDialog: {}, FormViewDialog: {}, ...globals})
     return Object.assign(Object.create(Designer.prototype), {
         state: {editable: true, selectedId: "menu", graph: graph(), labels: {}, layout: {}, serial: 0},
@@ -221,8 +223,9 @@ test("a reloaded designer still knows its call flow", () => {
             useService: () => ({}), useRef: () => ({}), useState: state => state, useEffect() {}, useExternalListener() {},
             useSetupAction() {}, onWillStart() {}, onMounted: callback => { mounted = callback }, window: {},
         })
-        editor.props = {action: {params}, updateActionState: state => Object.assign(saved, state)}
+        editor.props = {action: {params}}
         editor.setup()
+        editor.router = {pushState: state => Object.assign(saved, state)}
         mounted()
         return editor
     }

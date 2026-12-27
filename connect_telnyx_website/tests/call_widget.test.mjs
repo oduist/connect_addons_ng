@@ -6,8 +6,8 @@ const source = await readFile(new URL("../static/src/widget/call_widget.js", imp
 // Replace the Odoo imports. Only plain widget methods are exercised here.
 const { CallWidget } = await import("data:text/javascript;base64," + Buffer.from(`
     class Component {}
-    const registry = { category: () => ({ add() {} }) };
-    ${source.replace(/import \{[\s\S]*?\} from "[^"]+";/g, "")}
+    const publicWidget = { registry: {}, Widget: { extend() {} } };
+    ${source.replace(/import (?:\{[\s\S]*?\}|\w+) from "[^"]+";/g, "")}
 `).toString("base64"));
 
 function widget(phase) {

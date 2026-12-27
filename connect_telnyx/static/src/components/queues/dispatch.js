@@ -15,6 +15,7 @@ export class DispatchBoard extends Component {
 
     setup() {
         this.orm = useService("orm")
+        this.router = useService("router")
         this.notify = useService("notification")
         this.queue = this.props.action.params.queue_id
         this.duration = duration
@@ -27,8 +28,8 @@ export class DispatchBoard extends Component {
         }
         onWillStart(() => this.refresh())
         onMounted(() => {
-            // Odoo restores a reloaded client action from its URL state only.
-            this.props.updateActionState?.({ queue_id: this.queue })
+            // Odoo restores a reloaded client action from the URL hash only.
+            this.router.pushState({ queue_id: this.queue })
             document.addEventListener("visibilitychange", this.refreshVisible)
             this.timer = setInterval(this.refreshVisible, 3000)
         })

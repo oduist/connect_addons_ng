@@ -44,7 +44,7 @@ class Number(models.Model):
     def _refresh_call_pages(self, sites):
         # Odoo serves rendered public pages, including this number, from cache for an hour.
         if sites:
-            self.env.registry.clear_cache('templates')
+            self.env.registry.clear_caches()
 
     @api.constrains('website_ids', 'routing_company_id')
     def _check_website_route(self):

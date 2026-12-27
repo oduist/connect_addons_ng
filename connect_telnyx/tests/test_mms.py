@@ -1,3 +1,4 @@
+import re
 from io import BytesIO
 import time
 from urllib.parse import urlsplit
@@ -10,7 +11,7 @@ from odoo.tests import HttpCase, new_test_user, tagged
 
 from ..models.mms import MAX_BYTES, fetch, incoming, media_base, normalize, pack
 from ..models.queue_agent import SIGNED_DOMAIN
-from .common import TelnyxTestCommon
+from .common import TelnyxTestCommon, phone_jpeg
 
 
 def picture():
@@ -81,7 +82,21 @@ class TestTelnyxMms(TelnyxTestCommon):
                 for body in bodies[:2]:
                     self.assertTrue(body.xpath("ancestor::div[contains(@attrs, 'telnyx_uploads')]"))
                     self.assertIn('comment_single_recipient', body.get('attrs', ''))
-                self.assertEqual(bodies[2].get('attrs'), "{'invisible': [('telnyx_uploads', '=', False)]}")
+                self.assertEqual(bodies[2].get('attrs'), "{'invisible': [('telnyx_uploads', '=', [])]}")
+
+    def test_list_conditions_compare_with_an_empty_list(self):
+        # The web client reads an empty x2many as [], which never equals False in attrs.
+        views = self.env['ir.model.data'].search([
+            ('model', '=', 'ir.ui.view'), ('module', '=like', 'connect_telnyx%')]).mapped('res_id')
+        checked = 0
+        for view in self.env['ir.ui.view'].browse(views).filtered(lambda v: v.model in self.env):
+            columns = self.env[view.model]._fields
+            attrs = etree.fromstring(view.arch_db).xpath("//@attrs | //attribute[@name='attrs']/text()")
+            for name, value in re.findall(r"\('(\w+)', '!?=', (False|True|\[\])\)", ' '.join(attrs)):
+                if name in columns and columns[name].type in ('one2many', 'many2many'):
+                    checked += 1
+                    self.assertEqual(value, '[]', '%s: %s' % (view.xml_id, name))
+        self.assertGreater(checked, 5)
 
     def test_media_base_allows_https_root_and_keeps_path(self):
         for root in ('https://odoo.example.test', 'https://odoo.example.test/prefix'):
@@ -107,9 +122,7 @@ class TestTelnyxMms(TelnyxTestCommon):
 
     def test_phone_jpeg_with_an_embedded_preview_keeps_only_the_main_picture(self):
         photo, preview = Image.new('RGB', (8, 8), 'red'), Image.new('RGB', (4, 4), 'blue')
-        data = BytesIO()
-        photo.save(data, format='MPO', save_all=True, append_images=[preview])
-        with Image.open(BytesIO(normalize(data.getvalue(), 'image/jpeg'))) as clean:
+        with Image.open(BytesIO(normalize(phone_jpeg(photo, preview), 'image/jpeg'))) as clean:
             self.assertEqual((clean.format, clean.size), ('JPEG', (8, 8)))
             self.assertGreater(clean.getpixel((4, 4))[0], 200)
 
@@ -134,7 +147,7 @@ class TestTelnyxMms(TelnyxTestCommon):
     def test_still_webp_is_accepted_and_animation_is_rejected(self):
         photo, still, animated = Image.new('RGB', (8, 8), 'red'), BytesIO(), BytesIO()
         photo.save(still, format='WEBP')
-        photo.save(animated, format='WEBP', save_all=True, append_images=[Image.new('RGB', (8, 8), 'blue')])
+        photo.save(animated, format='WEBP', save_all=True, duration=100, append_images=[Image.new('RGB', (8, 8), 'blue')])
         with Image.open(BytesIO(normalize(still.getvalue(), 'image/webp'))) as clean:
             self.assertEqual((clean.format, clean.size), ('WEBP', (8, 8)))
         with self.assertRaises(ValidationError):

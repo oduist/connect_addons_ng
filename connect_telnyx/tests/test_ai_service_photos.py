@@ -14,6 +14,7 @@ from ..models.ai_assistant import TelnyxAIAssistant
 from ..models.ai_service_photos import MAX_BYTES, fetch_photo, media_items
 from ..models.queue_agent import SIGNED_DOMAIN
 from .test_ai_messaging import MessagingCase
+from .common import phone_jpeg
 
 
 @tagged('post_install', '-at_install')
@@ -401,10 +402,7 @@ class TestTelnyxServicePhotos(MessagingCase):
                         fetch_photo(item)
 
     def test_phone_jpeg_with_an_embedded_preview_is_accepted(self):
-        stream = BytesIO()
-        Image.new('RGB', (8, 8), 'red').save(
-            stream, 'MPO', save_all=True, append_images=[Image.new('RGB', (4, 4), 'blue')])
-        image = stream.getvalue()
+        image = phone_jpeg(Image.new('RGB', (8, 8), 'red'), Image.new('RGB', (4, 4), 'blue'))
         response = self.response()
         response.iter_content.return_value = [image]
         response.headers['Content-Type'] = 'image/jpeg'

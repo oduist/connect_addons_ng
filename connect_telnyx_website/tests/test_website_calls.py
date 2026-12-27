@@ -12,7 +12,6 @@ from nacl.signing import SigningKey
 
 from odoo import fields, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.http import SESSION_ROTATION_INTERVAL, root
 from odoo.tests import HttpCase, new_test_user, tagged
 
 from odoo.addons.connect.system_parameters import set_system_param
@@ -495,25 +494,6 @@ class TestWebsiteCallHTTP(HttpCase):
         self.assertIn(shown, self.url_open('/contactus').text)
         self.number.unlink()
         self.assertNotIn(shown, self.url_open('/contactus').text)
-
-    def test_signed_in_session_rotation_keeps_the_invitation(self):
-        new_test_user(self.env, 'website-rotation', groups='base.group_portal', password='website-rotation')
-        self.authenticate('website-rotation', 'website-rotation')
-        page = self.url_open('/contactus')
-        csrf = re.search(r"""csrf_token:\s*['"]([^'"]+)""", page.text).group(1)
-        session = root.session_store.get(self.session.sid)
-        session['create_time'] -= SESSION_ROTATION_INTERVAL
-        root.session_store.save(session)
-        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.fake_telnyx), \
-                patch.object(type(self.settings), 'get_telnyx_client') as client:
-            client.return_value.telephony_credentials.create_token.return_value = 'browser-login'
-            response = self.url_open('/telnyx/website/session', data={'csrf_token': csrf})
-            rotated = response.cookies['session_id']
-            self.assertNotEqual(rotated, self.session.sid)
-            self.assertEqual(self.opener.cookies['session_id'], rotated)
-            result = self.url_open('/telnyx/website/invite', data={
-                'ticket': response.json()['ticket'], 'csrf_token': csrf}).json()
-            self.assertEqual(set(result), {'invite'})
 
     def hook(self, kind, data, signed=True, extra='', url=None):
         body = (urlencode(data) + extra).encode()

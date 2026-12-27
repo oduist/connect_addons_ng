@@ -74,9 +74,11 @@ test("SMS inheritance preserves the two native body positions when another provi
     // Twilio addresses the two native widgets by position and extends their
     // invisible expressions. Both installation orders must remain possible.
     const patches = Array.from(arch.matchAll(/<xpath expr="([^"]+)" position="([^"]+)">([\s\S]*?)<\/xpath>/g))
-    const target = "(//field[@name='body'][@widget='sms_widget'])[2]"
-    const hide = patches.find(([, path, position]) => path === target && position === "replace")
-    assert.match(hide?.[3] || "", /attrs=.*'telnyx_uploads', '!=', False.*>\$0</)
+    for (const index of [1, 2]) {
+        const target = `(//field[@name='body'][@widget='sms_widget'])[${index}]`
+        const hide = patches.find(([, path, position]) => path === target && position === "replace")
+        assert.match(hide?.[3] || "", /attrs=.*'telnyx_uploads', '!=', \[\].*>\$0</)
+    }
     const editors = patches.filter(([, , , content]) => content.includes('<field name="body"'))
     // The editor must be outside the wrappers that hide the native SMS widgets.
     assert.deepEqual(editors.map(([, path, position]) => [path, position]), [

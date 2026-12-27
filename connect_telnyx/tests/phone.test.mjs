@@ -616,16 +616,13 @@ test('the shared Call link is only added when the other form extension is absent
 })
 
 test('the form link leaves an Asterisk web phone call to its provider', async () => {
+    class PhoneField {}
     const calls = []
     const field = component('../widgets/phone_field/phone_field', 'formPhoneField.component.prototype', {
-        session, status: () => 'mounted', formPhoneField: {component: class {
-            _onClickCallButton() { calls.push('asterisk') }
-        }},
-        patch(target, props) {
-            Object.setPrototypeOf(props, Object.create(null, Object.getOwnPropertyDescriptors(target)))
-            Object.defineProperties(target, Object.getOwnPropertyDescriptors(props))
-        },
+        session, status: () => 'mounted', formPhoneField: {component: class extends PhoneField {}}, patch: Object.assign,
     })
+    // The Asterisk patch of the base field can load last.
+    PhoneField.prototype._onClickCallButton = () => calls.push('asterisk')
     const widget = Object.create(field)
     widget._callTelnyxField = async () => calls.push('server')
     for (const services of [{connect_asterisk_phone: {}}, {connect_asterisk_phone: null}, {}]) {
@@ -1163,7 +1160,7 @@ function formWidget(twilioLast = false, mobile = true) {
     const requests = []
     const record = {
         resModel: 'res.partner', resId: 42, data: {phone: '501'},
-        model: {config: {resModel: 'res.partner', resId: 7}, mutex: {getUnlockedDef: async () => {}}}, save: async () => true,
+        model: {}, askChanges: async () => {}, save: async () => true,
     }
     const orm = {async call(_, method, args, kwargs) {
         if (method === 'telnyx_call_methods') return [{id: 'client'}]
@@ -1232,9 +1229,9 @@ test('closing the composer only reloads its own clean contact', async () => {
     record.load = () => loads++
     widget.action = {doAction: (_, options) => { close = options.onClose }}
     await widget._onClickTelnyxWhatsappMessageButton({preventDefault() {}})
-    record.dirty = true
+    record.isDirty = true
     close()
-    record.dirty = false
+    record.isDirty = false
     widget.props.record = {...record, resId: 43}
     close()
     assert.equal(loads, 0)
@@ -1277,7 +1274,7 @@ for (const mobile of [false, true]) {
         const record = widget.props.record
         let finish
         const update = new Promise(resolve => { finish = resolve })
-        record.model.mutex = {getUnlockedDef: () => update}
+        record.askChanges = () => update
         const pending = widget._onClickCallButton({preventDefault() {}})
         assert.deepEqual(widget.requests, [])
         record.data.phone = '502'

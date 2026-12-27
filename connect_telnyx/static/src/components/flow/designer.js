@@ -22,6 +22,7 @@ export class FlowDesigner extends Component {
 
     setup() {
         this.orm = useService("orm")
+        this.router = useService("router")
         this.action = useService("action")
         this.dialog = useService("dialog")
         this.notify = useService("notification")
@@ -65,8 +66,8 @@ export class FlowDesigner extends Component {
         }
         onWillStart(() => this.reload())
         onMounted(() => {
-            // Odoo restores a reloaded client action from its URL state only.
-            this.props.updateActionState?.({flow_id: this.flowId})
+            // Odoo restores a reloaded client action from the URL hash only.
+            this.router.pushState({flow_id: this.flowId})
             this.fit(false)
         })
         useEffect(() => {

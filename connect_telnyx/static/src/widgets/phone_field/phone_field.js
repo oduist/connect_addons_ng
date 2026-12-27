@@ -12,7 +12,9 @@ import {useService} from "@web/core/utils/hooks"
 
 // Only web.FormPhoneField has these buttons. Other providers may patch the
 // base PhoneField later, but the form must still offer the selected device.
-patch(registry.category("fields").get("form.phone").prototype, "connect_telnyx.phone", {
+const fieldPrototype = registry.category("fields").get("form.phone").prototype
+
+patch(fieldPrototype, "connect_telnyx.phone", {
 
     setup() {
         this._super(...arguments)
@@ -35,7 +37,10 @@ patch(registry.category("fields").get("form.phone").prototype, "connect_telnyx.p
     async _onClickCallButton(e) {
         // Asterisk exposes this service only to its click-to-call users with a web phone.
         // This patch would hide its handler and send the call to the server instead.
-        if (this.env?.services?.connect_asterisk_phone) return super._onClickCallButton(e)
+        if (this.env?.services?.connect_asterisk_phone) {
+            // Asterisk patches the base field and can load after this module.
+            return Object.getPrototypeOf(fieldPrototype)._onClickCallButton.call(this, e)
+        }
         if (!this.telnyxShortcuts.call) return
         e.preventDefault()
         if (this.telnyxCalling) return
@@ -64,7 +69,8 @@ patch(registry.category("fields").get("form.phone").prototype, "connect_telnyx.p
         // record.data can still contain the previous customer's number.
         const previous = record.data[name]
         const clicked = input?.value
-        await record.model.mutex.getUnlockedDef()
+        // Form records of Odoo 16 have no model mutex, unlike records in lists.
+        await record.askChanges()
         if (!sameField() || !record.data[name]) return
         if (input && input.value !== clicked && input.value !== record.data[name]) return
         if (input && clicked !== previous && record.data[name] === previous) return
@@ -113,7 +119,7 @@ patch(registry.category("fields").get("form.phone").prototype, "connect_telnyx.p
             },
             {
                 onClose: () => {
-                    if (current(resId) && !record.dirty) return record.load()
+                    if (current(resId) && !record.isDirty) return record.load()
                 },
             }
         )

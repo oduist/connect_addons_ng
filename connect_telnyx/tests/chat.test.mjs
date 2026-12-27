@@ -121,8 +121,9 @@ test('a reloaded assistant chat page keeps its profile and restores the operator
     const domain = [['share', '=', false]]
     const open = async params => {
         const view = new AssistantChats(), calls = [], saved = {}
-        view.props = {action: {params}, updateActionState: state => Object.assign(saved, state)}
+        view.props = {action: {params}}
         view.setup()
+        view.router = {pushState: state => Object.assign(saved, state)}
         view.orm = {call: async (model, method, args) => {
             calls.push([model, method, args[0]?.[0]])
             return method === 'action_open_chats' ? {params: {name: 'Service', operatorDomain: domain}} : []
