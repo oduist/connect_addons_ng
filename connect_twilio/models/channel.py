@@ -45,7 +45,9 @@ class Channel(models.Model):
                 params = dict(params, AccountSid=None)
         return self.sudo()._twilio_status(params)
 
-    def _strip_exten_plus(self, number):
+    # connect_voicetel extends the same model with its own version of the
+    # helpers below. Keep Twilio names, or the last loaded module wins.
+    def _twilio_strip_exten_plus(self, number):
         """Undo the E.164 prefix Twilio puts on an extension used as caller ID.
 
         Internal calls hand Twilio a bare extension (``100``) as the caller
@@ -86,8 +88,8 @@ class Channel(models.Model):
 
         return {
             'sid': params['CallSid'],
-            'caller': self._strip_exten_plus(strip_whatsapp(caller_raw)),
-            'called': self._strip_exten_plus(strip_whatsapp(called_raw)),
+            'caller': self._twilio_strip_exten_plus(strip_whatsapp(caller_raw)),
+            'called': self._twilio_strip_exten_plus(strip_whatsapp(called_raw)),
             'to': strip_whatsapp(to_raw),
             'technical_direction': params['Direction'],
             'status': params['CallStatus'],
@@ -229,7 +231,8 @@ class Channel(models.Model):
             raise UserError('Use the conference controls on the call card.')
         channel._check_softphone_recording_active()
         call_sid, recording_ref = channel._twilio_active_recording(strict=True)
-        if not call_sid:
+        running = bool(call_sid)
+        if not running:
             call_sid = channel.sid
             recording_ref = channel.recording_control_ref or 'Twilio.CURRENT'
         if recording_ref == 'manual-off':
@@ -243,9 +246,19 @@ class Channel(models.Model):
         try:
             client = self.env['connect.settings'].sudo().get_client()
             ref = client.calls(call_sid).recordings(recording_ref)
-            row = api_request('stopping the recording', ref.update, status='stopped')
             expected = None if recording_ref == 'Twilio.CURRENT' else recording_ref
-            channel._check_twilio_recording(row, call_sid, expected)
+            # The other party can stop a shared recording first. Twilio then
+            # refuses this command and the phone would offer only Stop.
+            finished = False
+            if not running and valid_sid(recording_ref, 'RE'):
+                row = api_request('recording lookup', ref.fetch, allow_missing=True)
+                # A recording deleted in Twilio is no longer running either.
+                finished = (row is None or channel._check_twilio_recording(row, call_sid, expected).status
+                            not in TWILIO_LIVE_RECORDING_STATUSES)
+            if not finished:
+                row = api_request('stopping the recording', ref.update, status='stopped', allow_missing=not running)
+                if row is not None:
+                    channel._check_twilio_recording(row, call_sid, expected)
             if channel.call.sudo().twilio_paused_sid == recording_ref:
                 channel.call.sudo().twilio_paused_sid = False
             channel.sudo().write({
@@ -281,12 +294,16 @@ class Channel(models.Model):
         if channel.sudo().twilio_room_id:
             raise UserError('Use the conference controls on the call card.')
         channel._check_softphone_recording_active()
+        # route_call() refuses WhatsApp and hangs up. Refuse before moving
+        # the customer so the conversation stays connected.
+        if 'whatsapp' in (channel.call_type, channel.call.call_type):
+            raise UserError('WhatsApp calls cannot be forwarded.')
         number = (payload.get('number') or '').strip()
         if not number:
             raise UserError('No number to forward the call to.')
 
         client = self.env['connect.settings'].get_client()
-        other_sid = channel._forward_target_sid(client)
+        other_sid = channel._twilio_forward_target_sid(client)
 
         pbx_user = (
             channel.caller_pbx_user
@@ -308,7 +325,7 @@ class Channel(models.Model):
         response.say('Transferring your call now.')
         response.pause(length=1)
         response.redirect(
-            self._url_with_query(application.voice_url, {'forward_to': number}),
+            self._twilio_url_with_query(application.voice_url, {'forward_to': number}),
             method='POST',
         )
 
@@ -320,11 +337,16 @@ class Channel(models.Model):
                 raise UserError('Twilio did not confirm the transfer. Check the call before retrying.')
             return {'sid': other_sid}
 
+        # The redirect interrupts <Dial> without its action callback, so the
+        # finished walk stays recorded. Without this a transfer back to a
+        # colleague who already took the call skips their phone.
+        self.env['connect.twilio.user_callflow_call'].sudo().search(
+            [('call', '=', channel.call.id)]).unlink()
         paid_request(self.env, 'UpdateCall', (channel.id, other_sid), options, forward)
         debug(self, 'Forwarded channel for call %s' % channel.call.id)
         return {'forwarded_to': number, 'channel_sid': other_sid}
 
-    def _forward_target_sid(self, client):
+    def _twilio_forward_target_sid(self, client):
         """The SID of the leg to move: the other party on this call.
 
         The ledger answers this without a round-trip, and answers it the same
@@ -391,7 +413,7 @@ class Channel(models.Model):
         return None
 
     @api.model
-    def _url_with_query(self, url, params):
+    def _twilio_url_with_query(self, url, params):
         """Add query parameters to a URL that may already carry a fragment.
 
         TwiML voice URLs end in `#e=<edge>`, so appending `?x=y` naively would

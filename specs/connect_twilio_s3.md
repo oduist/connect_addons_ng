@@ -135,7 +135,7 @@ display mirror and bindings through `get_param`.
 | Method | Description |
 |--------|-------------|
 | `_get_s3_client()` | boto3 S3 client built from the singleton settings under `sudo()` (the secret is `group_erp_manager`-restricted). `import boto3` is done inside the method so the module still loads when boto3 is absent. |
-| `action_provision_s3_bucket()` | `create_bucket` (with `LocationConstraint` except in `us-east-1`) → `put_public_access_block` (all four blocks on) → `put_bucket_encryption` (AES256) → `put_bucket_lifecycle_configuration` when `s3_retention_days > 0`. Idempotent: `BucketAlreadyOwnedByYou` is tolerated. `BucketAlreadyExists` means another AWS account owns the name and asks for a different one. An `AccessDenied` is re-raised with a message naming the prefix and the exact ARN the policy needs, because a prefix mismatch is the common failure. |
+| `action_provision_s3_bucket()` | `create_bucket` (with `LocationConstraint` except in `us-east-1`) → `put_public_access_block` (all four blocks on) → `put_bucket_encryption` (AES256) → `put_bucket_lifecycle_configuration` when `s3_retention_days > 0`. Idempotent: `BucketAlreadyOwnedByYou` is tolerated. `BucketAlreadyExists` means another AWS account owns the name and asks for a different one. An `AccessDenied` is re-raised with a message naming the prefix and the exact ARN the policy needs, because a prefix mismatch is the common failure. A rejected configuration call after creation raises a `ValidationError` asking to check the policy and provision again. |
 | `action_create_twilio_aws_credential()` | Verify the existing account and exact SID, or link a unique `connect-s3-recordings`. Create when absent and unbound. |
 | `action_recreate_twilio_aws_credential()` | Prepare a second credential with a label derived from the verified old SID. Keep both. Never deletes. |
 | `action_twilio_finish_aws_rotation()` | Verify the displayed pair and typed old SID. Recheck both via the Accounts SDK. Delete only the old SID after manual Console checks, then restore the name. A confirmed 20404 and matching inventory allow recovery after a lost response. |
@@ -153,7 +153,7 @@ the hard dependency.
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `recording_expired` | Boolean, compute | Non-stored. Gates on `_s3_object()` first: a recording that does not live in our bucket (pre-switch Twilio, attachment) **never** reports expired, whatever the retention setting. For S3-hosted audio it is `is_recording_expired(start_time, s3_retention_days, now)` — pure arithmetic, never calls S3. |
+| `recording_expired` | Boolean, compute | Non-stored. Gates on `_s3_object()` first: a recording that does not live in our bucket (pre-switch Twilio, attachment) **never** reports expired, whatever the retention setting. Neither does an object outside `aws_s3_prefix`, which the lifecycle rule does not cover. For S3-hosted audio it is `is_recording_expired(start_time, s3_retention_days, now)` — pure arithmetic, never calls S3. |
 
 **Methods**
 
@@ -162,7 +162,7 @@ the hard dependency.
 | `_s3_object()` | Return `(bucket, key)` when this recording's audio lives in our bucket, else `()` (attachment present, S3 disabled, or a non-S3 `media_url`). The single predicate every S3 read path branches on. |
 | `_fetch_media_to(temp_file)` | Override of the core seam. When `_s3_object()` matches, `download_fileobj(bucket, key, temp_file)`; otherwise `super()` (attachment or `requests.get`). |
 | `_get_media_src(proxy_recordings)` | Override of the core seam. With `proxy_recordings` off and an S3 URL, return a boto3 presigned URL; otherwise `super()`. A signing failure is logged and leaves the player empty. `connect.call._get_voicemail_src()` does the same for voicemail. |
-| `_get_recording_widget()` | Override: call `super()`, then replace the widget with `<i>Recording expired</i>` for records where `recording_expired` is set. |
+| `_get_recording_widget()` | Override: call `super()`, then replace the widget with `<i>Recording expired</i>` for records where `recording_expired` is set. `connect.call._get_voicemail_widget()` does the same for the call's own voicemail clip. |
 
 The recording row — transcript, summary, price, partner links — is **kept** when
 the audio expires; only the audio is gone.

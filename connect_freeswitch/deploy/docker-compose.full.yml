@@ -19,7 +19,9 @@ services:
       - odoo-data:/var/lib/odoo
       - ../..:/mnt/extra-addons
       - ./odoo.conf:/etc/odoo/odoo.conf
-    command: odoo -d connect_fs_19 --dev=xml --workers=2
+    # Threaded mode serves /websocket on 8069. With workers it moves to port
+    # 8072, which this stack does not publish or proxy.
+    command: odoo -d connect_fs_19 --dev=xml --workers=0
 
   db:
     image: postgres:16

@@ -14,7 +14,7 @@ import asyncio
 import logging
 import signal
 import time
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 
 import click
 import uvicorn
@@ -34,7 +34,7 @@ from .esl import ESLClient
 from .esl_handler import ESLHandler
 from .event_bus import EventBus
 from .http_server import build_app
-from .odoo_client import OdooClient
+from .odoo_client import OdooClient, odoo_datetime
 from .reconciler import Reconciler
 
 logger = logging.getLogger("connect_firewall_service")
@@ -52,6 +52,9 @@ ESL_SUBSCRIPTIONS = (
     "sofia::expire",
     "sofia::wrong_call_state",
 )
+
+# How often the heartbeat loop checks whether the next report is due.
+HEARTBEAT_POLL_SECONDS = 5.0
 
 
 def setup_logging(level: str) -> None:
@@ -83,22 +86,29 @@ async def esl_loop(handler: ESLHandler, client: ESLClient) -> None:
 
 
 async def heartbeat_loop(settings: ServiceSettings, odoo: OdooClient,
-                         esl_client: ESLClient,
+                         esl_client: ESLClient, reconciler: Reconciler,
                          started_at: float) -> None:
     while True:
         try:
             bans = ipset_manager.list_entries_all_families(IPSET_BANNED)
             auth = ipset_manager.list_entries_all_families(IPSET_AUTHENTICATED)
-            await odoo.post("/heartbeat", {
+            payload = {
                 "version": __version__,
                 "esl_connected": esl_client.is_connected,
                 "bans_count": len(bans),
                 "authenticated_count": len(auth),
                 "uptime_seconds": int(time.time() - started_at),
-            })
+            }
+            if reconciler.last_sync_at is not None:
+                payload["last_sync_at"] = odoo_datetime(reconciler.last_sync_at)
+            await odoo.post("/heartbeat", payload)
         except Exception as exc:
             logger.debug("Heartbeat failed: %s", exc)
-        await asyncio.sleep(max(15, settings.firewall_heartbeat_interval))
+        # Sleep in short steps: a shorter interval saved in Odoo must apply now,
+        # not after the old one ends, or Odoo shows the agent as offline.
+        sent_at = time.monotonic()
+        while time.monotonic() - sent_at < max(15, settings.firewall_heartbeat_interval):
+            await asyncio.sleep(HEARTBEAT_POLL_SECONDS)
 
 
 async def run(settings: ServiceSettings) -> None:
@@ -145,7 +155,8 @@ async def run(settings: ServiceSettings) -> None:
         app,
         host=settings.http_bind_host,
         port=settings.http_bind_port,
-        log_level=settings.log_level.lower(),
+        # Uvicorn refuses level names it does not know, such as "WARN".
+        log_level=logger.getEffectiveLevel(),
         access_log=False,
         timeout_graceful_shutdown=5,
     )
@@ -153,7 +164,7 @@ async def run(settings: ServiceSettings) -> None:
     # We install our own SIGTERM/SIGINT handlers below; keep uvicorn from
     # replacing them with its own (its handler would trap the signal and
     # race our stop-event, breaking the coordinated shutdown).
-    http_server.install_signal_handlers = lambda: None
+    http_server.capture_signals = nullcontext
 
     def _log_task_exception(task: asyncio.Task) -> None:
         if task.cancelled():
@@ -166,7 +177,7 @@ async def run(settings: ServiceSettings) -> None:
         asyncio.create_task(odoo.outbox_worker(), name="outbox"),
         asyncio.create_task(esl_loop(handler, esl_client), name="esl"),
         asyncio.create_task(
-            heartbeat_loop(settings, odoo, esl_client, started_at),
+            heartbeat_loop(settings, odoo, esl_client, reconciler, started_at),
             name="heartbeat",
         ),
         asyncio.create_task(reconciler.run(), name="reconciler"),

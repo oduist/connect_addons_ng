@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 from odoo.exceptions import UserError, ValidationError
 
-from .sip_access_list import network
+from .sip_access_list import stored_network
 from .twilio_api import read_pages, request, valid_sid
 
 KINDS = {
@@ -53,11 +53,21 @@ def sip_uri(value):
     return value.lower()
 
 
-def target(name, uri, priority, weight, enabled):
+def stored_uri(value):
+    """Show a URI saved outside Connect as it is, except for a password."""
+    if not isinstance(value, str) or not value.isprintable() or not re.match('sips?:.', value, re.I):
+        raise UserError(INVALID)
+    try:
+        return sip_uri(value)
+    except ValidationError:
+        return re.sub(r'^(sips?:[^:@]*):.*@', r'\1@', value, flags=re.I)
+
+
+def target(name, uri, priority, weight, enabled, *, limit=64, uri_check=sip_uri):
     if (type(priority) is not int or not 0 <= priority <= 65535 or type(weight) is not int
             or not 1 <= weight <= 65535 or type(enabled) is not bool):
         raise ValidationError('Use priority 0–65535 and weight 1–65535. Check the enabled flag.')
-    return {'friendly_name': text(name), 'target': sip_uri(uri), 'priority': priority, 'weight': weight,
+    return {'friendly_name': text(name, limit), 'target': uri_check(uri), 'priority': priority, 'weight': weight,
             'enabled': enabled}
 
 
@@ -105,7 +115,9 @@ class ByocAPI:
         self.identify(row, 'target', expected)
         if row.connection_policy_sid != parent:
             raise UserError(INVALID)
-        return target(row.friendly_name, row.target, row.priority, row.weight, row.enabled)
+        # Targets created outside Connect can have longer labels, SIP users or other URI parameters.
+        return target(row.friendly_name or row.sid, row.target, row.priority, row.weight, row.enabled, limit=255,
+                      uri_check=stored_uri)
 
     def targets(self, sid):
         items = {}
@@ -119,10 +131,15 @@ class ByocAPI:
         child = self.voice.connection_policies(checked(policy, 'NY')).targets(checked(sid, 'NE'))
         return self._target(request('policy target', child.fetch), policy, sid)
 
+    @staticmethod
+    def name(row, kind):
+        """Twilio does not require a friendly name. One unnamed resource must not hide the others."""
+        return text(row.friendly_name or kind == 'domain' and row.domain_name or row.sid, 255)
+
     def normalize(self, row, kind):
         if kind == 'mapping':
             return {'ip_record_sid': checked(row.ip_record_sid, 'IL'), 'sip_domain_sid': checked(row.sip_domain_sid, 'SD')}
-        result = {'friendly_name': text(row.friendly_name, 255)}
+        result = {'friendly_name': self.name(row, kind)}
         if kind == 'trunk':
             if type(row.cnam_lookup_enabled) is not bool:
                 raise UserError(INVALID)
@@ -132,8 +149,10 @@ class ByocAPI:
             for name in CALLBACKS:
                 result[name] = getattr(row, name) or ''
         elif kind == 'ip':
-            prefix = row.cidr_prefix_length if row.cidr_prefix_length is not None else 32
-            net = network('%s/%s' % (row.ip_address, prefix))
+            try:
+                net = stored_network(row.ip_address, row.cidr_prefix_length)
+            except ValueError:
+                raise UserError(INVALID) from None
             result.update(ip_address=str(net.network_address), cidr_prefix_length=net.prefixlen)
         elif kind == 'domain':
             if (not valid_sid(row.byoc_trunk_sid, 'BY') or row.sip_registration or row.emergency_calling_enabled
@@ -169,9 +188,9 @@ class ByocAPI:
                 if not row.byoc_trunk_sid:
                     continue
                 result[sid] = {'byoc_trunk_sid': checked(row.byoc_trunk_sid, 'BY'),
-                               'friendly_name': text(row.friendly_name or row.domain_name, 255)}
+                               'friendly_name': self.name(row, kind)}
             elif kind == 'policy':
-                result[sid] = {'friendly_name': text(row.friendly_name, 255)}
+                result[sid] = {'friendly_name': self.name(row, kind)}
             else:
                 result[sid] = self.normalize(row, kind)
         return result

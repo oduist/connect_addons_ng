@@ -252,7 +252,11 @@ class Device(models.Model):
     @api.depends('state', 'invitation', 'expires_at')
     def _compute_qr_code(self):
         for rec in self:
-            url = rec._provision_url() if rec.id else False
+            try:
+                url = rec._provision_url() if rec.id else False
+            except UserError:
+                # A changed API URL must not block opening or revoking the phone.
+                url = False
             if url:
                 output = io.BytesIO()
                 qrcode.make(url, box_size=6, border=4).save(output, format='PNG')

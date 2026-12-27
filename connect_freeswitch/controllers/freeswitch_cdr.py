@@ -10,6 +10,9 @@ from .token_auth import check_fs_webhook_auth, unauthorized_response
 
 logger = logging.getLogger(__name__)
 
+# Destinations that only exist inside the generated dialplan.
+INTERNAL_HANDLE = re.compile(r'(?:fs_fifo|fs_callflow)_[0-9]+')
+
 
 class FreeSwitchCDRController(http.Controller):
     """Controller for FreeSWITCH CDR (Call Detail Record) webhooks.
@@ -86,6 +89,14 @@ class FreeSwitchCDRController(http.Controller):
         if caller_profile is not None:
             caller = self._xml_text(caller_profile, 'caller_id_number')
             called = self._xml_text(caller_profile, 'destination_number')
+            if INTERNAL_HANDLE.match(called):
+                # Each transfer adds a profile in front of the older ones. Show
+                # the number that was dialed, not the handle of a menu or queue.
+                called = next((
+                    number for number in (
+                        self._xml_text(profile, 'destination_number')
+                        for profile in root.iter('caller_profile'))
+                    if number and not INTERNAL_HANDLE.match(number)), called)
 
         # FreeSWITCH stores the channel's direction in <channel_data>
         # at the top of the CDR — `inbound` for the originator (UA → FS)
@@ -101,15 +112,23 @@ class FreeSwitchCDRController(http.Controller):
         # Hangup cause
         hangup_cause = self._xml_text(root, './/hangup_cause', 'NORMAL_CLEARING')
 
+        never_answered = (
+            direction == 'outbound'
+            and self._xml_text(root, './variables/answer_epoch') == '0')
         # With continue_on_fail, an unanswered bridge can end the caller's
-        # dialplan normally even when the recipient explicitly declined.
+        # dialplan normally even when the recipient declined or never answered.
         if direction == 'inbound' and hangup_cause == 'NORMAL_CLEARING':
             disposition = self._xml_text(root, './variables/originate_disposition')
-            if (disposition in ('CALL_REJECTED', 'USER_BUSY')
+            if (disposition not in ('', 'SUCCESS')
                     and self._xml_text(root, './variables/answer_epoch', '0') == '0'
                     and self._xml_text(root, './/times/answered_time', '0') == '0'
                     and self._xml_text(root, './variables/billsec', '0') == '0'):
                 hangup_cause = disposition
+                never_answered = True
+        # A provider can reject a call with a normal clearing cause. That must
+        # not turn a leg that nobody answered into a completed conversation.
+        if never_answered and hangup_cause in ('NORMAL_CLEARING', 'NORMAL_UNSPECIFIED'):
+            hangup_cause = 'NO_ANSWER'
 
         # Duration - prefer billsec, fallback to calculation from times
         duration = 0
@@ -133,8 +152,17 @@ class FreeSwitchCDRController(http.Controller):
         chain_id = None
         odoo_number_id = None
         odoo_call_direction = None
+        start_epoch = ''
 
         if variables is not None:
+            start_epoch = self._xml_text(variables, 'start_epoch')
+            # A queue rings its members without an originating session. The
+            # member leg only names its caller in `fifo_bridge_uuid`, and an
+            # answered one carries the member's own caller-id.
+            queue_caller_uuid = self._xml_text(variables, 'fifo_bridge_uuid')
+            # Only the caller leg of an inbound DID call carries this one.
+            odoo_number_id = self._xml_text(variables, 'odoo_number_id')
+
             # Click-to-call originates `user/<login>@<domain>` and the
             # user directory rewrites the channel's effective caller-id
             # back to the extension, silently overriding any globals
@@ -153,7 +181,8 @@ class FreeSwitchCDRController(http.Controller):
                 variables, 'effective_caller_id_number'))
             if odoo_caller_id:
                 caller = odoo_caller_id
-            elif effective_caller:
+            elif (effective_caller and not queue_caller_uuid
+                    and not odoo_number_id):
                 caller = effective_caller
 
             # Click-to-call originates `user/<login>@<domain>`, so the
@@ -174,6 +203,7 @@ class FreeSwitchCDRController(http.Controller):
             originator_uuid = (
                 self._xml_text(variables, 'originator')
                 or self._xml_text(variables, 'originating_leg_uuid')
+                or queue_caller_uuid
             )
 
             # `other_leg_uuid` drives parent-channel linking in
@@ -199,13 +229,14 @@ class FreeSwitchCDRController(http.Controller):
                     called_pbx_user_id = int(odoo_user)
             else:
                 # A-leg: odoo_connect_user_id is the caller,
-                # odoo_called_user_id is the called user.
+                # odoo_called_user_id is the called user. The directory sets
+                # the former on a click-to-call leg only once it answers.
+                odoo_user = odoo_user or self._xml_text(
+                    variables, 'odoo_caller_pbx_user_id')
                 if odoo_user:
                     caller_pbx_user_id = int(odoo_user)
                 if odoo_called_user:
                     called_pbx_user_id = int(odoo_called_user)
-
-            odoo_number_id = self._xml_text(variables, 'odoo_number_id')
 
             # The dialplan stamps the business-logic call direction on the
             # channel (`odoo_call_direction`: 'inbound' on inbound DID
@@ -216,6 +247,10 @@ class FreeSwitchCDRController(http.Controller):
             # such calls as incoming (issue #43).
             odoo_call_direction = self._xml_text(
                 variables, 'odoo_call_direction') or None
+            if odoo_number_id:
+                # Transferring the caller to an outside number runs an outgoing
+                # route on this leg, which restamps direction and caller ID.
+                odoo_call_direction = 'inbound'
 
         return {
             'uuid': uuid,
@@ -224,6 +259,7 @@ class FreeSwitchCDRController(http.Controller):
             'direction': direction,
             'hangup_cause': hangup_cause,
             'duration': duration,
+            'start_epoch': int(start_epoch) if start_epoch.isdecimal() else None,
             'caller_pbx_user_id': caller_pbx_user_id,
             'called_pbx_user_id': called_pbx_user_id,
             'other_leg_uuid': other_leg_uuid,

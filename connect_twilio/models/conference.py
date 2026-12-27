@@ -10,10 +10,9 @@ from odoo import SUPERUSER_ID, api, fields, models, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.compat import invalidate_read_access
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
-from twilio.base.exceptions import TwilioRestException
 from twilio.twiml.voice_response import VoiceResponse
 
-from .twilio_api import account_sid, callback_url, valid_sid, verified_callbacks
+from .twilio_api import REST_ERRORS, account_sid, callback_url, valid_sid, verified_callbacks
 
 _logger = logging.getLogger(__name__)
 ADMIN = 'connect.group_admin'
@@ -271,7 +270,7 @@ class Conference(models.Model):
             if result.account_sid != self.account_sid or not self._bind_leg(leg, sid):
                 raise ValueError('Unconfirmed participant')
             return
-        except TwilioRestException as exc:
+        except REST_ERRORS as exc:
             # A request timeout may still have placed the call.
             if exc.status and 400 <= exc.status < 500 and exc.status != 408:
                 self.issue = 'Twilio rejected the invitation (%s).' % (exc.code or exc.status)
@@ -298,9 +297,14 @@ class Conference(models.Model):
         seq = str(data.get('SequenceNumber', ''))
         sequence = int(seq) + 1 if seq.isdecimal() and len(seq) < 9 else 0
         if (data.get('AccountSid') != self.account_sid or not self._account_matches()
-                or status not in ('queued', 'initiated', 'ringing', 'in-progress') + CALL_END_STATUSES
-                or not self._bind_leg(leg, data.get('CallSid'))):
+                or status not in ('queued', 'initiated', 'ringing', 'in-progress') + CALL_END_STATUSES):
             return False
+        known = bool(leg.sid)
+        if not self._bind_leg(leg, data.get('CallSid')):
+            return False
+        if not known and self.ended_at and status not in CALL_END_STATUSES:
+            # The SID of an unconfirmed invitation arrived after the room ended.
+            self._after_commit(self._cancel_invitations.__func__, leg.ids)
         if sequence and sequence <= leg.twilio_sequence:
             return True
         if sequence:
@@ -387,7 +391,11 @@ class Conference(models.Model):
             return
         self._mark_left(leg, status)
         if leg == self.consult_id:
-            self.write({'consult_id': False, 'cancel_consult': False})
+            values = {'consult_id': False, 'cancel_consult': False}
+            if self.cancel_consult:
+                # The cancellation is done. Drop its "stop speaking" warning.
+                values['issue'] = False
+            self.write(values)
             self._after_commit(self._resume_checked.__func__)
         elif leg == self.supervisor_id:
             self.write({'supervisor_id': False, 'supervision': False})
@@ -431,6 +439,8 @@ class Conference(models.Model):
         if self.ended_at:
             return
         now = fields.Datetime.now()
+        invited = self.leg_ids.filtered(
+            lambda item: item.sid and not item.twilio_joined_at and not item.twilio_left_at)
         self.write({'active_user_ids': [(5, 0, 0)], 'state': 'completed', 'ended_at': now, 'closing': False})
         for leg in self.leg_ids.filtered(lambda item: not item.twilio_left_at):
             self._mark_left(leg, 'completed' if leg.twilio_joined_at else 'canceled')
@@ -442,4 +452,7 @@ class Conference(models.Model):
         if not self.root_id.twilio_registered:
             self.call_id._match_call_records()
             self.env['connect.call'].register_call(self.root_id, {})
+        if invited:
+            # Ending a room does not stop a phone that is still ringing.
+            self._after_commit(self._cancel_invitations.__func__, invited.ids)
         self._reload()

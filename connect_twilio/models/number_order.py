@@ -13,7 +13,7 @@ from .number_inventory import TYPES, Inventory, describe
 from .number_plan import ACTIONS, NumberPlan, ownership
 from .port_plan import PortPlan, port_result, port_unchanged
 from .porting import PORTS, PortStatus, directory, inspect_transfer, portability
-from .twilio_api import account_sid, reload_form, require_admin, require_us1, valid_sid
+from .twilio_api import account_sid, rejection, reload_form, require_admin, require_us1, valid_sid
 
 _logger = logging.getLogger(__name__)
 ORDER = 'connect.twilio.number.order'
@@ -313,7 +313,9 @@ class NumberOrder(models.Model):
                 raise UserError(DUPLICATE)
             self._save(dict(state='queued', **plan.reservation))
             registry, uid, order_id = self.env.registry, self.env.uid, self.id
-            self.env.cr.postcommit.add(lambda: dispatch(registry, uid, order_id, credentials))
+            # The contacts were reviewed in these companies. The default company alone may not read them.
+            context = {'allowed_company_ids': self.env.companies.ids}
+            self.env.cr.postcommit.add(lambda: dispatch(registry, uid, order_id, credentials, context))
         return reload_form()
 
     def _lock(self):
@@ -342,8 +344,8 @@ class NumberOrder(models.Model):
         vals = dict(state='tracking' if tracking else 'done', receipt_sid=sid, result=result, checked=fields.Datetime.now())
         if not tracking:
             vals['reservation'] = False
-            if (self.operation == 'port' and status == 'canceled'
-                    or self.operation in ('port_cancel', 'port_remove') and status == 'completed'):
+            if (self.operation == 'port' and status in ('canceled', 'expired')
+                    or self.operation in ('port_cancel', 'port_remove') and status in ('completed', 'expired')):
                 vals['state'] = 'closed'
         if pu:
             vals.update(port_phone_sid=pu, port_status=status)
@@ -368,7 +370,13 @@ class NumberOrder(models.Model):
         try:
             sid = plan.submit(credentials) if self.operation == 'port' else plan.submit()
             self._finish(*self._result(plan.inv, sid))
-        except UserError:
+        except (UserError, AttributeError, TypeError, ValueError) as exc:
+            if not sid and rejection(exc):
+                self._save(dict(state='closed', reservation=False, checked=fields.Datetime.now(),
+                                result='Twilio rejected the request (%s). Nothing was changed. '
+                                       'Correct the cause in a new order.' % rejection(exc)))
+                return
+            # Keep a positive receipt even when the readback has an unexpected shape.
             self._save(dict(state='uncertain', checked=fields.Datetime.now(), receipt_sid=sid,
                             result='Twilio did not confirm the requested state. Reconcile without resubmitting.'))
 
@@ -412,14 +420,14 @@ class NumberOrder(models.Model):
                                                         'default_number_sid': self.receipt_sid}}
 
 
-def dispatch(registry, uid, order_id, credentials=None):
+def dispatch(registry, uid, order_id, credentials=None, context=None):
     """Only the transaction winning the committed queued → submitted transition may send."""
     try:
         with registry.cursor() as cr:
-            if not api.Environment(cr, uid, {})[ORDER].browse(order_id)._start():
+            if not api.Environment(cr, uid, context or {})[ORDER].browse(order_id)._start():
                 return
         with registry.cursor() as cr:
-            api.Environment(cr, uid, {})[ORDER].browse(order_id)._send(credentials)
+            api.Environment(cr, uid, context or {})[ORDER].browse(order_id)._send(credentials)
     except Exception as exc:
         # Keep the committed reservation. A database retry must never replay a provider write.
         _logger.warning('Number order %s requires manual verification (%s)', order_id, type(exc).__name__)

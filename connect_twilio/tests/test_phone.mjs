@@ -160,6 +160,40 @@ test("a failed lookup does not prevent the call", async () => {
     assert.equal(phone.state.callerId.phoneNumber, "101")
 })
 
+test("separators alone are not dialled as an empty number", async () => {
+    const {phone, notices} = setup()
+    const dialled = []
+    phone.makeCall = (props) => dialled.push(props.phone)
+    for (const typed of ["-", ".", "( )"]) await phone.prepareCall({phone: typed})
+    assert.deepEqual(dialled, [])
+    assert.equal(notices.length, 3)
+    phone.state.phoneNumber = "-"
+    phone._onClickMakeCall()
+    assert.deepEqual(dialled, [])
+    assert.match(notices.at(-1), /Enter a number to call/)
+})
+
+test("a phone without a published application explains why it cannot dial", async () => {
+    const {phone, notices, device} = withDevice()
+    device.connect = () => assert.fail("must not dial")
+    phone.dialingUnavailable = true
+    await phone.prepareCall({phone: "101"})
+    assert.match(notices.at(-1), /Outgoing calls are not set up/)
+    phone.state.phoneNumber = "+12025550144"
+    phone._onClickMakeCall()
+    phone.orm = {call: () => assert.fail("must not authorize")}
+    await phone._onClickWhatsappCall()
+    assert.equal(notices.length, 3)
+    assert.equal(phone.state.phoneNumber, "+12025550144")
+    phone.orm = {call: async () => ({token: "fresh", outgoing: true})}
+    await phone.updateToken()
+    let dialled
+    device.connect = async ({params}) => { dialled = params.To; return new FakeCall("connecting") }
+    await phone.prepareCall({phone: "101"})
+    await flush()
+    assert.equal(dialled, "101")
+})
+
 test("token renewal is retried until Odoo answers", async () => {
     const timers = []
     const {phone} = setup({setTimeout: (fn) => timers.push(fn)})
@@ -205,6 +239,39 @@ test("recording state of an ended call is not applied to the next one", async ()
     assert.equal(phone.state.recordingState, "on")
 })
 
+test("a recording click outranks a state read before it", async () => {
+    const {phone} = setup()
+    phone.session = {parameters: {CallSid: "live"}}
+    phone.state.phone_status = "accepted"
+    phone.state.recordingState = "on"
+    let answer
+    phone.orm = {call: (model, method) => method === "get_softphone_recording_state"
+        ? new Promise((resolve) => { answer = resolve })
+        : Promise.resolve({state: "off", recording_ref: "manual-off"})}
+    const sync = phone.syncRecordingState()
+    await phone._onClickRecordingToggle()
+    answer({state: "on", recording_ref: "RE1"})
+    await sync
+    assert.equal(phone.state.recordingState, "off")
+})
+
+test("a failed stop is retried as a stop", async () => {
+    const {phone} = setup()
+    phone.session = {parameters: {CallSid: "live"}}
+    phone.state.recordingState = "on"
+    phone.state.recordingRef = "RE1"
+    const actions = []
+    phone.orm = {call: async (model, method) => {
+        actions.push(method)
+        throw Object.assign(new Error("Odoo Server Error"), {data: {message: "Check Twilio."}})
+    }}
+    await phone._onClickRecordingToggle()
+    assert.equal(phone.state.recordingRef, "")
+    assert.equal(phone.state.recordingError, "Check Twilio.")
+    await phone._onClickRecordingToggle()
+    assert.deepEqual(actions, ["stop_softphone_recording", "stop_softphone_recording"])
+})
+
 test("Enter on a name search does not dial the letters", () => {
     const {phone, notices} = setup()
     phone.prepareCall = () => assert.fail("must not dial")
@@ -238,4 +305,135 @@ test("contact search drops late answers and never forwards to a typed name", asy
     contacts.state.searchQuery = "102"
     contacts._contactCall()
     assert.deepEqual(forwarded, ["102"])
+})
+
+test("a finished transfer never ends the next call and is sent once", async () => {
+    const {phone} = setup()
+    let sent = 0
+    let done
+    phone.orm = {call: () => { sent++; return new Promise((resolve) => { done = resolve }) }}
+    phone.session = new FakeCall("open")
+    const transfer = phone._busPhoneMakeForward("102")
+    await phone._busPhoneMakeForward("102")
+    assert.equal(sent, 1)
+    const next = new FakeCall("open")
+    phone.session = next
+    done({})
+    await transfer
+    assert.deepEqual(next.log, [])
+    assert.equal(phone.forwarding, false)
+})
+
+test("a slow lookup for a dial does not rename an incoming caller", async () => {
+    const {phone, device} = withDevice()
+    delete phone.searchPartner
+    const answers = {}
+    phone.getPartner = (number) => new Promise((resolve) => { answers[number] = resolve })
+    const dialing = phone.prepareCall({phone: "+12025550188"})
+    device.emit("incoming", new FakeCall())
+    answers["+12025550101"]({id: 1, name: "Caller"})
+    await flush()
+    answers["+12025550188"]({id: 2, name: "Dialled"})
+    await dialing
+    assert.equal(phone.state.callerId.partnerName, "Caller")
+    assert.equal(phone.state.inIncoming, true)
+})
+
+test("the delayed reset of one call does not end the next on screen", async () => {
+    const timers = new Map()
+    let id = 0
+    const {phone} = setup({
+        setTimeout: (fn) => { timers.set(++id, fn); return id },
+        clearTimeout: (timer) => timers.delete(timer),
+    })
+    await phone.endCall()
+    phone.startCall()
+    timers.forEach((fn) => fn())
+    assert.equal(phone.state.inCall, true)
+})
+
+test("a refused microphone is explained to the user", () => {
+    const {phone, notices} = setup()
+    phone._onCallError({code: 31003})
+    phone._onCallError({code: 31202})
+    assert.equal(notices.length, 0)
+    phone._onCallError({code: 31401})
+    assert.equal(notices.length, 1)
+})
+
+test("a second contact clicked during the lookup does not rename the call", async () => {
+    const {phone} = setup()
+    delete phone.searchPartner
+    const answers = {}
+    const dialled = []
+    phone.getPartner = (number) => new Promise((resolve) => { answers[number] = resolve })
+    phone.makeCall = (props) => { dialled.push(props.phone); phone.state.inCall = true }
+    const first = phone.prepareCall({phone: "+12025550101"})
+    const second = phone.prepareCall({phone: "+12025550188"})
+    answers["+12025550101"]({id: 1, name: "First"})
+    await first
+    answers["+12025550188"]({id: 2, name: "Second"})
+    await second
+    assert.deepEqual(dialled, ["+12025550101"])
+    assert.equal(phone.state.callerId.phoneNumber, "+12025550101")
+})
+
+test("tones follow the typed character, stay in the field and wait for a session", () => {
+    const {phone} = setup()
+    phone.state.inCall = true
+    phone.phoneInput.el = {value: "1"}
+    phone._onInputPhoneNumber({data: "1"})
+    assert.equal(phone.state.phoneNumber, "1")
+    const tones = []
+    phone.session = {sendDigits: (key) => tones.push(key)}
+    phone.phoneInput.el.value = "1#"
+    phone._onInputPhoneNumber({data: "#"})
+    // Shift was released before the key.
+    phone._onEnterPhoneNumber({key: "3"})
+    phone._onInputPhoneNumber({data: null})
+    assert.deepEqual(tones, ["#"])
+    assert.equal(phone.state.phoneNumber, "1#")
+})
+
+test("Enter waits for both searches before taking a single match", async () => {
+    const Contacts = load("contacts/contacts.js", "Contacts")
+    const forwarded = []
+    const notices = []
+    let answer
+    const contacts = Object.assign(Object.create(Contacts.prototype), {
+        contactSearch: "all", isForward: true,
+        state: {partners: [], users: [], searchQuery: ""},
+        orm: {
+            call: async () => [{id: 1, exten_number: "101"}],
+            searchRead: () => new Promise((resolve) => { answer = resolve }),
+        },
+        bus: {trigger: (name, number) => forwarded.push(number)},
+        notification: {add: (text) => notices.push(text)},
+    })
+    contacts._contactSearchQuery({searchQuery: "john"})
+    await flush()
+    contacts._contactCall()
+    assert.deepEqual(forwarded, [])
+    answer([])
+    await flush()
+    contacts._contactCall()
+    assert.deepEqual(forwarded, ["101"])
+    contacts.state.users = [{id: 1, exten_number: ""}]
+    notices.length = 0
+    contacts._contactCall()
+    assert.deepEqual(forwarded, ["101"])
+    assert.equal(notices.length, 1)
+})
+
+test("a call placed to your own group is outgoing", () => {
+    const Recents = load("recents/recents.js", "Recents", {
+        contactInitial: () => "", contactTone: () => "",
+    })
+    const recents = Object.assign(Object.create(Recents.prototype), {user: 7, favorites: []})
+    const row = {id: 1, caller: "101", called: "600", create_date: "2026-01-01 10:00:00",
+        caller_user: [7, "Me"], called_users: [7, "Me"], partner: false, status: "completed"}
+    const own = recents._present(row)
+    assert.deepEqual([own.isIncoming, own.name, own.number, own.userId], [false, "600", "600", false])
+    const other = recents._present({...row, caller_user: [8, "Colleague"]})
+    assert.deepEqual([other.isIncoming, other.name, other.number, other.userId], [true, "Colleague", "101", 8])
 })

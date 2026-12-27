@@ -55,6 +55,7 @@ class ContentHTTP(CatalogHTTP):
         self.sid = 'HX' + uuid4().hex
         self.content.update(sid=self.sid, approval_requests={}, language='en_US')
         self.approval = {}
+        self.rows = None
         self.reject = False
         self.reported_bid = None
 
@@ -66,8 +67,9 @@ class ContentHTTP(CatalogHTTP):
             return response({'code': 20429, 'message': 'untrusted private body'}, 429)
         if path in ('/v2/Content', '/v2/ContentAndApprovals', '/v1/LegacyContent',
                     '/v1/ContentAndApprovals', '/v1/Content') and method == 'GET':
-            row = dict(self.content, legacy_template_name='old_order', legacy_body='old private body')
-            return response({'contents': [row], 'meta': {'key': 'contents', 'next_page_url': None}})
+            rows = [dict(row, legacy_template_name='old_order', legacy_body='old private body')
+                    for row in self.rows or [self.content]]
+            return response({'contents': rows, 'meta': {'key': 'contents', 'next_page_url': None}})
         if path == '/v1/Content' and method == 'POST':
             self.content.update(data)
             return response(self.content, 201)
@@ -149,6 +151,44 @@ class TestContent(TwilioTestCommon):
         self.assertEqual(self.templates._find_lang_by_code('kab'), kabyle)
         self.assertEqual(self.templates._find_lang_by_code('en-US').code, 'en_US')
 
+    def test_language_with_a_script_modifier_can_be_imported_and_published(self):
+        languages = self.env['res.lang'].with_context(active_test=False)
+        serbian = languages.search([('code', '=', 'sr@latin')])
+        self.assertTrue(serbian)
+        languages.search([('code', '=like', 'sr%')]).active = False
+        serbian.active = True
+        self.assertEqual(self.templates._find_lang_by_code('sr'), serbian)
+        self.assertEqual(self.draft(language=serbian.id)._content_payload()['language'], 'sr')
+
+    def test_media_accepts_the_same_named_variables_as_the_composers(self):
+        payload = self.draft('twilio/media', {'body': 'Label', 'media': ['{{label-url}}']})._content_payload()
+        self.assertEqual(payload['types']['twilio/media']['media'], ['{{label-url}}'])
+
+    def test_corrected_category_of_a_rejected_template_starts_a_new_draft(self):
+        values = dict(category='UTILITY', sid=self.api.sid, twilio_account_sid=ACCOUNT)
+        rejected = self.draft(status='rejected', **values)
+        rejected.category = 'UTILITY'
+        self.assertEqual((rejected.sid, rejected.status), (self.api.sid, 'rejected'))
+        rejected.category = 'MARKETING'
+        self.assertEqual((rejected.sid, rejected.status, rejected.category), (False, 'unsubmitted', 'MARKETING'))
+        self.assertFalse(rejected.twilio_previous_sid)
+        unsubmitted = self.draft(status='unsubmitted', **values)
+        unsubmitted.category = 'MARKETING'
+        self.assertEqual(unsubmitted.sid, self.api.sid)
+        self.assertFalse(self.api.calls)
+
+    def test_refresh_before_submission_keeps_the_chosen_category(self):
+        template = self.draft(category='MARKETING', sid=self.api.sid, twilio_account_sid=ACCOUNT)
+        template.action_fetch_approval_status()
+        self.assertEqual((template.status, template.category), ('unsubmitted', 'MARKETING'))
+        self.settings.action_twilio_review_catalog()
+        self.settings.with_context(
+            twilio_review_revision=self.settings.twilio_catalog_revision).action_twilio_import_catalog()
+        self.assertEqual(template.category, 'MARKETING')
+        self.api.approval.update(status='approved', category='UTILITY')
+        template.action_fetch_approval_status()
+        self.assertEqual((template.status, template.category), ('approved', 'UTILITY'))
+
     def test_import_retains_language_card_buttons_and_fallback_unchanged(self):
         expected = {'twilio/text': {'body': 'Pickup {{1}}'}, 'twilio/card': EXAMPLES['twilio/card'][0]}
         self.api.content['types'] = expected
@@ -163,6 +203,48 @@ class TestContent(TwilioTestCommon):
         with self.assertRaises(AccessError):
             template.with_user(self.operator).read(['twilio_details'])
         self.assertFalse(self.api.changes)
+
+    def import_catalog(self):
+        self.settings.action_twilio_review_catalog()
+        self.settings.with_context(
+            twilio_review_revision=self.settings.twilio_catalog_revision).action_twilio_import_catalog()
+
+    def test_import_reads_listed_approvals_and_former_categories(self):
+        # The published ContentAndApprovals examples are flat and use the categories of their time.
+        approval = {'name': 'pickup', 'content_type': 'twilio/text', 'rejection_reason': '',
+                    'status': 'approved', 'category': 'TRANSACTIONAL', 'allow_category_change': False}
+        self.api.content['approval_requests'] = approval
+        self.import_catalog()
+        template = self.templates.search([('sid', '=', self.api.sid)])
+        self.assertEqual((template.status, template.category), ('approved', 'UTILITY'))
+        self.api.content['approval_requests'] = {'whatsapp': dict(approval, status='paused', category='ALERT')}
+        self.import_catalog()
+        self.assertEqual((template.status, template.category), ('paused', 'UTILITY'))
+        self.settings.twilio_content_source = 'approvals'
+        self.settings.action_twilio_find_content()
+        self.assertIn('paused', self.settings.twilio_content_matches)
+
+    def test_one_unfamiliar_template_does_not_block_the_import(self):
+        good = dict(self.api.content, sid='HX' + uuid4().hex, friendly_name='Familiar')
+        cases = [
+            ({'approval_requests': {'status': 'in_appeal'}}, 'Unknown approval'),
+            ({'types': {'whatsapp/authentication': EXAMPLES['whatsapp/authentication'][0],
+                        'twilio/text': {'body': 'Your code is {{1}}'}}}, 'Unsupported'),
+        ]
+        for values, label in cases:
+            with self.subTest(label=label):
+                rows = [dict(self.api.content, **values), good]
+                with patch.object(self.api, 'rows', rows):
+                    self.settings.action_twilio_review_catalog()
+                    self.assertIn('%s · Content template · %s' % (label, self.api.sid),
+                                  self.settings.twilio_catalog_preview)
+                    if not self.templates.search_count([('sid', '=', good['sid'])]):
+                        self.import_catalog()
+                    self.settings.twilio_content_source = 'approvals'
+                    self.settings.action_twilio_find_content()
+                self.assertTrue(self.templates.search_count([('sid', '=', good['sid'])]))
+                self.assertFalse(self.templates.search_count([('sid', '=', self.api.sid)]))
+                self.assertIn(self.api.sid, self.settings.twilio_content_matches)
 
     def test_search_is_read_only_scoped_and_excludes_bodies(self):
         self.settings.write({'twilio_content_name': 'order', 'twilio_content_language': 'en_US',

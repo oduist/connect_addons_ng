@@ -3,6 +3,11 @@ import re
 
 from odoo import api, fields, models, release, _
 from odoo.exceptions import UserError
+if release.version_info[0] >= 19:
+    from odoo.models import Constraint
+
+from .call import clean_dialstring_name
+from .channel import check_channel_uuid
 
 logger = logging.getLogger(__name__)
 
@@ -39,10 +44,14 @@ class FreeSwitchParkingSlot(models.Model):
     is_occupied = fields.Boolean(
         compute='_compute_is_occupied', store=True)
 
-    _sql_constraints = [
-        ('exten_unique', 'unique(exten)',
-         'A parking slot with this extension already exists.'),
-    ]
+    if release.version_info[0] >= 19:
+        _exten_unique = Constraint(
+            'UNIQUE(exten)', 'A parking slot with this extension already exists.')
+    else:
+        _sql_constraints = [
+            ('exten_unique', 'UNIQUE(exten)',
+             'A parking slot with this extension already exists.'),
+        ]
 
     @api.depends('parked_uuid')
     def _compute_is_occupied(self):
@@ -70,6 +79,8 @@ class FreeSwitchParkingSlot(models.Model):
         call = self.env['connect.call'].browse(call_id) if call_id else self.env['connect.call']
         if not call.exists():
             raise UserError(_("Call not found."))
+        if not call.fs_call:
+            raise UserError(_("Only FreeSWITCH calls can be parked."))
 
         uuid = self._find_remote_leg_uuid(call)
         if not uuid:
@@ -77,18 +88,8 @@ class FreeSwitchParkingSlot(models.Model):
                 _("Cannot find an active channel for this call. "
                   "Make sure the call is still in progress."))
 
-        settings = self.env['connect.settings']
-        args = "{uuid} {slot} XML default".format(uuid=uuid, slot=self.exten)
-        result = settings.freeswitch_api('uuid_transfer', args)
-        if not result or str(result).startswith('-ERR'):
-            raise UserError(
-                _("FreeSWITCH rejected the park: %s", result or 'no response'))
-
-        self.sudo().write({
+        self._claim_and_transfer(uuid, {
             'parked_call': call.id,
-            'parked_uuid': uuid,
-            'parked_at': fields.Datetime.now(),
-            'parked_by_user': self.env.user.id,
             'parked_caller_number': call.caller or '',
             'parked_caller_name': call.partner.name if call.partner else '',
         })
@@ -101,6 +102,8 @@ class FreeSwitchParkingSlot(models.Model):
                 'message': _("Call parked on slot %s", self.exten),
                 'type': 'success',
                 'sticky': False,
+                # Reloads the view behind the button.
+                'next': {'type': 'ir.actions.act_window_close'},
             },
         }
 
@@ -115,29 +118,36 @@ class FreeSwitchParkingSlot(models.Model):
             raise UserError(_("Slot %s is already occupied.", self.exten))
         if not uuid:
             raise UserError(_("No channel UUID provided."))
+        uuid = check_channel_uuid(uuid)
 
         settings = self.env['connect.settings']
         remote_uuid = self._resolve_remote_leg(uuid, settings) or uuid
-
-        args = "{uuid} {slot} XML default".format(
-            uuid=remote_uuid, slot=self.exten)
-        result = settings.freeswitch_api('uuid_transfer', args)
-        if not result or str(result).startswith('-ERR'):
-            raise UserError(
-                _("FreeSWITCH rejected the park: %s", result or 'no response'))
 
         caller_number = self._get_channel_var(
             remote_uuid, 'caller_id_number', settings)
         caller_name = self._get_channel_var(
             remote_uuid, 'caller_id_name', settings)
+        if self._get_channel_var(remote_uuid, 'sip_gateway_name', settings):
+            # Only a leg dialed out through a trunk has this variable. Its caller
+            # ID is our own number, so show the number that was called.
+            caller_number = self._get_channel_var(
+                remote_uuid, 'destination_number', settings) or caller_number
+            caller_name = ''
+        else:
+            # A colleague's ringing leg carries our own caller ID. The directory
+            # names the owner of the leg on either side of an internal call.
+            owner_id = self._get_channel_var(
+                remote_uuid, 'odoo_connect_user_id', settings)
+            owner = self.env['connect.user'].sudo().browse(
+                int(owner_id) if owner_id.isdecimal() else 0).exists()
+            if owner:
+                caller_number = owner.freeswitch_exten_number or caller_number
+                caller_name = owner.name
         channel = self.env['connect.channel'].sudo().search(
             [('sid', '=', remote_uuid)], limit=1)
 
-        self.sudo().write({
+        self._claim_and_transfer(remote_uuid, {
             'parked_call': channel.call.id if channel and channel.call else False,
-            'parked_uuid': remote_uuid,
-            'parked_at': fields.Datetime.now(),
-            'parked_by_user': self.env.user.id,
             'parked_caller_number': caller_number or '',
             'parked_caller_name': caller_name or '',
         })
@@ -200,6 +210,8 @@ class FreeSwitchParkingSlot(models.Model):
                             if cleared else _("All slots in sync.")),
                 'type': 'info',
                 'sticky': False,
+                # Reloads the view behind the button.
+                'next': {'type': 'ir.actions.act_window_close'},
             },
         }
 
@@ -230,20 +242,22 @@ class FreeSwitchParkingSlot(models.Model):
         # only dialable characters; the name drops {}[]<>,&|'"\ entirely.
         raw_name = (self.parked_caller_name or self.parked_caller_number or
                     'Slot %s' % self.exten)
-        cid_name = re.sub(r"""[{}\[\]<>,&|'"\\]""", '', raw_name)
+        cid_name = clean_dialstring_name(raw_name)
         cid_num = re.sub(r'[^0-9+*#]', '', self.parked_caller_number or '') \
             or self.exten
         endpoints, _devices = self.env['connect.call']._fs_callback_legs(
             connect_user, domain, cid_name, cid_num)
         cmd = "{{ignore_early_media=true}}{} '&valet_park({} {})'".format(
             endpoints, PARKING_LOT_NAME, self.exten)
-        logger.info("Unpark slot %s: originate %s", self.exten, cmd)
 
         result = settings.freeswitch_api('originate', cmd)
         logger.info("Unpark slot %s: FS result: %r", self.exten, result)
         if not result or str(result).startswith('-ERR'):
             raise UserError(
                 _("FreeSWITCH rejected the unpark: %s", result or 'no response'))
+        # originate returns once the user has answered and picks up the call.
+        # The parked channel lives on, so its hangup hook comes much later.
+        self.action_reset()
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
@@ -252,6 +266,8 @@ class FreeSwitchParkingSlot(models.Model):
                 'message': _("Ringing your phone to pick up slot %s", self.exten),
                 'type': 'info',
                 'sticky': False,
+                # Reloads the view behind the button.
+                'next': {'type': 'ir.actions.act_window_close'},
             },
         }
 
@@ -260,8 +276,13 @@ class FreeSwitchParkingSlot(models.Model):
     # ------------------------------------------------------------------
 
     @api.model
+    @api.private
     def on_parking_entered(self, exten, uuid, caller_number='', caller_name=''):
-        """A channel has entered the valet lot on the given slot."""
+        """A channel has dialed the slot, to park or to retrieve.
+
+        The same dialplan serves both and calls us before `valet_park`. If
+        the recorded channel is still in the lot, this one retrieves it.
+        """
         slot = self.sudo().search([('exten', '=', exten)], limit=1)
         if not slot:
             logger.warning("Parking webhook: unknown slot %s", exten)
@@ -271,6 +292,10 @@ class FreeSwitchParkingSlot(models.Model):
         if slot.parked_uuid == uuid:
             return True
 
+        if slot.parked_uuid and slot.parked_uuid in self._fetch_parked_uuids(
+                self.env['connect.settings'].sudo()):
+            return slot.action_reset()
+
         channel = self.env['connect.channel'].sudo().search(
             [('sid', '=', uuid)], limit=1)
         call = channel.call if channel else self.env['connect.call']
@@ -279,6 +304,7 @@ class FreeSwitchParkingSlot(models.Model):
             'parked_uuid': uuid,
             'parked_call': call.id if call else False,
             'parked_at': fields.Datetime.now(),
+            'parked_by_user': False,
             'parked_caller_number': caller_number or (call.caller if call else ''),
             'parked_caller_name': caller_name or (call.partner.name if call and call.partner else ''),
         })
@@ -286,9 +312,11 @@ class FreeSwitchParkingSlot(models.Model):
         return True
 
     @api.model
+    @api.private
     def on_parking_released(self, exten, uuid=None):
         """A parked channel left the lot (retrieved or hung up)."""
-        slot = self.sudo().search([('exten', '=', exten)], limit=1)
+        # The slot may have been archived while the call was parked.
+        slot = self.sudo().with_context(active_test=False).search([('exten', '=', exten)], limit=1)
         if not slot:
             return False
         if not slot.parked_uuid or (uuid and uuid != slot.parked_uuid):
@@ -328,6 +356,27 @@ class FreeSwitchParkingSlot(models.Model):
         if not raw:
             return set()
         return set(re.findall(r'uuid="([^"]+)"', str(raw)))
+
+    def _claim_and_transfer(self, uuid, vals):
+        """Record the parked channel, then transfer it into the lot.
+
+        The transfer triggers the `entered` webhook at once in another
+        transaction. Writing first makes that webhook wait for this row and
+        find its UUID already recorded. Writing afterwards made this
+        transaction fail on the concurrent update, and its retry then
+        reported the slot as occupied. A rejected transfer rolls back.
+        """
+        self.ensure_one()
+        slot = self.sudo()
+        slot.write(dict(
+            vals, parked_uuid=uuid, parked_at=fields.Datetime.now(),
+            parked_by_user=self.env.user.id))
+        slot.flush_recordset()
+        result = self.env['connect.settings'].freeswitch_api(
+            'uuid_transfer', '{} {} XML default'.format(uuid, self.exten))
+        if not result or str(result).startswith('-ERR'):
+            raise UserError(
+                _("FreeSWITCH rejected the park: %s", result or 'no response'))
 
     def _resolve_remote_leg(self, uuid, settings):
         """Ask FreeSWITCH for the UUID bridged to `uuid`.

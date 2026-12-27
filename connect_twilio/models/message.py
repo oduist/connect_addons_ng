@@ -21,7 +21,8 @@ _logger = logging.getLogger(__name__)
 class ConnectMessage(models.Model):
     _inherit = 'connect.message'
 
-    message_sid = fields.Char('Message SID')
+    # Every delivery callback looks its message up by SID.
+    message_sid = fields.Char('Message SID', index=True)
     account_sid = fields.Char('Account SID', readonly=True)
     twilio_message_region = fields.Selection(
         [('us1', 'US1'), ('ie1', 'IE1'), ('au1', 'AU1')], 'Messaging region', readonly=True, copy=False)
@@ -209,7 +210,10 @@ class ConnectMessage(models.Model):
                     self, default_values=defaults)
                 if 'company_id' in target and target.company_id and target.company_id != self.twilio_company_id:
                     raise ValidationError('Review the destination company.')
-                self.write({'res_model': model, 'res_id': target.id})
+                links = {'res_model': model, 'res_id': target.id}
+                if model == 'res.partner' and not self.partner:
+                    links['partner'] = target.id
+                self.write(links)
         except Exception:
             self.twilio_unmatched = True
             _logger.warning('Could not route Twilio message %s to %s', self.id, model)
@@ -295,7 +299,9 @@ class ConnectMessage(models.Model):
                                         composer_id=kwargs.get('twilio_composer_id'), send_at=kwargs.get('twilio_send_at'),
                                         shorten=kwargs.get('twilio_shorten_urls', False),
                                         location=kwargs.get('twilio_location'))
-        sender = outgoing_callerid or self.env.user.connect_user.twilio_outgoing_callerid.number
+        # Only the Connect groups can read caller IDs. Take the number, not the record.
+        sender = (outgoing_callerid or self.env.user.connect_user.twilio_outgoing_callerid.number
+                  or self.env['connect.twilio.outgoing_callerid'].sudo()._active().number)
         return self._twilio_send(
             recipient, sender, body, res_model, res_id, composer_id=kwargs.get('twilio_composer_id'),
             sms=options,
@@ -341,6 +347,22 @@ class ConnectMessage(models.Model):
                         'default_res_model': self.res_model, 'default_res_id': self.res_id},
         }
 
+    def _twilio_unbound_numbers(self):
+        """Older releases stored incoming SMS without an account. Our own number identifies them."""
+        self.ensure_one()
+        self.check_access('read')
+        customer, own = self.from_number, self.to_number
+        if self.direction == 'outgoing':
+            customer, own = own, customer
+        settings = self.env['connect.settings'].sudo()
+        if not is_phone(customer) or not self.env['connect.twilio.number'].sudo().search_count([
+                ('phone_number', '=', own),
+                ('twilio_account_sid', 'in', [False, settings.get_param('account_sid')])], limit=1):
+            raise ValidationError('This message does not belong to a current Twilio number. Open a new message.')
+        if settings._delivery_service(False) and settings.get_param('twilio_sms_policy') != 'caller':
+            own = False
+        return {'from_number': customer, 'to_number': own}
+
     @api.model
     def action_twilio_chatter_reply(self, mail_id):
         mail = self.env['mail.message'].browse(mail_id).exists()
@@ -349,8 +371,9 @@ class ConnectMessage(models.Model):
         message = mail.connect_message
         if not message or message.res_model != mail.model or message.res_id != mail.res_id:
             raise ValidationError('Open the original incoming Twilio message to reply.')
-        if message.account_sid and message.message_type in ('sms', 'mms'):
-            numbers = mail.get_message_numbers(mail.id)
+        if message.message_type in ('sms', 'mms'):
+            numbers = (mail.get_message_numbers(mail.id) if message.account_sid
+                       else message._twilio_unbound_numbers())
             return {
                 'type': 'ir.actions.act_window', 'name': 'Reply via SMS',
                 'res_model': 'sms.composer', 'view_mode': 'form', 'target': 'new',
@@ -382,10 +405,12 @@ class ConnectMessage(models.Model):
         choices = self.env['connect.message_content_template'].search([
             (kind, '=', True), ('twilio_account_sid', 'in', [False, self.account_sid]), ('sid', '!=', False), ('status', 'in', ['unsubmitted', 'approved']),
             ('sender_id', 'in', [False, ctx['default_whatsapp_sender_id']]),
-            ('model_name', 'in', [False, self.res_model])], order='sender_id desc, id')
+            ('model_name', 'in', [False, self.res_model])], order='id')
         name = 'request_contact_info' if contact else 'voice_call_request'
         preferred = self.env.ref('connect_twilio.' + name, raise_if_not_found=False)
-        template = preferred if preferred and preferred in choices else choices[:1]
+        # A descending SQL order would put templates without a sender first.
+        template = (preferred if preferred and preferred in choices
+                    else choices.filtered('sender_id')[:1] or choices[:1])
         if template:
             ctx.update(default_content_template_id=template.id, default_body=template.body)
         elif contact:
@@ -454,7 +479,8 @@ class ConnectMessage(models.Model):
             self._twilio_lock()
             if self.twilio_retried:
                 raise ValidationError('This message was retried. Check the latest receipt before sending again.')
-        self.env['connect.message'].send(
+        # The checks above use the company of the receipt. Send on the same route.
+        self.with_company(self.twilio_company_id).env['connect.message'].send(
             recipient=self.to_number, body=self.body or '', res_id=self.res_id or None,
             res_model=self.res_model or None, outgoing_callerid=self.from_number,
             whatsapp=self.message_type == 'WhatsApp', content_sid=self.twilio_content_sid,

@@ -49,7 +49,21 @@ class Number(models.Model):
         help='Piper TTS language used to play the public holiday prompt '
              'message to callers.')
 
+    @api.model
+    def _clean_phone_number(self, vals):
+        """Drop the separators of a pasted DID. The trunk sends none."""
+        number = vals.get('phone_number')
+        # A provider can also route by a name such as main-office.
+        if number and re.fullmatch(r'\s*\+?[0-9\s().\-]+', number):
+            return dict(vals, phone_number=re.sub(r'[\s().\-]', '', number))
+        return vals
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        return super().create([self._clean_phone_number(vals) for vals in vals_list])
+
     def write(self, vals):
+        vals = self._clean_phone_number(vals)
         if 'destination' in vals:
             mapping = {'user': 'user', 'callflow': 'callflow', 'fs_fifo': 'fs_fifo_id'}
             keep = mapping.get(vals['destination'])
@@ -127,9 +141,14 @@ class Number(models.Model):
         caller_number = params.get('Caller-Caller-ID-Number') or params.get(
             'caller_id_number')
         if caller_number:
-            partner = self.env['res.partner'].get_partner_by_number(
-                caller_number)
-            caller_name = partner.display_name if partner else ''
+            # The XML route has no user, and national numbers are normalized
+            # with the country of the current user's company.
+            webhook_user = self.env.ref('connect.user_connect_webhook')
+            partner = self.env['res.partner'].with_user(
+                webhook_user).sudo().get_partner_by_number(caller_number)
+            # FreeSWITCH expands ${...} in action data, including API calls.
+            # Contact names can come from outside, so keep them literal.
+            caller_name = (partner.display_name or '').replace('$', '') if partner else ''
 
         return self.env['connect.freeswitch.template'].render('dialplan_inbound_did', {
             'number_regex': number_regex,

@@ -28,6 +28,10 @@ NOTIFICATION_IDS = {
     'advanced_order.status_update': 'order_id',
     'advanced_order.new_comment': 'advanced_order_id',
 }
+# Telnyx cancels an order in the portal or after its requirements deadline.
+# Both number order statuses mean that Telnyx will not deliver the numbers.
+# They appear on the order and on its numbers.
+UNDELIVERED = ('cancelled', 'deleted')
 REF = re.compile(r'[0-9a-zA-Z_-]{1,100}')
 STATES = [
     ('quoted', 'Awaiting confirmation'), ('changed', 'Quote needs review'),
@@ -84,16 +88,18 @@ def _order_rows(data, order):
         item = row.get('id')
         suborder = row.get('sub_number_order_id')
         requirements = row.get('requirements_status')
+        # These numbers are not in the account, so they settle as a failure.
+        status = 'failure' if row.get('status') in UNDELIVERED else row.get('status')
         if (not isinstance(phone, str) or not NUMBER.fullmatch(phone) or phone in rows
                 or not isinstance(item, str) or not REF.fullmatch(item) or item in items
-                or row.get('status') not in ('success', 'failure', 'pending')
+                or status not in ('success', 'failure', 'pending')
                 or row.get('phone_number_type', order.kind) != order.kind
                 or row.get('country_iso_alpha2', order.country) != order.country
                 or row.get('country_code', order.country) != order.country
                 or (suborder is not None and (not isinstance(suborder, str) or not REF.fullmatch(suborder)))
                 or (requirements is not None and (not isinstance(requirements, str) or not REF.fullmatch(requirements)))):
             return None
-        rows[phone] = row
+        rows[phone] = dict(row, status=status)
         items.add(item)
     return rows
 
@@ -217,13 +223,15 @@ class NumberOrder(models.Model):
         return super().create(vals_list)
 
     def write(self, vals):
-        if set(vals) == {'case_note'}:
-            if any(order.mode != 'special' for order in self) or len(vals['case_note'] or '') > 500:
-                raise UserError('Keep special request notes within 500 characters.')
-        elif set(vals) - {'confirmation'}:
+        if set(vals) - {'case_note', 'confirmation'}:
             _internal(self.env)
-        elif any(order.state != 'quoted' for order in self):
-            raise UserError('This quote cannot be edited.')
+        else:
+            # The form saves a note together with the typed confirmation.
+            if 'case_note' in vals and (any(order.mode != 'special' for order in self)
+                                        or len(vals['case_note'] or '') > 500):
+                raise UserError('Keep special request notes within 500 characters.')
+            if 'confirmation' in vals and any(order.state != 'quoted' for order in self):
+                raise UserError('This quote cannot be edited.')
         return super().write(vals)
 
     @api.ondelete(at_uninstall=False)
@@ -410,7 +418,8 @@ class NumberOrder(models.Model):
             self._allow_paid()
             self._check_requirements(settings)
             same = self._quote_matches(settings)
-        except UserError:
+        except (UserError, KeyError, TypeError, ValueError, AttributeError):
+            # Malformed carrier data must not stop the queue on this order.
             same = False
         if not same:
             self._invalidate_quote()
@@ -513,7 +522,7 @@ class NumberOrder(models.Model):
                 # The child pass computes the final state and next check once.
                 return True
         else:
-            if status not in ('pending', 'success', 'failure'):
+            if status not in ('pending', 'success', 'failure', *UNDELIVERED):
                 return False
             rows = _order_rows(data, self)
             known = {line.carrier_id: line.phone for line in self.line_ids if line.carrier_id}

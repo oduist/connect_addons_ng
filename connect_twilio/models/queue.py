@@ -1,16 +1,17 @@
 import logging
 from datetime import timedelta
-from urllib.parse import urljoin
+from urllib.parse import quote, urljoin
 
 from psycopg2.errors import DeadlockDetected, SerializationFailure
 
 from odoo import api, fields, models, release
 from odoo.exceptions import ValidationError
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
-from twilio.base.exceptions import TwilioRestException
 from twilio.twiml.voice_response import VoiceResponse
 
-from .twilio_api import valid_sid
+from .settings import MAX_EXTEN_LEN
+from .twilio_api import REST_ERRORS, valid_sid
+from .whatsapp import address
 
 _logger = logging.getLogger(__name__)
 HANGUP = '<Response><Hangup/></Response>'
@@ -230,7 +231,10 @@ class QueueEntry(models.Model):
         channels = self.env['connect.channel']
         parent = channels.search([('sid', '=', self.caller_sid)], limit=1)
         origin = self.env['connect.user'].get_user_by_uri(self.caller_number)
-        caller = origin.twilio_caller_id() if origin else self.caller_number
+        caller = (origin.twilio_caller_id() if origin
+                  # Twilio reports the calling extension 101 as +101, and drops an
+                  # ordinary voice leg whose From is a whatsapp: address.
+                  else channels._twilio_strip_exten_plus(address(self.caller_number)))
         for agent, endpoints in targets:
             for endpoint in endpoints:
                 # The callback can beat the REST response. Reserve an ID
@@ -312,6 +316,17 @@ class QueueEntry(models.Model):
         leg.twilio_dispatched = True
         self._after_commit(QueueEntry._send_leg, leg.id)
 
+    def _leg_target(self, leg):
+        """Tell the web phone what the From of a voice leg cannot carry."""
+        caller = leg.caller or ''
+        if not leg.to.startswith('client:'):
+            return leg.to
+        if (self.caller_number or '').startswith('whatsapp:'):
+            caller = self.caller_number
+        elif not caller.isdigit() or len(caller) > MAX_EXTEN_LEN:
+            return leg.to
+        return '%s?From=%s' % (leg.to, quote(caller, safe=''))
+
     def _send_leg(self, leg_id):
         leg = self.env['connect.channel'].browse(leg_id).exists()
         if (not leg or leg.sid or not leg.twilio_dispatched or leg.twilio_queue_entry_id != self
@@ -325,13 +340,13 @@ class QueueEntry(models.Model):
         try:
             client = self.env['connect.settings'].get_client()
             call = client.calls.create(
-                to=leg.to, from_=leg.caller, timeout=queue.ring_timeout,
+                to=self._leg_target(leg), from_=leg.caller, timeout=queue.ring_timeout,
                 url=queue._url('answer/%s' % leg.id),
                 status_callback=queue._url('leg_status/%s' % leg.id),
                 status_callback_event=['initiated', 'ringing', 'answered', 'completed'])
             if call.account_sid == leg.twilio_account_sid and valid_sid(call.sid, 'CA'):
                 sid, error = call.sid, False
-        except TwilioRestException as exc:
+        except REST_ERRORS as exc:
             if exc.status and 400 <= exc.status < 500 and exc.status != 408:
                 error = str(exc.code or exc.status)
         except Exception as exc:
@@ -394,7 +409,10 @@ class QueueEntry(models.Model):
                 status = 'in-progress'
             elif status == 'in-progress':
                 status = 'ringing'
-        self.env['connect.call'].on_call_status(dict(data, CallStatus=status, ParentCallSid=self.caller_sid))
+        # Keep the parameters for the web phone out of the ledger.
+        target = {key: data[key].split('?', 1)[0] for key in ('To', 'Called') if data.get(key)}
+        self.env['connect.call'].on_call_status(
+            dict(data, CallStatus=status, ParentCallSid=self.caller_sid, **target))
 
     def _answer(self, data, leg=None):
         """Only one answering leg gets the FIFO dial instruction."""

@@ -361,6 +361,21 @@ class TestMessageMedia(TwilioTestCommon):
         with self.assertRaises(ValidationError):
             msg.action_twilio_refresh()
 
+    def test_files_are_locked_before_the_remote_copy_is_removed(self):
+        msg = self._receive()
+        self.settings.set_param('twilio_allow_message_removal', True)
+        locked = []
+
+        def lock(files):
+            self.assertFalse([call for call in self.api.requests if call[0] == 'DELETE'][len(locked):])
+            locked.append(files)
+
+        item = msg.twilio_media_ids[0]
+        with patch.object(type(self.registry_files), '_lock_files', autospec=True, side_effect=lock):
+            item.action_delete_remote()
+            msg.action_twilio_delete()
+        self.assertEqual(locked, [item, msg.twilio_media_ids])
+
     def test_no_send_without_document_write_access(self):
         with self.assertRaises(AccessError):
             self.messages.with_user(self.bob).send(CUSTOMER, 'Test', res_model='res.partner',
@@ -377,6 +392,10 @@ class TestMessageMedia(TwilioTestCommon):
         quoted = self._receive(OriginalRepliedMessageSid=sent[0].message_sid)
         self.assertEqual(quoted.res_id, self.alice.partner_id.id)
         self.assertFalse(quoted.twilio_unmatched)
+        own = self._receive(OriginalRepliedMessageSid=quoted.message_sid)
+        self.assertEqual((own.parent_message, own.res_id), (quoted, self.alice.partner_id.id))
+        self.assertFalse(own.twilio_unmatched)
+        self.assertTrue(self._receive(OriginalRepliedMessageSid=msg.message_sid).twilio_unmatched)
         other = self._receive(OriginalRepliedMessageSid=key('SM'))
         self.assertTrue(other.twilio_unmatched)
 
@@ -717,6 +736,12 @@ class TestMessageMedia(TwilioTestCommon):
         template = self.env['connect.message_content_template'].with_context(skip_twilio_create=True).create({
             'sid': key('HX'), 'friendly_name': 'notification', 'language': self.env.ref('base.lang_en').id,
             'content_type': 'twilio/text', 'body': 'Hello {{1}}', 'status': 'approved'})
+        extra = self.env['ir.attachment'].create({'name': 'second.pdf', 'raw': PDF, 'res_model': wizard._name})
+        draft = self.env['connect.whatsapp_composer'].new({
+            'whatsapp_sender_id': sender.id, 'phone': CUSTOMER, 'twilio_upload_ids': [(6, 0, extra.ids)]})
+        draft.content_template_id = template
+        draft._onchange_content_template()
+        self.assertFalse(draft.twilio_upload_ids)
         scheduled = sender.send_whatsapp(CUSTOMER, 'Hello Alice', content_sid=template.sid,
             content_variables='{"1":"Alice"}', send_at=fields.Datetime.now() + timedelta(days=1))
         self.assertEqual(scheduled.status, 'scheduled')

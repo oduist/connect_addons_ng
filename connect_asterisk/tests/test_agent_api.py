@@ -64,6 +64,46 @@ class TestAgentAPI(HttpCase):
         response = self._get('/asterisk/api/get_caller_name?number=999')
         self.assertEqual(response.text, '')
 
+    def test_unescaped_plus_from_the_dialplan_finds_a_foreign_number(self):
+        self.partner.write({'phone': '+4930901820', 'user_id': self.odoo_user.id})
+        for number in ('+4930901820', '%2B4930901820'):
+            self.assertEqual(self._get(
+                '/asterisk/api/get_caller_name?number=' + number).text, 'API Test Partner')
+            self.assertEqual(self._get(
+                '/asterisk/api/get_partner_manager?number=' + number).text, 'PJSIP/201')
+
+    def test_non_ascii_token_is_unauthorized(self):
+        for path in ('/asterisk/api/config', '/asterisk/api/get_caller_name?number=999'):
+            self.assertEqual(self._get(path, token='%C3%A9', bearer=False).status_code, 401)
+        reply = self.opener.post(self.base_url() + '/asterisk/webhook/heartbeat', json={},
+                                 headers={'Authorization': b'Bearer \xe9'})
+        self.assertEqual(reply.status_code, 401)
+
+    def test_heartbeat_requires_an_object(self):
+        reply = self.opener.post(self.base_url() + '/asterisk/webhook/heartbeat', json=[],
+                                 headers={'Authorization': 'Bearer ' + AGENT_TOKEN})
+        self.assertEqual(reply.status_code, 400)
+
+    def test_short_extension_lookup_returns_empty_text(self):
+        for path in ('get_caller_name', 'get_partner_manager'):
+            response = self._get('/asterisk/api/%s?number=10' % path)
+            self.assertEqual((response.status_code, response.text), (200, ''))
+
+    def test_did_lookup_accepts_both_formats_and_skips_archived_users(self):
+        Number = self.env['connect.asterisk.number']
+        Number.create({'phone_number': '+15550001001', 'user': self.connect_user.id})
+        Number.create({'phone_number': '15550001002', 'user': self.connect_user.id})
+        path = '/asterisk/api/get_user_data_by_did?did='
+        for did in ('15550001001', '%2B15550001001', '15550001002', '%2B15550001002'):
+            self.assertEqual(self._get(path + did).text, 'PJSIP/201')
+        self.connect_user.active = False
+        self.assertEqual(self._get(path + '15550001001').text, '')
+
+    def test_responses_with_credentials_are_not_cached(self):
+        for path in ('config', 'sip_peers', 'manager_conf'):
+            response = self._get('/asterisk/api/' + path)
+            self.assertIn('no-store', response.headers['Cache-Control'])
+
     def test_get_partner_manager(self):
         self.partner.user_id = self.odoo_user
         response = self._get(

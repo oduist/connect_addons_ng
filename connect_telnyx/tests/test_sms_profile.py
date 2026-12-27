@@ -238,6 +238,19 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
         row.action_refresh()
         self.assertFalse(row._private())
 
+    def test_unrelated_account_numbers_do_not_block_the_pool(self):
+        row = self.ready()
+        row._check_pool(mms=True)
+        info = row._read_profile(self.settings, row.profile_sid)
+        with patch.object(type(row), '_read_profile', return_value=dict(
+                info, total=info['total'] + 1, eligible=info['eligible'] + 1, name='Renamed')):
+            row._check_pool(mms=True)
+        for change in ({'enabled': False}, {'attached': []}, {'redaction': '1'}, {'pool': {}}):
+            with self.subTest(change=change), patch.object(
+                    type(row), '_read_profile', return_value=dict(info, **change)):
+                with self.assertRaises(UserError):
+                    row._check_pool()
+
     def test_sender_pool_matches_profile_and_verified_receipt_only(self):
         row = self.ready()
         self.receipt.pop('from')

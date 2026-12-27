@@ -4,7 +4,7 @@ suite after the provider model separation, ADR-031)."""
 from lxml import etree
 
 from odoo import Command
-from odoo.tests import tagged
+from odoo.tests import Form, tagged
 
 from .common import TwilioTestCommon
 
@@ -102,6 +102,16 @@ class TestTwilioCallflow(TwilioTestCommon):
         self.assertNotIn('<Record', str(response))
         self.assertIn('Sorry, I could not connect your call', str(response))
 
+    def test_voicemail_needs_a_prompt_in_the_form(self):
+        """Without a prompt the caller hears an error instead of voicemail."""
+        form = Form(self.callflow)
+        form.voicemail_enabled = True
+        with self.assertRaises(AssertionError):
+            form.save()
+        form.voicemail_prompt = 'Leave a message.'
+        form.save()
+        self.assertTrue(self.callflow.voicemail_enabled)
+
     def test_ring_group_voicemail_enabled_records(self):
         self.env['connect.settings'].set_param('api_url', 'https://odoo.test/')
         self.callflow.write({
@@ -133,6 +143,7 @@ class TestTwilioCallflow(TwilioTestCommon):
         self.assertIn('<Record', response)
 
     def test_speech_choice_ignores_case_and_punctuation(self):
+        self.env['connect.settings'].set_param('api_url', 'https://odoo.test/')
         app = self.env['connect.twilio.twiml'].create({
             'name': 'Sales', 'twiml': '<Response><Say>Sales team</Say></Response>'})
         exten = self.env['connect.twilio.exten'].create({
@@ -141,6 +152,50 @@ class TestTwilioCallflow(TwilioTestCommon):
             Command.create({'choice_digits': '1', 'exten': exten.id, 'speech': 'sales'})]})
         response = self.callflow.gather_action(self.callflow.id, {'SpeechResult': 'Sales.'})
         self.assertIn('Sales team', str(response))
+
+    def test_speech_choice_prefers_the_longest_phrase(self):
+        self.env['connect.settings'].set_param('api_url', 'https://odoo.test/')
+        choices = []
+        for digit, phrase in (('1', 'support'), ('2', 'technical support')):
+            app = self.env['connect.twilio.twiml'].create({
+                'name': phrase, 'twiml': '<Response><Say>Route %s</Say></Response>' % digit})
+            exten = self.env['connect.twilio.exten'].create({
+                'number': '840' + digit, 'model': app._name, 'res_id': app.id})
+            choices.append(Command.create({'choice_digits': digit, 'exten': exten.id, 'speech': phrase}))
+        self.callflow.write({'gather_input': True, 'gather_input_type': 'dtmf speech', 'choices': choices})
+        for answer, route in (({'SpeechResult': 'Technical support, please.'}, 'Route 2'),
+                              ({'SpeechResult': 'Support.'}, 'Route 1'), ({'Digits': '1'}, 'Route 1')):
+            with self.subTest(answer=answer):
+                self.assertIn(route, str(self.callflow.gather_action(self.callflow.id, answer)))
+
+    def test_ring_group_ignores_a_caller_id_of_another_account(self):
+        self.env['connect.settings'].sudo().set_param('account_sid', 'AC' + 'c' * 32)
+        self.env['connect.twilio.outgoing_callerid'].with_context(skip_validation=True).create({
+            'friendly_name': 'Former account', 'number': '+15550100', 'callerid_type': 'number',
+            'is_default': True, 'twilio_account_sid': 'AC' + 'd' * 32})
+        domain = self.env['connect.twilio.domain'].with_context(no_twilio_create=True).create({
+            'friendly_name': 'Ring group', 'subdomain': 'ringgroupcid'})
+        agent = self._create_connect_user(
+            'tw_ringcid', username='twringcid', domain=domain.id, client_enabled=True)
+        self.callflow.ring_users = agent
+        response = str(self.callflow.render(request={'Caller': 'client:colleague@example.com'}))
+        self.assertNotIn('+15550100', response)
+        self.assertIn('default number for caller ID', response)
+
+    def test_ring_group_shows_the_extension_of_a_colleague(self):
+        domain = self.env['connect.twilio.domain'].with_context(no_twilio_create=True).create({
+            'friendly_name': 'Ring extension', 'subdomain': 'ringgroupexten'})
+        agent = self._create_connect_user(
+            'tw_ringexten', username='twringexten', domain=domain.id, client_enabled=True)
+        self.env['connect.twilio.exten'].create({'number': '8403'})
+        self.callflow.ring_users = agent
+        for caller in ('8403', '+8403'):
+            with self.subTest(caller=caller):
+                dial = etree.fromstring(str(self.callflow.render(request={'Caller': caller})).encode()).find('Dial')
+                self.assertEqual(dial.get('callerId'), '8403')
+                self.assertEqual(dial.xpath("Client/Parameter[@name='From']/@value"), ['8403'])
+        response = str(self.callflow.render(request={'Caller': '+15550100'}))
+        self.assertNotIn('name="From"', response)
 
     def test_blank_invalid_message_is_skipped(self):
         self.callflow.write({'gather_input': True, 'invalid_input_message': False})

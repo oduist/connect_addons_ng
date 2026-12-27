@@ -8,7 +8,9 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 
 from . import bulk_files as files, bulk_jobs as jobs
 from .catalog import ADMIN, check_review, review_values
-from .twilio_api import account_sid, paid_request, reload_form, require_admin, require_us1, revision, valid_sid
+from .twilio_api import (
+    account_sid, paid_request, rejection, reload_form, require_admin, require_us1, revision, valid_sid,
+)
 
 EXPORT = 'connect.twilio.bulk.export'
 ACTIONS = [('submit', 'Request a date range'), ('cancel', 'Cancel unfinished job'),
@@ -188,11 +190,18 @@ class BulkExport(models.Model):
         now = fields.Datetime.now()
         try:
             receipt = paid_request(self.env, 'Bulk Export', self.id, proposal['digest'], lambda: jobs.apply(self, api))
-        except (UserError, KeyError, TypeError, ValueError, AttributeError):
+        except (UserError, KeyError, TypeError, ValueError, AttributeError) as exc:
+            if rejection(exc):
+                raise UserError('Twilio rejected the change (%s). Nothing was changed. Correct it and review it again.'
+                                % rejection(exc)) from None
             result.update(uncertain=now, result='Unconfirmed. Check Twilio before retrying.')
             if self.operation == 'submit':
                 result['state'] = 'uncertain'
         else:
+            if receipt.get('rejected'):
+                self._save(dict(result, reservation=False, result='Twilio rejected the export (%s). Nothing was created.'
+                                                                  % receipt['rejected']))
+                return reload_form()
             result.update(receipt, result='Accepted by Twilio')
             if self.operation in ('submit', 'cancel'):
                 result['checked'] = now

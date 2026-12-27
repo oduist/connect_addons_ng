@@ -207,13 +207,18 @@ class Exten(models.Model):
         # (_check_destination_available), so carrying the original's over
         # would make every duplicate fail.
         for source, vals in zip(self, data_list):
+            vals.update(model=False, res_id=False)
+            if default.get('number'):
+                continue
             if not source.number.isdecimal():
                 raise ValidationError('Create a new extension to assign a different dial pattern.')
+            # Keep leading zeros: 0100 is followed by 0101, not 101.
+            width = len(source.number)
             number = int(source.number) + 1
-            while str(number) in taken:
+            while str(number).zfill(width) in taken:
                 number += 1
-            taken.add(str(number))
-            vals.update(number=str(number), model=False, res_id=False)
+            vals['number'] = str(number).zfill(width)
+            taken.add(vals['number'])
         return data_list
 
     @api.depends('model', 'res_id')
@@ -232,12 +237,11 @@ class Exten(models.Model):
                 rec.dst_name = None
 
     def _set_dst(self):
-        for rec in self:
-            # Capture the destination before writing model/res_id: reading
-            # rec.dst again after the write can transiently recompute to None
-            # (non-stored Reference field), which broke the back-link and
-            # crashed _link_dst with an AttributeError on None.
-            dst = rec.dst
+        # Capture every destination before writing model/res_id: reading
+        # rec.dst again after a write can transiently recompute to None
+        # (non-stored Reference field), which broke the back-link and left
+        # all but the first imported employee extension without a destination.
+        for rec, dst in [(rec, rec.dst) for rec in self]:
             if dst:
                 rec.write({'model': dst._name, 'res_id': dst.id})
                 self._link_dst(dst, rec)

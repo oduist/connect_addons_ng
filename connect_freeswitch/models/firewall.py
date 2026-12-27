@@ -30,6 +30,10 @@ def _normalize_ip_or_cidr(value):
     if not value:
         raise ValidationError("IP address or CIDR is required.")
     text = str(value).strip()
+    if "%" in text:
+        raise ValidationError(
+            "'{}': IPv6 zone identifiers are not supported.".format(value)
+        )
     try:
         addr = ipaddress.ip_address(text)
     except ValueError:
@@ -53,6 +57,12 @@ def _normalize_ip_or_cidr(value):
             "{}/{}".format(net.network_address.ipv4_mapped, net.prefixlen - 96),
             strict=False,
         )
+    if net.prefixlen == 0:
+        # ipset hash:net sets cannot hold it, so the entry would never apply.
+        raise ValidationError(
+            "'{}' covers every address and cannot be used. "
+            "Enter a narrower network.".format(value)
+        )
     if net.prefixlen == net.max_prefixlen:
         return str(net.network_address)
     return str(net)
@@ -64,6 +74,27 @@ def _safe_normalize(value):
         return _normalize_ip_or_cidr(value)
     except ValidationError:
         return None
+
+
+def _check_active_entries(records, list_name):
+    """Reject invalid or duplicate active entries of a firewall list.
+
+    Compares normalized values so textual variants of the same entry
+    (incl. legacy pre-normalization rows) collide. Reads the list once per
+    call, not once per record, to keep large imports fast.
+    """
+    active = records.filtered("active")
+    if not active:
+        return
+    ids_by_entry = {}
+    for other in records.search([("active", "=", True)]):
+        ids_by_entry.setdefault(_safe_normalize(other.ip_or_cidr), set()).add(other.id)
+    for rec in active:
+        normalized = _normalize_ip_or_cidr(rec.ip_or_cidr)
+        if ids_by_entry.get(normalized, set()) - {rec.id}:
+            raise ValidationError(
+                "{} is already in the {}.".format(rec.ip_or_cidr, list_name)
+            )
 
 
 class FirewallWhitelist(models.Model):
@@ -81,20 +112,9 @@ class FirewallWhitelist(models.Model):
     active = fields.Boolean(default=True)
     note = fields.Text()
 
-    @api.constrains("ip_or_cidr")
+    @api.constrains("ip_or_cidr", "active")
     def _check_ip_or_cidr(self):
-        for rec in self:
-            normalized = _normalize_ip_or_cidr(rec.ip_or_cidr)
-            # Compare on normalized values so textual variants of the
-            # same entry (incl. legacy pre-normalization rows) collide.
-            duplicates = [
-                other for other in self.search([("id", "!=", rec.id)])
-                if _safe_normalize(other.ip_or_cidr) == normalized
-            ]
-            if duplicates:
-                raise ValidationError(
-                    "{} is already in the whitelist.".format(rec.ip_or_cidr)
-                )
+        _check_active_entries(self, "whitelist")
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -133,20 +153,9 @@ class FirewallBlacklist(models.Model):
     active = fields.Boolean(default=True)
     note = fields.Text()
 
-    @api.constrains("ip_or_cidr")
+    @api.constrains("ip_or_cidr", "active")
     def _check_ip_or_cidr(self):
-        for rec in self:
-            normalized = _normalize_ip_or_cidr(rec.ip_or_cidr)
-            # Compare on normalized values so textual variants of the
-            # same entry (incl. legacy pre-normalization rows) collide.
-            duplicates = [
-                other for other in self.search([("id", "!=", rec.id)])
-                if _safe_normalize(other.ip_or_cidr) == normalized
-            ]
-            if duplicates:
-                raise ValidationError(
-                    "{} is already in the blacklist.".format(rec.ip_or_cidr)
-                )
+        _check_active_entries(self, "blacklist")
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -219,9 +228,11 @@ class FirewallEvent(models.Model):
         public API. If the service is unreachable we fall back to showing
         the button for any auto_ban event so the operator can still try.
         """
-        # Cheap path: only resolve service URL once per recordset.
-        agent = self.env["connect.firewall.agent"].sudo()
-        banned_ips = agent._fetch_live_banned_ips()
+        # Ask the service once per recordset, and only when a row needs it.
+        banned_ips = None
+        if any(rec.event_type == "auto_ban" and rec.ip for rec in self):
+            agent = self.env["connect.firewall.agent"].sudo()
+            banned_ips = agent._fetch_live_banned_ips()
         for rec in self:
             if rec.event_type == "auto_ban" and rec.ip:
                 rec.is_banned = (
@@ -246,6 +257,8 @@ class FirewallEvent(models.Model):
                     "title": _("Firewall"),
                     "message": _("Unbanned %s") % self.ip,
                     "sticky": False,
+                    # Reloads the view, so the Unban button disappears.
+                    "next": {"type": "ir.actions.act_window_close"},
                 },
             }
         raise UserError(_("Unban failed: %s") % message)
@@ -258,6 +271,9 @@ class FirewallEvent(models.Model):
                 "firewall_event_retention_days", 30
             )
         )
+        if days <= 0:
+            # A blank setting reads as 0 and must not wipe the audit log.
+            return
         cutoff = fields.Datetime.now() - timedelta(days=days)
         old = self.search([("ts", "<", cutoff)])
         count = len(old)
@@ -291,11 +307,12 @@ class FirewallAgent(models.Model):
     @api.depends("last_seen")
     def _compute_status(self):
         now = fields.Datetime.now()
-        heartbeat_interval = int(
+        # The service never reports more often than every 15 seconds.
+        heartbeat_interval = max(15, int(
             self.env["connect.settings"].sudo().get_param(
                 "firewall_heartbeat_interval", 60
             )
-        )
+        ))
         for rec in self:
             if not rec.last_seen:
                 rec.status = "offline"
@@ -324,7 +341,8 @@ class FirewallAgent(models.Model):
         """Schedule a sync notification to the service after the commit.
 
         Multiple writes inside one transaction collapse into a single HTTP
-        POST: postcommit callbacks dedupe by (function, args).
+        POST. Pending scopes live in ``postcommit.data``, which Odoo clears
+        together with the callbacks.
         """
         settings = self.env["connect.settings"].sudo()
         if scope != "settings" and not settings.get_param("firewall_enabled"):
@@ -333,23 +351,33 @@ class FirewallAgent(models.Model):
         token = settings.get_param("firewall_service_token")
         if not url or not token:
             return
-        sync_url = url.rstrip("/") + "/firewall/sync"
+        postcommit = self.env.cr.postcommit
+        pending = postcommit.data.setdefault("connect_firewall_sync", {})
+        scheduled = bool(pending)
+        pending["url"] = url.rstrip("/") + "/firewall/sync"
+        pending["token"] = token
+        pending.setdefault("scopes", set()).add(scope)
+        if scheduled:
+            return
 
         def _send():
+            sync_url = pending["url"]
+            scopes = pending["scopes"]
             try:
-                requests.post(
+                res = requests.post(
                     sync_url,
-                    json={"scope": scope},
-                    headers={"Authorization": "Bearer " + token},
+                    json={"scope": next(iter(scopes)) if len(scopes) == 1 else "all"},
+                    headers={"Authorization": "Bearer " + pending["token"]},
                     timeout=SYNC_HTTP_TIMEOUT,
                 )
+                res.raise_for_status()
             except Exception as exc:
                 logger.warning(
                     "Firewall sync notification to %s failed (%s); reconcile cron will retry.",
                     sync_url, exc,
                 )
 
-        self.env.cr.postcommit.add(_send)
+        postcommit.add(_send)
 
     @api.model
     def _cron_reconcile(self):
@@ -416,6 +444,8 @@ class FirewallAgent(models.Model):
     # ------------------------------------------------------------------
     # Inbound: called by the firewall service via /freeswitch/firewall/api/*
     # controllers (Bearer-authenticated against firewall_service_token).
+    # These methods are reachable over RPC, so they rely on the controller's
+    # sudo() instead of elevating themselves: ordinary users hit the ACLs.
     # ------------------------------------------------------------------
 
     @api.model
@@ -426,6 +456,8 @@ class FirewallAgent(models.Model):
         returned — the service must already know it (the very same
         token authenticated this request).
         """
+        # Settings are read with sudo() below, so check the caller here.
+        self.browse().check_access("read")
         settings = self.env["connect.settings"].sudo()
         keys = [
             "firewall_enabled",
@@ -441,7 +473,7 @@ class FirewallAgent(models.Model):
 
     @api.model
     def fetch_whitelist(self):
-        recs = self.env["connect.firewall.whitelist"].sudo().search(
+        recs = self.env["connect.firewall.whitelist"].search(
             [("active", "=", True)]
         )
         return [
@@ -452,7 +484,7 @@ class FirewallAgent(models.Model):
 
     @api.model
     def fetch_blacklist(self):
-        recs = self.env["connect.firewall.blacklist"].sudo().search(
+        recs = self.env["connect.firewall.blacklist"].search(
             [("active", "=", True)]
         )
         return [
@@ -468,11 +500,11 @@ class FirewallAgent(models.Model):
             return False
         keys = {"event_type", "ip", "user_agent", "account_id", "service", "details", "ts"}
         clean = {k: v for k, v in payload.items() if k in keys and v is not None}
-        if "event_type" not in clean:
+        if clean.get("event_type") not in dict(self.env["connect.firewall.event"].EVENT_TYPES):
             return False
         if "ts" not in clean:
             clean["ts"] = fields.Datetime.now()
-        rec = self.env["connect.firewall.event"].sudo().create(clean)
+        rec = self.env["connect.firewall.event"].create(clean)
         return rec.id
 
     @api.model
@@ -481,7 +513,7 @@ class FirewallAgent(models.Model):
 
         Updates last_sync_at and pushes a popup to admin users.
         """
-        singleton = self.sudo()._get_singleton()
+        singleton = self._get_singleton()
         singleton.write({"last_sync_at": fields.Datetime.now()})
         notif_type = "success" if status == "ok" else "warning"
         body = "{} {} for {}".format(
@@ -511,9 +543,9 @@ class FirewallAgent(models.Model):
         """Periodic heartbeat from the service.
 
         payload: dict with version/esl_connected/bans_count/
-        authenticated_count/uptime_seconds (any subset).
+        authenticated_count/uptime_seconds/last_sync_at (any subset).
         """
-        singleton = self.sudo()._get_singleton()
+        singleton = self._get_singleton()
         vals = {"last_seen": fields.Datetime.now()}
         if isinstance(payload, dict):
             for k in (
@@ -522,6 +554,7 @@ class FirewallAgent(models.Model):
                 "bans_count",
                 "authenticated_count",
                 "uptime_seconds",
+                "last_sync_at",
             ):
                 if k in payload:
                     vals[k] = payload[k]

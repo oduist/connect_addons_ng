@@ -77,6 +77,14 @@ class TestByoc(TwilioTestCommon):
             self.settings.twilio_byoc_route_id = rec
         self.assertFalse(self.api.calls)
 
+    def test_duplicate_is_a_local_draft(self):
+        rec = self._policy()
+        self.api.calls.clear()
+        copied = rec.copy()
+        self.assertEqual((copied.state, copied.region, copied.name), ('draft', 'us1', rec.name))
+        self.assertFalse(copied.sid or copied.target_ids or copied.created_here)
+        self.assertFalse(self.api.calls)
+
     def test_trunk_application_cannot_be_detached(self):
         app = self.env['connect.twilio.twiml'].with_context(twilio_local_draft=True).create({'name': 'Carrier'})
         self._draft('trunk', application_id=app.id)
@@ -199,6 +207,19 @@ class TestByoc(TwilioTestCommon):
         self.assertIn('Unconfirmed', rec.result)
         self.assertEqual(len(self.api.calls), calls)
 
+    def test_rejected_change_keeps_the_active_trunk_in_service(self):
+        _, _, sid = self.api.seed_trunk()
+        rec = activate(self.env, sid)
+        self.api.reject = (400, 20001)
+        with self.assertRaisesRegex(UserError, r'rejected the change \(20001\)') as error:
+            self._review(rec, name='South').action_apply()
+        self.assertNotIn('secret', str(error.exception))
+        self.assertEqual((rec.state, rec.name), ('linked', 'South'))
+        self.assertEqual(self.settings._twilio_byoc('+12025550144'), {'byoc': sid})
+        self.api.reject = (409, 20409)
+        self._review(rec, name='South').action_apply()
+        self.assertEqual(rec.state, 'uncertain')
+
     def test_interconnect_records_mappings_and_deletion_order(self):
         trunk = self._apply(self._draft('trunk'))
         domains = [self._apply(self._draft('domain', hostname=host + '.sip.twilio.com', trunk_sid=trunk.sid))
@@ -242,6 +263,47 @@ class TestByoc(TwilioTestCommon):
             rec.action_list()
         self.assertFalse(rec.directory)
         self.assertFalse(self.api.changes)
+
+    def test_unnamed_resources_can_be_listed_and_loaded(self):
+        policy, target, trunk = self.api.seed_trunk()
+        self.api.rows('Targets')[target]['friendly_name'] = None
+        for kind, collection, sid in (('policy', 'ConnectionPolicies', policy), ('trunk', 'ByocTrunks', trunk)):
+            self.api.rows(collection)[sid]['friendly_name'] = None
+            rec = self._draft(kind)
+            rec.action_list()
+            self.assertIn(sid, rec.directory)
+            rec.lookup = sid
+            rec.action_refresh()
+            self.assertEqual((rec.state, rec.name), ('linked', sid))
+        self.assertFalse(self.api.changes)
+
+    def test_long_target_label_from_twilio_can_be_loaded(self):
+        policy, target, _ = self.api.seed_trunk()
+        self.api.rows('Targets')[target]['friendly_name'] = 'Gateway ' * 12 + 'A'
+        rec = self._draft('policy', lookup=policy)
+        rec.action_refresh()
+        self.assertEqual(rec.target_ids.name, 'Gateway ' * 12 + 'A')
+
+    def test_external_target_uri_can_be_loaded_without_its_password(self):
+        policy, target, trunk = self.api.seed_trunk()
+        self.api.rows('Targets')[target]['target'] = 'sip:line:hidden@gateway.example.org;edge=dublin'
+        rec = self._draft('policy', lookup=policy)
+        rec.action_refresh()
+        self.assertEqual(rec.target_ids.uri, 'sip:line@gateway.example.org;edge=dublin')
+        activate(self.env, trunk)
+        self.api.rows('Targets')[target]['target'] = 'https://gateway.example.org'
+        with self.assertRaises(UserError):
+            rec.action_refresh()
+
+    def test_created_resource_with_a_lost_readback_stays_ours(self):
+        rec = self._draft('policy')
+        with patch('odoo.addons.connect_twilio.models.byoc.ByocPlan.verify', side_effect=UserError('Timeout')):
+            self._review(rec).action_apply()
+        self.assertEqual(rec.state, 'uncertain')
+        self.assertTrue(rec.sid)
+        rec.action_refresh()
+        self.assertTrue(rec.created_here)
+        self._apply(rec, 'retire')
 
     def test_changed_target_invalidates_outbound_review(self):
         _, target, sid = self.api.seed_trunk()

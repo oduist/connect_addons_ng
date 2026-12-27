@@ -48,6 +48,12 @@ class TestTelnyxKnowledge(TelnyxAssistantCommon):
         first.phone = False
         self.assertEqual(match(number, self.env.company), (second, 1))
 
+    def test_short_caller_id_matches_nobody(self):
+        for caller in ('1', '10', ' 7 '):
+            self.assertEqual(self.assistant._strict_partner_match(caller, self.env.company),
+                             (self.env['res.partner'], 0))
+            self.assertFalse(self.env['connect.call']._telnyx_scoped_partner(caller, self.env.company))
+
     def test_reassigned_number_does_not_select_another_customers_language(self):
         first, second = self.env['res.partner'].create([
             {'name': 'Original customer', 'phone': self.call.caller}, {'name': 'New subscriber'}])
@@ -73,6 +79,17 @@ class TestTelnyxKnowledge(TelnyxAssistantCommon):
         self.assertEqual(self._find('rotor')['answers'][0]['answer'], self.article.answer)
         self.article.action_withdraw()
         self.assertFalse(self._find('rotor')['answers'])
+
+    def test_words_with_combining_marks_are_found(self):
+        for title, query in (
+            ('हिन्दी सेवा का समय', 'हिन्दी, सेवा'),
+            ('தமிழ் சேவை', 'சேவை?'),
+            ('Straße und Café', 'STRASSE café'),
+        ):
+            with self.subTest(query=query):
+                self.article.write({'name': title, 'keywords': False})
+                self.article.action_publish()
+                self.assertEqual([row['question'] for row in self._find(query)['answers']], [title])
 
     def test_unanswered_employee_does_not_end_the_callers_knowledge_search(self):
         self.article.action_publish()
@@ -159,3 +176,10 @@ class TestTelnyxKnowledge(TelnyxAssistantCommon):
         self.assertFalse(retrieval())
         with self.assertRaises(ValidationError):
             self.assistant.public_buckets = 'public-repairs,public-repairs'
+
+    def test_search_keeps_letters_that_casefold_would_expand(self):
+        self.article.write({'name': 'Wo ist die Werkstatt?', 'keywords': 'Hauptstraße'})
+        self.article.action_publish()
+        for query in ('Hauptstraße', 'hauptstraße OR'):
+            with self.subTest(query=query):
+                self.assertEqual(len(self._find(query)['answers']), 1)

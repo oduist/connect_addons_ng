@@ -76,7 +76,8 @@ carrier state. Keep the existing order reference and check Mission Control
 before taking any further action. A partial result shows the status of
 each individual number. A number missing from the response keeps its
 previous status and lock. Wait for an explicit result before ordering
-it again. After 72 checks on an unresolved order, Odoo
+it again. A number order canceled or deleted at Telnyx is shown as failed
+and its undelivered numbers can be ordered again. After 72 checks on an unresolved order, Odoo
 shows a warning and stops polling. Use **Resume status checks** to start a
 new series of read-only checks. You can still check an order manually.
 
@@ -215,7 +216,9 @@ Release is permanent. First pause the number and remove dependencies,
 including inbound routes, schedule, caller ID assignments, emergency
 settings, messaging and any carrier lock. Check the carrier portal for
 external uses. A scheduled call or message that references the caller ID
-blocks release even after completion. This check covers all companies.
+blocks release even after completion. An AI assistant that sends appointment
+reminders from the number also blocks release, even when archived. These checks
+cover all companies.
 Enable paid operations only for an authorized installation.
 **Review release** creates a separate request. Check the exact number and
 charges, enter the displayed confirmation and confirm **Release number**.

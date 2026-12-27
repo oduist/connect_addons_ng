@@ -190,6 +190,23 @@ class TestTelnyxCRMIntake(TransactionCase):
             self.assertEqual(result['lead_id'], self.lead.id)
         self.assertEqual(len(self.lead.message_ids - before), 1)
 
+    def test_outgoing_call_uses_the_chosen_contact_on_a_shared_number(self):
+        phone = '+12025550187'
+        chosen, _other = self.env['res.partner'].create([
+            {'name': 'Dana Rider', 'phone': phone}, {'name': 'Front Desk', 'phone': phone}])
+        call = self.env['connect.call'].create({
+            'routing_company_id': self.env.company.id, 'caller': '+12025550181', 'called': phone,
+            'direction': 'outgoing', 'telnyx_ai_assistant': self.assistant.id, 'status': 'in-progress'})
+        self.env['connect.channel'].create({'sid': 'leg-chosen', 'call': call.id,
+                                            'called': phone, 'status': 'in-progress'})
+        payload = {'title': 'Request', 'note': 'Call back'}
+        call.partner = False
+        self.assertFalse(self.assistant._execute_tool('upsert_crm_lead', payload, 'leg-chosen')['ok'])
+        call.partner = chosen
+        result = self.assistant._execute_tool('upsert_crm_lead', payload, 'leg-chosen')
+        self.assertTrue(result['ok'])
+        self.assertEqual(self.env['crm.lead'].browse(result['lead_id']).partner_id, chosen)
+
     def test_late_update_after_transfer_cannot_post_or_link(self):
         call = self.env['connect.call'].create({
             'caller': self.lead.phone, 'called': '+12025550181', 'direction': 'incoming',

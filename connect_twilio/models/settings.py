@@ -308,7 +308,11 @@ class Settings(models.Model):
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user,
                 whatsapp_call=whatsapp_call, **kwargs)
-        number = strip_number(number)
+        dialed = re.sub(r'[\s().-]', '', number) if isinstance(number, str) else ''
+        # Extension 0100 is not extension 100. Only a phone number loses its leading zeros.
+        internal = (not whatsapp_call and dialed.isdecimal() and len(dialed) <= MAX_EXTEN_LEN
+                    and self.env['connect.twilio.exten'].search_count([('number', '=', dialed)], limit=1))
+        number = dialed if internal else strip_number(number)
         if not number:
             raise ValidationError('Enter a phone number to call.')
         if whatsapp_call and not re.fullmatch(r'[1-9][0-9]{6,14}', number or ''):
@@ -338,8 +342,8 @@ class Settings(models.Model):
         ], order='prio', limit=1)
         if first_flow.callflow_type == 'sip':
             to = self.compute_sip_uri(user)
-        elif not (user.connect_user.username and user.connect_user.domain):
-            # Twilio accepts client:False@False and silently rings nobody.
+        elif not (user.connect_user.client_enabled and user.connect_user.username and user.connect_user.domain):
+            # Twilio accepts an unregistered client, even client:False@False, and silently rings nobody.
             raise ValidationError('Set a Twilio username and SIP domain and enable a phone for this user first.')
         else:
             to = (
@@ -504,7 +508,7 @@ class Settings(models.Model):
         for prefix in ('twilio_webhook_', 'twilio_webhook_next_', 'twilio_sms_ie_'):
             key, display = prefix + 'key', 'display_' + prefix + 'secret'
             if (key in vals and any(rec[key] != vals[key] for rec in self)
-                    and (display not in vals or vals[display] == '****')):
+                    and not (vals.get(display) or '').strip('*')):
                 vals[display] = False
         for display in TWILIO_PROTECTED_FIELDS:
             if display in vals:

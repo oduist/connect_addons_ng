@@ -283,8 +283,8 @@ class Archive(models.Model):
 
     @api.model
     def _process(self, limit=10):
-        if not self.env.ref(CONFIG).enabled:
-            return
+        # Turning off new uploads must not suspend expiry of existing objects.
+        enabled = bool(self.env.ref(CONFIG).enabled)
         self.flush_model()
         self.env.cr.execute("""
             SELECT id FROM connect_asterisk_archive
@@ -293,9 +293,10 @@ class Archive(models.Model):
                                                OR expires_at IS NULL OR expires_at > %s))
                     OR (state = 'ready' AND (expires_at <= %s OR recording_id IS NULL)))
                AND (retry_at IS NULL OR retry_at <= %s)
+               AND (%s OR state = 'ready' OR recording_id IS NULL)
              ORDER BY COALESCE(retry_at, CASE WHEN state='ready' THEN expires_at END, create_date),
                       id LIMIT %s FOR UPDATE SKIP LOCKED
-        """, (fields.Datetime.now(), fields.Datetime.now(), fields.Datetime.now(), limit))
+        """, (fields.Datetime.now(), fields.Datetime.now(), fields.Datetime.now(), enabled, limit))
         for item in self.browse([r[0] for r in self.env.cr.fetchall()]):
             try:
                 with self.env.cr.savepoint():
@@ -321,4 +322,4 @@ class Archive(models.Model):
             # Drop the bin_size lookup cached by the preflight check.
             rec.invalidate_recordset(['recording_attachment'])
         self.sudo().restored_at = fields.Datetime.now()
-        return dict(type='ir.actions.client', tag='reload')
+        return dict(type='ir.actions.client', tag='soft_reload')

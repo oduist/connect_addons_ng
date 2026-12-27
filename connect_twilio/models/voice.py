@@ -28,6 +28,8 @@ class Channel(models.Model):
     _inherit = 'connect.channel'
 
     twilio_account_sid = fields.Char(readonly=True, copy=False, index=True, groups='connect.group_admin')
+    # Every event of a root call looks for legs that arrived before it.
+    parent_sid = fields.Char(index=True)
     twilio_sequence = fields.Integer(readonly=True, copy=False)
     twilio_registered = fields.Boolean(readonly=True, copy=False)
     twilio_checked_at = fields.Datetime(readonly=True, copy=False)
@@ -259,6 +261,10 @@ class Channel(models.Model):
                     started = started.astimezone(timezone.utc).replace(tzinfo=None)
                 leg.twilio_started_at = started
             leg.twilio_checked_at = fields.Datetime.now()
+            if leg.call and not leg.parent_sid:
+                # Concurrent final callbacks can leave a child without its
+                # parent. A finished root ignores the repeated status above.
+                leg._twilio_link_waiting_children()
         return leg
 
     @api.model

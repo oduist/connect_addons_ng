@@ -22,12 +22,13 @@ from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from . import ipset_manager
+from . import __version__, ipset_manager
 from .config import ServiceSettings
 from .constants import (
     IPSET_AUTHENTICATED,
     IPSET_BANNED,
     IPSET_BLACKLIST,
+    IPSET_EXPIRE_LONG,
     IPSET_WHITELIST,
 )
 from .esl import ESLClient
@@ -50,7 +51,7 @@ def _check_bearer(request: Request, token: str) -> bool:
     auth = request.headers.get("Authorization", "")
     if not auth.lower().startswith("bearer "):
         return False
-    return secrets.compare_digest(auth[7:].strip(), token)
+    return secrets.compare_digest(auth[7:].strip().encode(), token.encode())
 
 
 def _check_basic(request: Request, user: str, password: str) -> bool:
@@ -66,7 +67,11 @@ def _check_basic(request: Request, user: str, password: str) -> bool:
     if ":" not in raw:
         return False
     u, p = raw.split(":", 1)
-    return secrets.compare_digest(u, user) and secrets.compare_digest(p, password)
+    # compare_digest only accepts non-ASCII input as bytes.
+    return (
+        secrets.compare_digest(u.encode(), user.encode())
+        and secrets.compare_digest(p.encode(), password.encode())
+    )
 
 
 def build_app(
@@ -115,7 +120,9 @@ def build_app(
             payload = await request.json()
         except Exception:
             payload = {}
-        scope = (payload or {}).get("scope", "all")
+        scope = payload.get("scope") if isinstance(payload, dict) else None
+        if scope not in ("all", "settings", "whitelist", "blacklist"):
+            scope = "all"
         reconciler.trigger(scope=scope)
         return {"status": "queued", "scope": scope}
 
@@ -148,7 +155,7 @@ def build_app(
     @app.get("/firewall/api/heartbeat")
     async def api_heartbeat():
         return {
-            "version": getattr(settings, "version", None),
+            "version": __version__,
             "esl_connected": esl.is_connected,
             "odoo_connected": odoo.last_call_ok,
             "uptime_seconds": int(time.time() - started_at),
@@ -186,6 +193,9 @@ def build_app(
             return {"removed": False}
         if not ipset_manager.del_entry(set_for(IPSET_BANNED, ip), ip, missing_ok=False):
             return {"removed": False}
+        # A challenge handled after the ban leaves a default-deny entry
+        # that would keep the released IP blocked.
+        ipset_manager.del_entry(set_for(IPSET_EXPIRE_LONG, ip), ip)
         odoo.enqueue_event({
             "event_type": "manual_unban_applied",
             "ip": ip,
@@ -233,6 +243,6 @@ def build_app(
     @app.get("/firewall", response_class=HTMLResponse)
     async def dashboard_index():
         tpl = jinja.get_template("index.html")
-        return tpl.render(version=getattr(settings, "version", ""))
+        return tpl.render(version=__version__)
 
     return app

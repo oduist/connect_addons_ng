@@ -104,6 +104,9 @@ WhatsApp dependencies. An incomplete dependency check stops the operation.
 
 ## If confirmation is interrupted
 
+A request that Twilio rejects is marked **Not fulfilled** with the error
+code. Nothing was changed. Correct the cause and create a new order.
+
 Refresh the order. **Queued** can be cancelled before dispatch. **Stopped
 before submission** means Connect did not send the change. Review the
 current data in a new draft. For **Submitted** or **Check Twilio**, use
@@ -145,6 +148,8 @@ an existing transfer.
    SID in **Recovered request SID** and check again. Never resubmit the
    transfer to obtain a receipt. A completed transfer requires a separate
    local link, routing review and applicable regulatory checks.
+   Twilio can leave the number type empty until it has evaluated the number.
+   A status Connect does not recognize keeps the order open and blocks its cancellation.
 5. For cancellation, **Find requests** lists KW identifiers. **Check
    transfer** without a phone number shows the PU identifiers and last
    four digits. Supply the complete number to check the individual status.
@@ -153,8 +158,8 @@ an existing transfer.
    Confirm that the carrier port date is more than 72 hours away.
    After cancellation refresh both orders. Canceling is an intermediate
    state. Check for **canceled** on the individual number. A canceled
-   transfer or a cancellation overtaken by a completed transfer is marked
-   **Not fulfilled**. The receipt shows the actual carrier result.
+   or expired transfer and a cancellation overtaken by a completed transfer
+   are marked **Not fulfilled**. The receipt shows the actual carrier result.
 
 This workflow uses manual refresh. It does not configure Twilio's
 account-wide porting webhook or cancel existing transfers automatically.

@@ -87,8 +87,10 @@ external and cannot be published over. Local edits and deletions do not write to
 **Review change** compares local intent with the remote resource. Record the impact
 and fee review first. Only the same administrator can apply the change within
 15 minutes, with **Allow Voice configuration changes** enabled. Confirm the
-effect before applying. A timeout requires reconciliation. Look up the result by
-name or ID and reload it. After an uncertain deletion, **Load from Twilio**
+effect before applying. If Twilio rejects the change, the error shows its code and
+the draft stays in place. A timeout requires reconciliation. Look up the result by
+name or ID and reload it. A redaction profile needs its ID. If a new profile does not
+exist in Twilio, delete the local entry and create the draft again. After an uncertain deletion, **Load from Twilio**
 checks the same ID. A confirmed missing profile closes the local entry without
 a second deletion. Avoid resubmission when the outcome is uncertain.
 Unlink dependants and the active capture selection before updates or removal.
@@ -102,7 +104,13 @@ For REST capture choose a verified **Capture profile** on the **Recordings** tab
 With no selection, local options and the public HTTPS Odoo callback are sent. Selecting a named
 recording sends just its configuration ID. Selecting the recording account default
 omits the options. [These modes cannot be combined](https://www.twilio.com/docs/configurations/recording).
-Refresh profiles after editing them in Twilio or changing the public Odoo origin.
+Refresh profiles after editing them in Twilio.
+
+After changing the public Odoo origin, do not load the profiles first. A profile whose
+callback still has the old address becomes external and cannot be updated from here.
+Clear **Capture profile**, unlink the processors from each recording profile and choose
+**Review change** and **Apply to Twilio** for each transcription profile. Then link the
+processors again, publish the recording profiles and select the capture profile.
 
 ## Batch transcription
 
@@ -123,6 +131,8 @@ profile per capture to keep a single text owner.
   additionally authorize S3 transfer. Check the sample rate and format first.
   Connect permits WAV, MP3 and FLAC up to 3 GB from the configured bucket and
   gives Twilio a one-hour read link. Do not copy this link into the case.
+  If Twilio rejects the request, the error code is shown and no job is linked.
+  Correct the cause and start again.
 * The generated callback is `POST /twilio/webhook/batch_transcription`. Keep
   signature verification enabled. A completed status without sentences is not
   text. **Check transcription** reconciles by job ID or a unique job for the

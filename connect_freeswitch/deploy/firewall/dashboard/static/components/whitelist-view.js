@@ -32,6 +32,7 @@ class WhitelistView extends LitElement {
     async _refresh() {
         try {
             const r = await fetch("/firewall/api/whitelist");
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
             this.items = await r.json();
         } catch (_) { /* ignore */ }
     }
@@ -39,7 +40,7 @@ class WhitelistView extends LitElement {
     render() {
         if (!this.items.length) {
             return html`<div class="empty">Whitelist is empty.</div>
-                       <div class="hint">Manage in Odoo → PBX → Firewall → Whitelist.</div>`;
+                       <div class="hint">Manage in Odoo → Connect → FreeSWITCH → Firewall → Whitelist.</div>`;
         }
         return html`
             <table>
@@ -50,7 +51,7 @@ class WhitelistView extends LitElement {
                     `)}
                 </tbody>
             </table>
-            <div class="hint">Manage in Odoo → PBX → Firewall → Whitelist.</div>
+            <div class="hint">Manage in Odoo → Connect → FreeSWITCH → Firewall → Whitelist.</div>
         `;
     }
 }

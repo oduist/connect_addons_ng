@@ -22,6 +22,9 @@ from connect_firewall_service.reconciler import _split_by_family
     # Invalid candidates are rejected, not passed to ipset
     ({"network_ip": "garbage"}, None),
     ({"from-host": "example.com"}, None),
+    # The sender chooses the From host; it must not decide who is banned
+    ({"from-host": "203.0.113.5"}, None),
+    ({"sip_from_host": "203.0.113.5", "network-ip": "192.0.2.6"}, "192.0.2.6"),
     ({"network_ip": "1.2.3.999"}, None),
     ({}, None),
 ])

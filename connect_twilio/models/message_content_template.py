@@ -18,15 +18,39 @@ def utc(value):
     return value.replace(tzinfo=None, microsecond=0)
 
 
+def language_subtag(code):
+    """Odoo separates a script with '@', for example sr@latin."""
+    return re.split('[_@]', code or 'en')[0]
+
+
+def approval_updates(whatsapp):
+    """Twilio reports no category before submission. Keep the local choice."""
+    values = approval_values(whatsapp)
+    if not values['category']:
+        del values['category']
+    return values
+
+
+def listed_approval(requests):
+    """ContentAndApprovals lists the approval itself. ApprovalRequests nests it under the channel."""
+    data = requests or {}
+    return (data['whatsapp'] or {}) if isinstance(data, dict) and 'whatsapp' in data else data
+
+
 def approval_values(whatsapp):
     if not isinstance(whatsapp, dict):
         raise ValidationError('Invalid WhatsApp approval response.')
     status = str(whatsapp.get('status') or 'unsubmitted').lower()
+    if status not in dict(WHATSAPP_STATUSES):
+        raise ValidationError('Unknown WhatsApp approval status.')
+    # Approvals from before 2023 keep the former names. A category without a
+    # local equivalent must not block the status of the template.
     category = str(whatsapp.get('category') or '').upper()
-    if status not in dict(WHATSAPP_STATUSES) or category and category not in dict(WHATSAPP_CATEGORIES):
-        raise ValidationError('Unknown WhatsApp approval status or category.')
+    category = FORMER_CATEGORIES.get(category, category)
+    if category not in dict(WHATSAPP_CATEGORIES):
+        category = False
     return {
-        'status': status, 'category': category or False,
+        'status': status, 'category': category,
         'allow_category_change': whatsapp.get('allow_category_change') is True,
         'rejection_reason': whatsapp.get('rejection_reason') or False,
     }
@@ -48,6 +72,7 @@ WHATSAPP_CATEGORIES = [
     ('AUTHENTICATION', 'Authentication'),
     ('MARKETING', 'Marketing')
 ]
+FORMER_CATEGORIES = {'TRANSACTIONAL': 'UTILITY', 'OTP': 'AUTHENTICATION'}
 
 
 class ConnectMessageContentTemplate(models.Model):
@@ -129,7 +154,7 @@ class ConnectMessageContentTemplate(models.Model):
     def _content_payload(self):
         self.ensure_one()
         require_admin(self)
-        lang = (self.language.code or 'en').split('_')[0]
+        lang = language_subtag(self.language.code)
         tag = self.twilio_language_tag or lang
         if not re.fullmatch(r'[a-zA-Z]{2,3}(?:[-_][a-zA-Z0-9]{2,8})*', tag) or re.split('[-_]', tag)[0] != lang:
             raise ValidationError('Choose a matching language code, for example en or pt_BR.')
@@ -234,11 +259,12 @@ class ConnectMessageContentTemplate(models.Model):
         if lang:
             return lang
         # Match prefix e.g. 'en' -> 'en_US'
-        prefix = code.split('_')[0]
+        prefix = language_subtag(code)
         if prefix:
             # Match the whole language subtag. 'ka' must not select 'kab_DZ'.
             lang = self.env['res.lang'].search([
-                '|', ('code', '=ilike', prefix), ('code', '=ilike', prefix + r'\_%')], limit=1)
+                '|', '|', ('code', '=ilike', prefix), ('code', '=ilike', prefix + r'\_%'),
+                ('code', '=ilike', prefix + '@%')], limit=1)
             if lang:
                 return lang
         return False
@@ -249,9 +275,9 @@ class ConnectMessageContentTemplate(models.Model):
                               category=self.category or 'UTILITY')
         result = request('submitting WhatsApp approval', self._content(verify=True).approval_create.create,
                          content_approval_request=payload)
-        values = approval_values({'status': result.status or 'received', 'category': result.category or self.category,
-                                  'rejection_reason': result.rejection_reason,
-                                  'allow_category_change': result.allow_category_change})
+        values = approval_updates({'status': result.status or 'received', 'category': result.category or self.category,
+                                   'rejection_reason': result.rejection_reason,
+                                   'allow_category_change': result.allow_category_change})
         self.with_context(skip_check=True).write(values)
         return True
 
@@ -300,10 +326,15 @@ class ConnectMessageContentTemplate(models.Model):
                     raise ValidationError('Content can be modified only when status is Unsubmitted or Rejected.')
                 if changing_category and not category_allowed:
                     raise ValidationError('Category can be modified only when status is Unsubmitted/Rejected or when Approved with Allow Category Change.')
+        # A rejected SID cannot be submitted again, so a corrected category needs a new draft too.
+        changed = self.filtered(lambda r: r.status == 'rejected' and 'category' in vals
+                                and (vals['category'] or False) != r.category)
         result = super().write(vals)
-        if (content_fields - {'category'}).intersection(vals) and 'sid' not in vals:
+        if (content_fields - {'category'}).intersection(vals):
+            changed = self
+        if changed and 'sid' not in vals:
             # Default to a new SID. Only a separate, reviewed operation can replace an unsubmitted original.
-            for rec in self.filtered(lambda r: r.sid and r.status in ('unsubmitted', 'rejected')):
+            for rec in changed.filtered(lambda r: r.sid and r.status in ('unsubmitted', 'rejected')):
                 original = rec.status == 'unsubmitted' and rec.twilio_account_sid
                 rec.with_context(skip_check=True).write({
                     'twilio_previous_sid': rec.sid if original else False, 'twilio_previous_account': original,
@@ -321,5 +352,5 @@ class ConnectMessageContentTemplate(models.Model):
         row = request('WhatsApp approval status', self._content().approval_fetch().fetch)
         if row.account_sid != account_sid(self.env) or row.sid != self.sid:
             raise UserError('Twilio returned an unexpected Content approval.')
-        self.with_context(skip_check=True).write(approval_values(row.whatsapp or {}))
+        self.with_context(skip_check=True).write(approval_updates(row.whatsapp or {}))
         return True

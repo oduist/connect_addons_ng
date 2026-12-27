@@ -4,6 +4,7 @@ from unittest.mock import Mock, call, patch
 
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests import tagged
+from odoo.tools import mute_logger
 
 from .common import TelnyxTestCommon
 
@@ -171,6 +172,51 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
         self.assertEqual(self.domain.subdomain, 'test-connect')
         self.connections.create.assert_not_called()
 
+    def _switch_application(self, results):
+        """Move the domain while its previous application holds the subdomain."""
+        replacement = self.app.with_context(install_mode=True).create({'name': 'New route', 'sid': 'new-app'})
+        self.settings.set_param('telnyx_auto_sync', True)
+        self.apps.list.return_value = [
+            SimpleNamespace(id='foreign', inbound=None),
+            SimpleNamespace(id='route-app', inbound=SimpleNamespace(sip_subdomain='test-connect'))]
+        self.apps.update.side_effect = results
+        self.domain.application = replacement
+
+    def _subdomain_updates(self):
+        return [(c.args[0], c.kwargs['inbound']['sip_subdomain']) for c in self.apps.update.call_args_list]
+
+    def test_application_switch_moves_the_subdomain(self):
+        self._switch_application([RuntimeError('has already been taken'), None, None])
+        self.assertEqual(self._subdomain_updates(), [
+            ('new-app', 'test-connect'), ('route-app', ''), ('new-app', 'test-connect')])
+
+    def test_failed_application_switch_returns_the_subdomain(self):
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self._switch_application([
+                RuntimeError('has already been taken'), None, RuntimeError('unavailable'), None])
+        self.assertEqual(self._subdomain_updates()[-1], ('route-app', 'test-connect'))
+
+    def test_subdomain_of_an_unknown_application_is_not_released(self):
+        self.settings.set_param('telnyx_auto_sync', True)
+        self.apps.list.return_value = [
+            SimpleNamespace(id='foreign', inbound=SimpleNamespace(sip_subdomain='taken'))]
+        self.apps.update.side_effect = RuntimeError('has already been taken')
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self.domain.subdomain = 'taken'
+        self.apps.update.assert_called_once()
+
+    @mute_logger('odoo.addons.connect_telnyx.models.domain')
+    def test_failed_domain_creation_removes_the_new_connection(self):
+        self.apps.list.return_value = []
+        self.apps.update.side_effect = RuntimeError('has already been taken')
+        for cleanup in (None, RuntimeError('unavailable')):
+            self.connections.delete.reset_mock()
+            self.connections.delete.side_effect = cleanup
+            with self.assertRaisesRegex(ValidationError, 'already been taken'), self.env.cr.savepoint():
+                self.domain.create_domain(self.client)
+            self.connections.delete.assert_called_once_with('replacement')
+        self.assertEqual(self.domain.sid, 'connection-test')
+
     def test_delete_protection_and_live_phones_precede_remote_detach(self):
         user = self._create_web_phone_user('keep_domain')
         self.settings.set_param('telnyx_auto_sync', True)
@@ -202,6 +248,13 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
         self.apps.delete.assert_called_once_with('spare')
         self.assertFalse(spare.exists())
 
+    def test_template_content_does_not_update_the_remote_application(self):
+        self.settings.set_param('telnyx_auto_sync', True)
+        self.app.texml = '<Response><Hangup/></Response>'
+        self.apps.update.assert_not_called()
+        self.app.name = 'Renamed route'
+        self.apps.update.assert_called_once()
+
     def test_app_recovery_requires_a_confirmed_404(self):
         spare = self.app.with_context(install_mode=True).create({'name': 'Spare', 'sid': 'spare'})
         self.settings.set_param('telnyx_auto_sync', True)
@@ -229,7 +282,8 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
         self.apps.create.side_effect = RuntimeError('10015 already in use')
         self.apps.list.return_value = [
             SimpleNamespace(id='other', friendly_name=self.app.name + ' copy'),
-            SimpleNamespace(id='existing', friendly_name=self.app.name)]
+            SimpleNamespace(id='existing', friendly_name=self.app.name,
+                            voice_url='https://odoo.example.test/telnyx/webhook/texml/1')]
         self.app.update_telnyx_app(self.client)
         self.assertEqual(self.app.sid, 'existing')
         self.assertEqual([c.args for c in self.apps.update.call_args_list], [('route-app',), ('existing',)])
@@ -238,6 +292,17 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
         self.assertEqual(params['status_callback'], 'https://odoo.example.test/telnyx/webhook/callstatus')
         self.assertEqual(params['outbound'], {'outbound_voice_profile_id': 'voice-profile'})
         self.apps.delete.assert_not_called()
+
+    def test_same_name_on_another_host_is_not_taken_over(self):
+        self.app.sid = False
+        self.apps.create.side_effect = RuntimeError('10015 already in use')
+        self.apps.list.return_value = [SimpleNamespace(
+            id='foreign', friendly_name=self.app.name,
+            voice_url='https://other.example.test/telnyx/webhook/texml/1')]
+        with self.assertRaisesRegex(ValidationError, 'other.example.test'):
+            self.app.update_telnyx_app(self.client)
+        self.assertFalse(self.app.sid)
+        self.apps.update.assert_not_called()
 
     def test_same_name_cannot_take_over_a_bound_application(self):
         self.settings.set_param('telnyx_auto_sync', False)
@@ -279,12 +344,31 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
         countries = self.settings.get_param('telnyx_outbound_destinations')
         self.assertCountEqual([country.strip() for country in countries.split(',')], ['GB', 'DE'])
 
+    def test_non_geographic_number_is_not_a_destination_country(self):
+        self.env['connect.telnyx.outgoing_callerid'].create([
+            {'number': '+80012345678', 'friendly_name': 'International toll-free'},
+            {'number': '+48221230059', 'friendly_name': 'Warsaw'}])
+        regions = self.settings._telnyx_local_regions()
+        self.assertIn('PL', regions)
+        self.assertNotIn('001', regions)
+
     def test_existing_profile_keeps_destination_restrictions(self):
         self.settings.set_param('telnyx_messaging_profile_id', 'sms-existing')
         for _ in range(2):
             self.settings._ensure_telnyx_messaging_profile()
         for call in self.client.messaging_profiles.update.call_args_list:
             self.assertNotIn('whitelisted_destinations', call.kwargs)
+
+    def test_messaging_profile_error_quoting_404_does_not_create_another(self):
+        self.settings.set_param('telnyx_messaging_profile_id', 'kept')
+        profiles = self.client.messaging_profiles
+        denied = RuntimeError('403 request 404123')
+        denied.status_code = 403
+        profiles.update.side_effect = denied
+        with self.assertRaisesRegex(RuntimeError, '403'):
+            self.settings._ensure_telnyx_messaging_profile()
+        self.assertEqual(self.settings.get_param('telnyx_messaging_profile_id'), 'kept')
+        profiles.create.assert_not_called()
 
     def test_deleted_messaging_profile_reuses_connect_profile_only(self):
         self.settings.set_param('telnyx_messaging_profile_id', 'gone')
@@ -317,3 +401,10 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
             ])
         self.assertFalse(numbers.search([('number', '=', '+12025550182')]))
         self.assertTrue(second.is_default)
+
+    def test_duplicate_application_does_not_share_the_extension(self):
+        app = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({'name': 'Lobby'})
+        exten = self.env['connect.telnyx.exten'].create({'number': '7392', 'dst': '%s,%s' % (app._name, app.id)})
+        self.assertEqual(app.exten, exten)
+        self.assertFalse(app.copy({'name': 'Lobby copy'}).exten)
+        self.assertEqual(exten.dst, app)

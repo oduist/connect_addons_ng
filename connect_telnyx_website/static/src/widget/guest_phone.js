@@ -4,6 +4,8 @@
 let currentPhone;
 const MISSED = ["busy", "no-answer", "failed"];
 const TERMINAL = ["hangup", "destroy", "purge"];
+// The SDK keeps an answered call when its microphone disappears.
+const MICROPHONE = [42001, 42002, 42003];
 
 async function post(action, ticket, signal, pin) {
     const body = new URLSearchParams({ csrf_token: window.odoo.csrf_token });
@@ -97,9 +99,16 @@ export class GuestPhone {
                 hangupOnBeforeUnload: false,
             });
             this.client = client;
+            // A reload ended the previous call. Resuming its session fails the new one.
+            client.clearReconnectToken();
             client.remoteElement = this.audio;
             client.on("telnyx.ready", () => this.invite());
             client.on("telnyx.error", (event) => {
+                if (this.connected && !this.replacing && event.callId && event.recoverable === undefined
+                        && MICROPHONE.includes(event.error?.code)) {
+                    this.replaceMicrophone();
+                    return;
+                }
                 if ((event.error || event).fatal !== false) {
                     this.stop("failed");
                 }
@@ -179,6 +188,10 @@ export class GuestPhone {
             call.answer().catch(() => this.stop("failed"));
             return;
         }
+        if (call.recoveredCallId && call.recoveredCallId === this.call?.id) {
+            // After a network change the SDK continues the same call in a new object.
+            this.call = call;
+        }
         if (call !== this.call) {
             if (call.state === "ringing" && call.direction === "inbound") {
                 call.hangup();
@@ -199,6 +212,26 @@ export class GuestPhone {
                 // Release the microphone first and only refine the displayed reason.
                 this.poll = setTimeout(() => this.checkOutcome(), 850);
             }
+        }
+    }
+
+    async replaceMicrophone() {
+        // The SDK tries only the device named "default", which Firefox and Safari lack.
+        this.replacing = true;
+        let stream;
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            if (!this.finished) {
+                await this.call.setAudioInDevice(stream.getAudioTracks()[0].getSettings().deviceId);
+            }
+            if (!this.call.localStream?.getAudioTracks().some((track) => track.readyState === "live")) {
+                this.stop("failed");
+            }
+        } catch {
+            this.stop("failed");
+        } finally {
+            release(stream);
+            this.replacing = false;
         }
     }
 

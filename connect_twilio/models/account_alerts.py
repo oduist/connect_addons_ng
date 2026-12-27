@@ -11,7 +11,7 @@ from .voice_history import _digits, _route, _utc
 
 FILTERS = {'twilio_diagnostic_day', 'twilio_diagnostic_sid', 'twilio_diagnostic_legacy'}
 OUTPUT = 'twilio_diagnostic_result'
-LEVELS = {'0', '1', '2', '3', '4', '5', 'debug', 'info', 'warning', 'error', 'warn'}
+LEVELS = {'0', '1', '2', '3', '4', '5', 'debug', 'info', 'notice', 'warning', 'error', 'warn'}
 
 
 def diagnostic(row, legacy, day):

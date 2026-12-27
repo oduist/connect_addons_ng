@@ -40,7 +40,8 @@ class AsteriskAgentAPIController(http.Controller):
             token = request.params['token']
         if not token:
             return False
-        return secrets.compare_digest(token, expected)
+        # Compare bytes: compare_digest() raises on non-ASCII strings.
+        return secrets.compare_digest(token.encode(), expected.encode())
 
     @staticmethod
     def _json(payload, status=200):
@@ -48,6 +49,7 @@ class AsteriskAgentAPIController(http.Controller):
             json.dumps(payload, default=str),
             status=status,
             content_type='application/json',
+            headers=[('Cache-Control', 'no-store')],
         )
 
     @classmethod
@@ -62,7 +64,25 @@ class AsteriskAgentAPIController(http.Controller):
     @staticmethod
     def _text(payload):
         return Response(payload or '', status=200,
-                        content_type='text/plain')
+                        content_type='text/plain',
+                        headers=[('Cache-Control', 'no-store')])
+
+    @staticmethod
+    def _dialplan_number(number):
+        """An unescaped + from the dialplan CURL() arrives as a leading space."""
+        number = number or ''
+        digits = number.replace(' ', '')
+        return '+' + digits if number.startswith(' ') and digits.isdecimal() else digits
+
+    @staticmethod
+    def _find_partner(number):
+        """Partner of a dialed or calling number. Short internal extensions
+        are not searchable phone numbers and would raise a UserError."""
+        Partner = request.env['res.partner'].sudo()
+        minimum = getattr(Partner, '_phone_search_min_length', 3) or 3
+        if len(number) < minimum:
+            return Partner.browse()
+        return Partner.get_partner_by_number(number)
 
     @http.route('/asterisk/api/config',
                 type='http', auth='none', methods=['GET'], csrf=False)
@@ -80,11 +100,10 @@ class AsteriskAgentAPIController(http.Controller):
     def get_caller_name(self, number=None, **_):
         if not self._check_token():
             return self._unauthorized()
-        number = (number or '').replace(' ', '')
+        number = self._dialplan_number(number)
         if not number:
             return self._text('')
-        partner = request.env['res.partner'].sudo().get_partner_by_number(
-            number)
+        partner = self._find_partner(number)
         return self._text(partner.name if partner else '')
 
     @http.route('/asterisk/api/get_partner_manager',
@@ -95,11 +114,10 @@ class AsteriskAgentAPIController(http.Controller):
         so the dialplan can route the caller to their manager."""
         if not self._check_token():
             return self._unauthorized()
-        number = (number or '').replace(' ', '')
+        number = self._dialplan_number(number)
         if not number:
             return self._text('')
-        partner = request.env['res.partner'].sudo().get_partner_by_number(
-            number)
+        partner = self._find_partner(number)
         if not partner or not partner.user_id:
             return self._text('')
         connect_user = request.env['connect.user'].sudo().search(
@@ -120,13 +138,14 @@ class AsteriskAgentAPIController(http.Controller):
         """Resolve a DID to the user's dialstring for dialplan routing."""
         if not self._check_token():
             return self._unauthorized()
-        did = (did or '').replace(' ', '')
+        # Match either stored form.
+        did = self._dialplan_number(did).lstrip('+')
         if not did:
             return self._text('')
         number = request.env['connect.asterisk.number'].sudo().search(
             [('phone_number', 'in', [did, '+' + did])], limit=1)
-        connect_user = number.user if number else False
-        if not connect_user:
+        connect_user = number.user
+        if not connect_user.active:
             return self._text('')
         channels = connect_user.asterisk_endpoint_ids.filtered(
             lambda e: e.asterisk_originate_enabled and e.asterisk_channel

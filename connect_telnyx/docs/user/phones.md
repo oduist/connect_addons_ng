@@ -148,6 +148,11 @@ connection, independently of any AI conversation assessment.
 
 **Ready** indicates a registered web phone. **Offline** indicates a network
 problem. Wait for reconnection or select **Reconnect** when idle.
+After a network loss during a call, the phone checks its registration again
+a few seconds after you hang up.
+If you unplug a headset during a call, the phone switches to another available
+microphone. The browser may ask for access to it.
+If Odoo cannot be reached, the phone tries to reconnect every 30 seconds.
 Use **Test microphone** and speak for three seconds. The browser releases
 the microphone when the check ends or the dialog closes. **Play test sound**
 checks your speakers independently.

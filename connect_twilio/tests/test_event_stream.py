@@ -35,7 +35,7 @@ class StreamsHTTP:
         self.sink = self.sub = None
         self.events = {}
         self.posts = []
-        self.timeout = False
+        self.timeout = self.rejected = False
         self.foreign = False
         self.deprecated = False
 
@@ -48,6 +48,8 @@ class StreamsHTTP:
         params = kw.get('params') or {}
         if method != 'GET':
             self.posts.append((method, parts, body))
+            if self.rejected:
+                return response({'code': 20001, 'message': 'do not publish this'}, 400)
         if name == 'Types':
             values = [dict(type=kind, schema_id=meta[0], status='deprecated' if self.deprecated else 'available')
                       for kind, meta in TYPES.items()]
@@ -275,6 +277,16 @@ class TestEventStreams(TwilioTestCommon):
         with self.assertRaises(UserError):
             self.rec.unlink()
 
+    def test_rejected_destination_can_be_corrected(self):
+        self.api.rejected = True
+        self.rec.action_review()
+        with self.assertRaisesRegex(UserError, r'rejected the change \(20001\)'):
+            self.rec.with_context(twilio_review_revision=self.rec.review_revision).action_apply()
+        self.assertFalse(self.rec.uncertain or self.rec.sink_sid)
+        self.api.rejected = False
+        self._accept()
+        self.assertTrue(self.rec.sink_sid)
+
     def test_timeout_discover_by_marker_do_not_resubmit(self):
         self.api.timeout = True
         self.rec.action_review()
@@ -349,6 +361,19 @@ class TestEventStreams(TwilioTestCommon):
         self.assertEqual(self.env['connect.channel'].search([('sid', '=', sid)]), leg)
         with self.assertRaises(AccessError):
             self.rec._receive(dict(ended, data={'sid': 'CA' + uuid4().hex}))
+
+    def test_summary_uses_voice_insights_states(self):
+        self._bind()
+        for state, local in (('noanswer', 'no-answer'), ('fail', 'failed'), ('undialed', 'canceled')):
+            sid = 'CA' + uuid4().hex
+            call = self.env['connect.call'].create(dict(caller_user=self.operator.id, status=local))
+            self.env['connect.channel'].create(dict(sid=sid, call=call.id, status=local,
+                                                    twilio_account_sid=self.account))
+            self.rec._receive(delivery(self.account, sid, SUMMARY, call_state=state))
+            self.assertEqual(self.journal.search([('resource_sid', '=', sid)]).outcome, 'match', state)
+        for state in ('unexpected', ['fail'], None):
+            with self.assertRaises(ValidationError):
+                self.rec._receive(delivery(self.account, 'CA' + uuid4().hex, SUMMARY, call_state=state))
 
     def test_invalid_batch_has_no_side_effects(self):
         self._bind()

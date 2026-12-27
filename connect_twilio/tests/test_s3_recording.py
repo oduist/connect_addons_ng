@@ -111,6 +111,17 @@ class TestS3Recording(TransactionCase):
         })
         self.assertFalse(rec.recording_expired)
 
+    def test_retention_only_covers_the_configured_folder(self):
+        self.settings.write({"s3_retention_days": 30, "aws_s3_prefix": "calls"})
+        rec = self.env["connect.recording"].create({
+            "media_url": self.S3_URL,
+            "start_time": datetime.now() - timedelta(days=40),
+        })
+        self.assertFalse(rec.recording_expired)
+        self.settings.aws_s3_prefix = "/recordings/"
+        rec.invalidate_recordset(["recording_expired"])
+        self.assertTrue(rec.recording_expired)
+
     def test_expired_widget_says_so(self):
         self.settings.write({"s3_retention_days": 30})
         rec = self.env["connect.recording"].create({
@@ -118,6 +129,20 @@ class TestS3Recording(TransactionCase):
             "start_time": datetime.now() - timedelta(days=40),
         })
         self.assertEqual(rec.recording_widget, "<i>Recording expired</i>")
+
+    def test_expired_voicemail_widget_says_so(self):
+        self.settings.write({"s3_retention_days": 30})
+        call = self.env["connect.call"].create({
+            "voicemail_url": self.S3_URL, "twilio_voicemail_sid": "RE1"})
+        clip = self.env["connect.recording"].create({
+            "call": call.id, "sid": "RE1", "twilio_voicemail": True, "media_url": self.S3_URL,
+            "start_time": datetime.now() - timedelta(days=1),
+        })
+        self.assertIn("<audio", call.voicemail_widget)
+        clip.start_time = datetime.now() - timedelta(days=40)
+        clip.invalidate_recordset(["recording_expired"])
+        call.invalidate_recordset(["voicemail_widget"])
+        self.assertEqual(call.voicemail_widget, "<i>Recording expired</i>")
 
     def test_media_src_is_presigned_for_s3(self):
         rec = self.env["connect.recording"].create({"media_url": self.S3_URL})

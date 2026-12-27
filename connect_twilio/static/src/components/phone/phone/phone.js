@@ -20,6 +20,9 @@ const uid = user.userId
 // How long to wait before asking Odoo again for a token it could not give.
 const TOKEN_RETRY_MS = 30000
 
+// Permission denied and no usable device.
+const MICROPHONE_ERRORS = [31401, 31402]
+
 const clamp = (value, low, high) => Math.min(Math.max(value, low), high)
 
 // Connection diagnostics: single prefix so admins can filter the browser
@@ -43,6 +46,7 @@ export class Phone extends Component {
         this.bus = this.props.bus
         this.token = this.props.token_data.token
         this.edge = this.props.token_data.edge
+        this.dialingUnavailable = this.props.token_data.outgoing === false
         // Whether this user's calls are recorded by configuration. Used to
         // show the recording state as soon as a call is answered instead of
         // waiting for Twilio to list it (see applyExpectedRecordingState).
@@ -129,6 +133,8 @@ export class Phone extends Component {
         this.session = null
         // Identity of the outgoing dial whose connect() has not resolved yet.
         this.pendingDial = null
+        // Identity of the lookup that may name the party on screen.
+        this.partnerLookup = null
         this.userAgent = null
         this.call_id = null
         this.call_popup_is_enabled = false
@@ -669,6 +675,10 @@ export class Phone extends Component {
                 {title: 'Connect', type: 'warning'})
             return
         }
+        // A second click must not redirect the customer again.
+        if (this.forwarding) return
+        this.forwarding = true
+        const session = this.session
         try {
             await this.orm.call('connect.channel', 'forward_softphone_call', [{
                 provider: 'twilio',
@@ -681,7 +691,11 @@ export class Phone extends Component {
             this.notification.add(error.data?.message || error.message || String(error),
                 {title: 'Forward', type: 'danger'})
             return
+        } finally {
+            this.forwarding = false
         }
+        // Our leg may have dropped by now, and the next call may be on.
+        if (this.session !== session) return
         this.bc.postMessage({event: "tbcForward", params: {phoneNumber: number}})
         this.state.isForward = false
         this.state.isContacts = false
@@ -703,12 +717,14 @@ export class Phone extends Component {
         // an empty To, rings nobody, and leaves a blank row in the ledger; the
         // user is owed an explanation instead.
         const phone = (props && props.phone ? String(props.phone) : '').trim()
-        if (!phone) {
+        // Separators alone, such as "-", also leave nothing to dial.
+        if (!phone || !dialNumber(phone)) {
             cwarn('Refusing to place a call with no number.')
             this.notification.add('That contact has no number to call.',
                 {title: 'Connect', type: 'warning'})
             return
         }
+        if (this._refuseUnavailableDial()) return
         if (!this.state.inCall && !this._hasPendingIncoming()) {
             this.state.isContactList = false
             this.state.callPhoneNumber = phone
@@ -717,13 +733,33 @@ export class Phone extends Component {
             } catch {
                 // The name is a nicety; a failed lookup must not block the call.
                 cwarn('Contact lookup failed.')
-                this.state.isPartner = false
-                this.state.callerId = {phoneNumber: phone}
             }
             if (!this.state.inCall && !this._hasPendingIncoming()) {
+                if (this.state.callerId.phoneNumber !== phone) {
+                    // Lookup failed, or an incoming call came and went meanwhile.
+                    this.state.isPartner = false
+                    this.state.callerId = {phoneNumber: phone}
+                }
+                if (this.partnerLookup?.phoneNumber !== phone) {
+                    // Another contact was clicked meanwhile. Its name must
+                    // not replace this one.
+                    this.partnerLookup = null
+                }
                 this.makeCall({...props, phone})
             }
         }
+    }
+
+    /**
+     * The token carries no application. Twilio would drop the call at once
+     * and the SDK error does not tell the user why.
+     */
+    _refuseUnavailableDial() {
+        if (!this.dialingUnavailable) return false
+        this.notification.add('Outgoing calls are not set up. Ask your administrator to publish '
+            + 'the TwiML application of your SIP domain, then reload the page.',
+            {title: 'Connect', type: 'warning'})
+        return true
     }
 
     /**
@@ -816,6 +852,9 @@ export class Phone extends Component {
     // answer, so the button never flickers back to idle during the ring.
     async syncRecordingState({attempts = 40, delay = 1500} = {}) {
         const session = this.session
+        // The answer to a click is newer than any state read before it.
+        const toggles = this.recordingToggles
+        const superseded = () => this.session !== session || this.recordingToggles !== toggles
         for (let attempt = 0; attempt < attempts; attempt++) {
             if (attempt) {
                 await new Promise((resolve) => setTimeout(resolve, delay))
@@ -823,7 +862,7 @@ export class Phone extends Component {
             // The call may have ended while we were waiting; endCall() owns the
             // reset in that case, so leave its state alone. A new call runs its
             // own sync, so this one must not touch it either.
-            if (this.session !== session || this.state.phone_status !== this.status.accepted) {
+            if (superseded() || this.state.phone_status !== this.status.accepted) {
                 return
             }
             if (!this.getLiveChannelSid()) {
@@ -835,7 +874,7 @@ export class Phone extends Component {
                     'get_softphone_recording_state',
                     [this._recordingPayload()]
                 )
-                if (this.session !== session) return
+                if (superseded()) return
                 // "off" with no reference is not an answer yet, it is Twilio
                 // saying the recording has not appeared -- which is the normal
                 // case for the whole ring. Applying it would undo the
@@ -850,7 +889,7 @@ export class Phone extends Component {
                 this._broadcastRecordingState()
                 return
             } catch (error) {
-                if (this.session !== session) return
+                if (superseded()) return
                 // "Active call was not found" just means the webhook has not
                 // landed yet, so keep trying and only surface the last failure.
                 if (attempt < attempts - 1) {
@@ -863,7 +902,7 @@ export class Phone extends Component {
                 return
             }
         }
-        if (this.session !== session || this.state.phone_status !== this.status.accepted) {
+        if (superseded() || this.state.phone_status !== this.status.accepted) {
             return
         }
         // Out of attempts without Twilio ever reporting a recording.
@@ -918,9 +957,12 @@ export class Phone extends Component {
             return
         }
         const session = this.session
-        const action = this.isRecordingOn() ? 'stop_softphone_recording' : 'start_softphone_recording'
+        const stopping = this.isRecordingOn()
+        const action = stopping ? 'stop_softphone_recording' : 'start_softphone_recording'
+        this.recordingToggles = (this.recordingToggles || 0) + 1
         this.state.recordingBusy = true
-        this.state.recordingState = this.isRecordingOn() ? 'stopping' : 'starting'
+        this.state.recordingError = ''
+        this.state.recordingState = stopping ? 'stopping' : 'starting'
         this._broadcastRecordingState()
         try {
             const result = await this.orm.call(
@@ -933,11 +975,22 @@ export class Phone extends Component {
             this._broadcastRecordingState()
         } catch (error) {
             if (this.session !== session) return
-            this.state.recordingState = 'error'
+            // A failed stop leaves the recording running. The next click must
+            // stop it, not start a second one.
+            this.state.recordingState = stopping ? 'on' : 'error'
             this.state.recordingError = error.data?.message || error.message || String(error)
             this.state.recordingBusy = false
             this._broadcastRecordingState()
             this.notify(this.state.recordingError, {title: 'Recording', sticky: false, type: 'danger'})
+            if (stopping) {
+                // The known recording may be over. Without its reference the
+                // next check can settle on "off".
+                this.state.recordingRef = ''
+                // Leave time to read the error, then ask Twilio what is recording.
+                setTimeout(() => {
+                    if (this.session === session && !this.state.recordingBusy) this.syncRecordingState()
+                }, 5000)
+            }
         }
     }
 
@@ -953,7 +1006,7 @@ export class Phone extends Component {
             this.tokenRetryTimer = setTimeout(() => this.updateToken(), TOKEN_RETRY_MS)
             return
         }
-        const {token, error} = result || {}
+        const {token, error, outgoing} = result || {}
         if (error) {
             cerror('Could not renew the web phone token. Check Twilio credentials.')
             return
@@ -961,6 +1014,7 @@ export class Phone extends Component {
         if (token) {
             clog('Fetched a fresh access token — updating device.')
             this.userAgent.updateToken(token)
+            this.dialingUnavailable = outgoing === false
         } else {
             cerror('get_client_token returned no token — the phone cannot connect. Likely the user is not Client Enabled or Twilio username/domain/TwiML app are missing.')
         }
@@ -1047,6 +1101,7 @@ export class Phone extends Component {
             self.listenForVoiceNotes(session)
 
             let ended = false
+            session.on("error", (error) => self._onCallError(error))
             session.on("accept", async function (data) {
                 // console.log('incoming -> accept: ', data)
                 self.createCallCounter()
@@ -1104,6 +1159,7 @@ export class Phone extends Component {
             // instead of rendering NaN / the raw number in the name slot.
             const callPartnerIdInt = parseInt(callPartnerId)
             if (callPartnerId && callPartnerId !== 'false' && !Number.isNaN(callPartnerIdInt)) {
+                self.partnerLookup = null
                 self.state.isPartner = true
                 self.state.callerId = {
                     partnerId: callPartnerIdInt,
@@ -1193,6 +1249,8 @@ export class Phone extends Component {
             if (self.pendingDial !== dial) return
             self.pendingDial = null
             cerror('Failed to start outgoing call — connect() threw:', voiceDiagnostic(error))
+            self.notification.add('The call could not be started. Check the microphone and connection, then try again.',
+                {title: 'Connect', type: 'danger'})
             self.state.phone_status = self.status.ended
             await self.setCallStatus('Failed')
             await self.endCall()
@@ -1209,9 +1267,7 @@ export class Phone extends Component {
 
         self.listenForVoiceNotes(self.session)
         // Surface call-level errors (e.g. media/ICE failures) during the call.
-        self.session.on("error", function (error) {
-            cerror('Call error:', voiceDiagnostic(error))
-        })
+        self.session.on("error", (error) => self._onCallError(error))
 
         self.session.on("accept", async function () {
             // console.log('outgoing -> accepted: ', data)
@@ -1253,7 +1309,18 @@ export class Phone extends Component {
         })
     }
 
+    /** The SDK reports a refused microphone here, then drops the call. */
+    _onCallError(error) {
+        cerror('Call error:', voiceDiagnostic(error))
+        if (MICROPHONE_ERRORS.includes(error?.code)) {
+            this.notification.add('The microphone is unavailable. Allow access for this site and check the device.',
+                {title: 'Connect', type: 'danger'})
+        }
+    }
+
     startCall() {
+        // The previous call's delayed reset must not end this one on screen.
+        clearTimeout(this.endCallTimer)
         this.state.inCall = true
         this.state.isDialingPanel = true
         this.state.isContacts = false
@@ -1294,6 +1361,8 @@ export class Phone extends Component {
         if (this.phoneInput.el) {
             this.phoneInput.el.value = this.state.phoneNumber
         }
+        // The forward picker keeps its mode and query until told otherwise.
+        this.bus.trigger('busContactSetState', {})
         // state.inCall only drops 100ms from now; the tray must not wait for it.
         this.bus.trigger('busTraySetState', {isDisplay: this.state.isDisplay, inCall: false})
         this.state.activeTab = this.lastActiveTab
@@ -1301,7 +1370,8 @@ export class Phone extends Component {
             this.getCalls()
         }
         const self = this
-        setTimeout(() => self.state.inCall = false, 100)
+        clearTimeout(this.endCallTimer)
+        this.endCallTimer = setTimeout(() => self.state.inCall = false, 100)
 
         this.destroyCallCounter()
         this.sipSessions = []
@@ -1326,12 +1396,18 @@ export class Phone extends Component {
     }
 
     async searchPartner(phoneNumber) {
+        // An incoming call can overtake the lookup for a dial. Only the
+        // latest one may name the party on screen.
+        const lookup = {phoneNumber}
+        this.partnerLookup = lookup
         const partner = await this.getPartner(phoneNumber)
+        if (this.partnerLookup !== lookup) return partner
         if (partner) {
             this.state.isPartner = true
             this.state.callerId = this.computePartnerData(partner, phoneNumber)
         } else {
             const pbxUser = await this.getUser(phoneNumber)
+            if (this.partnerLookup !== lookup) return partner
             if (pbxUser) {
                 // An internal call: no partner matches the extension, but the
                 // colleague behind it has one, so there is still a contact to
@@ -1433,7 +1509,7 @@ export class Phone extends Component {
     }
 
     async _onClickWhatsappCall() {
-        if (this.state.inCall || this.checkingWhatsapp) return
+        if (this.state.inCall || this.checkingWhatsapp || this._refuseUnavailableDial()) return
         this.checkingWhatsapp = true
         try {
             const dial = await prepareWhatsappDial(this.orm, this.state)
@@ -1455,6 +1531,13 @@ export class Phone extends Component {
                     {title: 'Connect', type: 'warning'})
                 return
             }
+            if (!dialNumber(this.state.phoneNumber.trim())) {
+                // Separators alone, such as "-", name no contact and no number.
+                this.notification.add('Enter a number to call.', {title: 'Connect', type: 'warning'})
+                return
+            }
+            // Checked before the field is cleared, so the number is not lost.
+            if (this._refuseUnavailableDial()) return
             this.state.callPhoneNumber = this.state.phoneNumber.replace(/\(|\)|-| /gm, '')
             this.state.phoneNumber = ''
             this.state.dialMatch = null
@@ -1659,7 +1742,8 @@ export class Phone extends Component {
 
     sendDTMF(key) {
         const validDTMF = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '#']
-        if (validDTMF.includes(key)) {
+        // No session yet while the SDK is still setting up an outgoing call.
+        if (this.session && validDTMF.includes(key)) {
             // dialTone(key)
             this.session.sendDigits(key)
         }
@@ -1667,19 +1751,20 @@ export class Phone extends Component {
 
 
     _onEnterPhoneNumber(ev) {
-        if (this.state.inCall) {
-            this.sendDTMF(ev.key)
-        } else {
-            if (ev.key === "Enter") {
-                this._onClickMakeCall()
-            }
+        if (!this.state.inCall && ev.key === "Enter") {
+            this._onClickMakeCall()
         }
     }
 
     /** `input`, not `keyup`: a mouse paste or autofill presses no key. */
-    _onInputPhoneNumber() {
-        if (this.state.inCall) return
+    _onInputPhoneNumber(ev) {
         this.state.phoneNumber = this.phoneInput.el.value
+        if (this.state.inCall) {
+            // The typed character, not the released key: letting go of Shift
+            // first turns "#" into "3", and Android names no key at all.
+            for (const key of ev.data || '') this.sendDTMF(key)
+            return
+        }
         this.state.isContactList = this.state.phoneNumber !== ''
         this.bus.trigger('busContactSetState', {isContact: true})
         this.bus.trigger('busContactSearchQuery', {searchQuery: this.state.phoneNumber})

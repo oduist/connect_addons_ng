@@ -29,6 +29,9 @@ inbound call uses the new destination. Otherwise [compare and publish the
 route](configuration.md#publish-a-route). Publish SMS and region changes
 individually.
 
+The phone number of a linked record cannot be edited. Import another number
+instead.
+
 ## Call queues
 
 1. Configure webhook verification and check the public HTTPS URL.
@@ -40,6 +43,9 @@ individually.
 ![Customer care queue with extension 200, agent assignments and queue history](images/queue-routing.png)
 
 *In this example each attempt rings for 20 seconds. The caller can wait up to 90 seconds across attempts.*
+
+A browser phone shows the bare extension of a waiting colleague and marks a
+WhatsApp caller. Agents answer WhatsApp callers over an ordinary voice call.
 
 Operators can open assigned queues and read **Queue history** for all agents
 in those queues. Open a row for the caller, timestamps and connection result.
@@ -88,7 +94,8 @@ the call ends. Test each route with a dedicated caller first.
    link, enter a new name or capacity and use **Apply Changes**. Use
    1–5000 for capacity, or zero to keep the current value. Rename only
    an empty queue. Verify all external routes after a rename.
-4. To redirect a waiting caller, first configure **On requested exit**.
+4. To redirect a waiting caller, enable **Manage remote queues** and
+   configure **On requested exit** first.
    Open their history row and click **Check Caller**, then **Send to Exit
    App**. The action targets that exact caller. If the network result is
    uncertain the next wait instruction also lets the caller leave. The
@@ -110,10 +117,11 @@ Manage internal extension routing under **Connect ▸ Twilio ▸ Extensions**
 - **Number** — the extension digits, unique within Twilio. There is no enforced
   length limit, but keep extensions to 4 digits or fewer: click-to-call treats
   anything longer as an external number, and the caller-ID mapping heuristics
-  only recognize extensions up to 4 digits.
+  only recognize extensions up to 4 digits. Leading zeros count: `0100` and
+  `100` are different extensions.
 - **Destination** — a polymorphic reference to a **User**, a **Call Flow**
   (`connect.twilio.callflow`), a **Queue** or a **TwiML app** (`connect.twilio.twiml`).
-- A **TwiML preview** shows what the extension renders.
+- The **Dialplan Preview** shows what the extension renders.
 
 Extension uniqueness is **per provider** — a Twilio extension `100` is
 completely independent of a FreeSWITCH extension `100`. Nothing gets an
@@ -144,7 +152,7 @@ Manage the numbers your users present on outbound external calls under
 | **Friendly Name** | Label. |
 | **Number** | E.164, unique, **must start with `+`**. |
 | **Type** (`callerid_type`) | **CallerID** — an external number verified through Twilio validation; **DID Number** — a Twilio-owned incoming number mirrored here by sync (no validation needed). |
-| **Default** | One caller ID may be the default. It must belong to the active account and is used for users without a personal caller ID. A CallerID-type record must be **validated** first. |
+| **Default** | One caller ID may be the default. It must belong to the active account and is used for users without a personal caller ID. A CallerID-type record must be **validated** first. The same applies when you select a personal caller ID on a user. |
 | **SID** | Twilio OutgoingCallerID SID. |
 | **Users** | Users assigned this caller ID. |
 

@@ -5,6 +5,7 @@ from odoo import fields, models, api
 from odoo.exceptions import ValidationError
 from twilio.twiml.voice_response import Gather, VoiceResponse, Client, Dial
 from odoo.addons.connect.models.settings import debug
+from .settings import MAX_EXTEN_LEN
 
 logger = logging.getLogger(__name__)
 
@@ -108,9 +109,13 @@ class CallFlow(models.Model):
         callflow = self.browse(flow_id)
         # Twilio capitalizes and punctuates recognized speech ('Sales.').
         speech = (request.get('SpeechResult') or '').casefold()
-        choice = callflow.choices.filtered(
-            lambda x: x.choice_digits == request.get('Digits') or
-                ((x.speech or '').strip() and x.speech.strip().casefold() in speech))
+        choice = callflow.choices.filtered(lambda x: x.choice_digits == request.get('Digits'))
+        if not choice:
+            # 'Technical support' also contains the phrase 'support'. The
+            # longest phrase is the option the caller named.
+            choice = callflow.choices.filtered(
+                lambda x: (x.speech or '').strip() and x.speech.strip().casefold() in speech
+            ).sorted(lambda x: len(x.speech.strip()), reverse=True)
         if not choice:
             logger.warning('No matching IVR choice in Twilio call flow %s', callflow.id)
             return callflow.render(request=request, params={'invalid_input': True})
@@ -204,12 +209,13 @@ class CallFlow(models.Model):
         if callflows:
             callerId = request.get('Caller') or request.get('From') or ''
             if callerId.startswith('sip:') or callerId.startswith('client:'):
-                callerId = self.env['connect.twilio.outgoing_callerid'].sudo().search(
-                    [('is_default', '=', True)], limit=1).number
+                callerId = self.env['connect.twilio.outgoing_callerid'].sudo()._active().number
                 if not callerId:
                     response = VoiceResponse()
                     response.say('You must configure a default number for caller ID!')
                     return response
+            # After a menu choice Twilio reports the calling extension 101 as +101.
+            callerId = self.env['connect.channel']._twilio_strip_exten_plus(callerId)
             if self.record_calls:
                 dial = Dial(callerId=callerId, action=action_url,
                     record='record-from-answer-dual', recordingStatusCallbackEvent='completed absent', recordingStatusCallback=record_status_url)
@@ -226,6 +232,9 @@ class CallFlow(models.Model):
                         statusCallbackEvent='answered completed',
                         statusCallback=status_url)
                     client.identity(user.get_client_identity())
+                    if callerId.isdigit() and len(callerId) <= MAX_EXTEN_LEN:
+                        # The web phone finds the colleague by the bare extension.
+                        client.parameter(name='From', value=callerId)
                     client.parameter(name='CallerName', value=callerId)
                     dial.append(client)
             response.append(dial)

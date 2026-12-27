@@ -80,6 +80,52 @@ class TestAudioLifecycle(AudioCommon):
         with self.assertRaises(UserError):
             rec.sync()
 
+    def test_finished_recording_clears_its_pause(self):
+        self.call.twilio_paused_sid = 'RE' + '1' * 32
+        self._record()
+        self.assertTrue(self.call.twilio_audio_paused)
+        self.sid = 'RE' + '1' * 32
+        self.form = dict(self.form, RecordingSid=self.sid)
+        self.audio = dict(self.audio, sid=self.sid)
+        self._record()
+        self.assertFalse(self.call.twilio_audio_paused)
+
+    def test_empty_voicemail_gives_way_to_a_message(self):
+        empty = 'RE' + '1' * 32
+        self.assertTrue(self.webhook._twilio_completion(
+            dict(self.form, RecordingSid=empty, RecordingStatus='absent'), voicemail=True))
+        self.assertEqual(self.call.twilio_voicemail_sid, empty)
+        self._record(True, source='RecordVerb')
+        self.assertEqual(self.call.twilio_voicemail_sid, self.sid)
+        self.assertEqual(self.call.voicemail_url, self.url)
+        self.webhook._twilio_completion(
+            dict(self.form, RecordingSid='RE' + '2' * 32, RecordingStatus='absent'), voicemail=True)
+        self.assertEqual(self.call.voicemail_url, self.url)
+
+    def test_missing_audio_does_not_hide_an_earlier_recording(self):
+        rec = self._record()
+        self.webhook.on_recording_status(
+            dict(self.form, RecordingSid='RE' + '1' * 32, RecordingStatus='absent'))
+        self.assertEqual(len(self.call.recording_ids), 2)
+        self.call.invalidate_recordset(['recording', 'recording_widget'])
+        self.assertEqual(self.call.recording, rec)
+        self.assertTrue(self.call.recording_widget)
+
+    def test_voicemail_recipient_does_not_get_a_colleagues_recording(self):
+        self.call.write({'called_users': [(4, self.other.id)], 'voicemail_url': self.url,
+                         'twilio_voicemail_sid': self.sid})
+        self.records.create({'call': self.call.id, 'sid': 'RE' + '1' * 32, 'media_url': self.url})
+        clip = self.records.create({'call': self.call.id, 'sid': self.sid, 'media_url': self.url,
+                                    'called_user': self.other.id, 'twilio_voicemail': True})
+        self.env.flush_all()
+        self.env.invalidate_all()
+        call = self.call.with_user(self.other)
+        # The voicemail player checks the clip with sudo before the card is read.
+        self.assertTrue(call.voicemail_widget)
+        self.assertFalse(call.recording_widget)
+        self.assertFalse(call.recording)
+        self.assertEqual(call.recording_ids, clip)
+
     def test_s3_copy_survives_removal_and_cannot_rebind(self):
         self.settings.write({'aws_s3_bucket_prefix': 'audio-', 'aws_s3_bucket': 'example'})
         self.settings.write({'s3_recordings_enabled': True, 'twilio_delete_recordings': True})
@@ -118,8 +164,8 @@ class TestAudioLifecycle(AudioCommon):
     def test_encrypted_voicemail_no_playback_or_openai(self):
         self.settings.set_param('transcript_calls', True)
         key = 'CR' + '1' * 32
-        rec = self._record(True, source='RecordVerb', encryption_details={'public_key_sid': key,
-                                                                         'encrypted_cek': 'private'})
+        rec = self._record(True, source='RecordVerb', encryption_details={
+            'encryption_public_key_sid': key, 'encryption_cek': 'private', 'encryption_iv': 'private'})
         self.assertEqual(rec.twilio_audio_key, key)
         self.assertEqual(rec.twilio_audio_state, 'encrypted')
         self.assertFalse(self.call.voicemail_url or rec.media_url or rec.transcription_pending)

@@ -182,6 +182,15 @@ class TestNumberOrder(TelnyxTestCommon):
         self.confirm(order)
         self.assertTrue(order._claim())
 
+    def test_malformed_carrier_data_stops_only_the_claimed_order(self):
+        order = self.cart()
+        self.confirm(order)
+        with patch.object(type(self.settings), '_catalog_exact', side_effect=AttributeError('malformed')):
+            self.assertFalse(order._claim())
+        self.assertEqual(order.state, 'changed')
+        self.assertFalse(order.line_ids.filtered('reserved_phone'))
+        self.assertFalse(self.posts)
+
     def test_expired_quote_and_insufficient_credit(self):
         order = self.cart()
         order._change(quoted_until=fields.Datetime.now() - timedelta(seconds=1))
@@ -246,6 +255,32 @@ class TestNumberOrder(TelnyxTestCommon):
         self.assertEqual(order.state, 'partial')
         self.assertFalse(order.next_check)
         self.assertEqual(len(self.posts), 1)
+
+    def test_order_cancelled_at_telnyx_settles_and_releases_numbers(self):
+        order = self.cart()
+        self.confirm(order)
+        self.assertTrue(order._claim())
+        self.payment_result = {'data': self.result(order, ['pending', 'pending'])}
+        order._send_claimed()
+        self.assertEqual(order.state, 'submitted')
+        self.found = [dict(self.result(order, ['cancelled', 'cancelled']), status='cancelled')]
+        order.action_reconcile()
+        self.assertEqual((order.state, order.carrier_status), ('failed', 'cancelled'))
+        self.assertFalse(order.next_check or order.line_ids.filtered('reserved_phone'))
+        self.assertEqual(len(self.posts), 1)
+        self.confirm(self.cart())
+
+    def test_deleted_numbers_settle_a_pending_order(self):
+        order = self.cart()
+        self.confirm(order)
+        self.assertTrue(order._claim())
+        self.payment_result = {'data': self.result(order, ['success', 'pending'])}
+        order._send_claimed()
+        self.assertEqual(order.state, 'partial')
+        self.found = [dict(self.result(order, ['deleted', 'deleted']), status='deleted')]
+        order.action_reconcile()
+        self.assertEqual(order.line_ids.mapped('carrier_status'), ['success', 'failure'])
+        self.assertFalse(order.next_check or order.line_ids[1].reserved_phone)
 
     def test_unconfirmed_account_stops_purchase(self):
         order = self.cart()
@@ -381,6 +416,22 @@ class TestNumberOrder(TelnyxTestCommon):
         self.assertEqual(order.state, 'submitted')
         self.assertEqual(self.posts[0][0], 'advanced_orders')
         self.assertEqual(self.posts[0][1]['quantity'], 2)
+
+    def test_note_and_confirmation_save_together_on_a_special_request(self):
+        action = self.orders.create_request('PL', 'local', 2, '22', ['voice'], 'Local coverage')
+        order = self.orders.browse(action['res_id']).with_user(self.admin)
+        order.write({'case_note': 'Call the customer first', 'confirmation': order.challenge})
+        self.assertEqual((order.case_note, order.confirmation), ('Call the customer first', order.challenge))
+        with self.assertRaises(UserError):
+            order.write({'case_note': 'x' * 501, 'confirmation': order.challenge})
+        with self.assertRaises(AccessError):
+            order.write({'case_note': 'Note', 'state': 'confirmed'})
+        with self.assertRaises(UserError):
+            self.cart().write({'case_note': 'Note', 'confirmation': 'BUY'})
+        order.action_cancel()
+        order.write({'case_note': 'Canceled by the customer'})
+        with self.assertRaises(UserError):
+            order.write({'case_note': 'Note', 'confirmation': 'REQUEST'})
 
     def test_restored_or_disabled_database_cannot_submit(self):
         order = self.cart()

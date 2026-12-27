@@ -5,15 +5,14 @@ from decimal import Decimal
 from email.utils import parsedate_to_datetime
 
 from odoo.exceptions import UserError, ValidationError
-from twilio.base.exceptions import TwilioRestException
 
 from .catalog import check_rows
-from .twilio_api import callback_url, read_pages, request, revision, valid_sid, verified_callbacks
+from .twilio_api import REST_ERRORS, callback_url, read_pages, request, revision, valid_sid, verified_callbacks
 from .usage_records import category_code, scalar
 
 RECUR = [('daily', 'Daily'), ('monthly', 'Monthly'), ('yearly', 'Yearly'), ('alltime', 'Once')]
 MEASURES = [('price', 'Price'), ('usage', 'Usage'), ('count', 'Count')]
-OPS = {'create': 'Create threshold', 'update': 'Update label and callback', 'delete': 'Remove threshold'}
+OPS = {'create': 'Create threshold', 'update': 'Update label', 'delete': 'Remove threshold'}
 MISMATCH = 'Check the account and original usage threshold in Twilio.'
 
 
@@ -118,7 +117,7 @@ class TriggerPlan:
                 return self.resource(self.sid).update(**body)
             try:
                 return self.resource.create(**body)
-            except TwilioRestException as exc:
+            except REST_ERRORS as exc:
                 # A definite rejection created nothing, so there is no UT SID
                 # to recover. A timeout or server error stays unconfirmed.
                 if 400 <= (exc.status or 0) < 500 and exc.status != 408:
@@ -138,9 +137,11 @@ class TriggerPlan:
 def fired_at(text):
     if not isinstance(text, str) or len(text) > 64:
         return None
-    for parse in (parsedate_to_datetime, datetime.fromisoformat):
+    # Python 3.10 and older do not read a trailing Z in an ISO timestamp.
+    for parse, value in ((parsedate_to_datetime, text),
+                         (datetime.fromisoformat, text.replace('Z', '+00:00'))):
         try:
-            stamp = parse(text)
+            stamp = parse(value)
             if stamp.tzinfo:
                 return stamp.astimezone(timezone.utc).replace(tzinfo=None, microsecond=0)
         except (ValueError, TypeError, OverflowError, IndexError):

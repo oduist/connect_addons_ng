@@ -220,6 +220,13 @@ class TestConference(TwilioTestCommon):
         self.api.name = self.room.name
         return ElementTree.fromstring(xml).find('Dial/Conference')
 
+    def test_operator_without_a_phone_keeps_the_ordinary_route(self):
+        self.alice.write({'client_enabled': False, 'voicemail_enabled': True, 'voicemail_prompt': 'Leave a message.'})
+        with self.assertLogs('odoo.addons.connect_twilio.models.number', 'WARNING'):
+            xml = self.number.with_user(self.webhook).route_call(self.inbound)
+        self.assertIsNotNone(ElementTree.fromstring(str(xml)).find('Record'))
+        self.assertFalse(self.rooms.search_count([('account_sid', '=', self.account)]))
+
     def _event(self, leg, event='participant-join', **extra):
         data = dict(AccountSid=self.account, FriendlyName=self.api.name, ConferenceSid=self.api.sid,
                     CallSid=leg.sid, ParticipantLabel=leg.twilio_label, StatusCallbackEvent=event)
@@ -399,6 +406,29 @@ class TestConference(TwilioTestCommon):
         self.assertFalse(self.room.consult_id)
         self.assertFalse(self.room.with_user(self.bob.user).has_access('read'))
         self.assertEqual(self.room.state, 'live')
+        self.assertFalse(self.room.issue)
+
+    def test_abandoned_call_stops_the_ringing_operator(self):
+        self._incoming()
+        self._join(self.room.customer_id)
+        agent = self.room.operator_id
+        self.assertTrue(self._event(self.room.customer_id, 'conference-end'))
+        self.assertEqual(self.room.state, 'completed')
+        canceled = [path for method, path, body in self.api.sent
+                    if method == 'POST' and body.get('Status') == 'canceled']
+        self.assertEqual(canceled, ['Calls/' + agent.sid])
+
+    def test_late_invitation_is_canceled_after_the_room_ended(self):
+        self._incoming()
+        self.api.timeout = True
+        with self.assertLogs('odoo.addons.connect_twilio.models.conference', 'WARNING'):
+            self._join(self.room.customer_id)
+        agent, late = self.room.operator_id, key('CA')
+        self._event(self.room.customer_id, 'conference-end')
+        self.assertFalse(agent.sid)
+        self.assertTrue(self.room._leg_status(agent, dict(
+            CallSid=late, AccountSid=self.account, CallStatus='ringing')))
+        self.assertIn(('POST', 'Calls/' + late, {'Status': 'canceled'}), self.api.sent)
 
     def test_end_unbridged_waiting_caller_on_agent_busy(self):
         self._incoming()
@@ -411,6 +441,27 @@ class TestConference(TwilioTestCommon):
         self.assertEqual(canceled, ['Calls/' + self.room.customer_id.sid])
         self.assertEqual(self.room.state, 'completed')
         self.assertEqual(self.room.call_id.status, 'busy')
+
+    def test_operator_ends_room_before_the_first_bridge(self):
+        self.settings.set_param('twilio_conference_outbound', True)
+        self.settings.with_user(self.alice.user).originate_call('+12025550128')
+        self.room = self.rooms.search([('account_sid', '=', self.account)], limit=1)
+        self.api.name = self.room.name
+        self._join(self.room.operator_id)
+        customer = self.room.customer_id
+        self.assertTrue(customer.sid)
+        with patch.object(type(self.room), '_end', side_effect=UserError('16001')):
+            self.room.with_user(self.alice.user).action_end()
+        self.assertEqual(self.room.state, 'completed')
+        ended = {path for method, path, body in self.api.sent
+                 if method == 'POST' and body.get('Status') in ('canceled', 'completed')}
+        self.assertEqual(ended, {'Calls/' + self.room.operator_id.sid, 'Calls/' + customer.sid})
+
+    def test_failed_end_keeps_a_connected_room(self):
+        alice = self._live()
+        with patch.object(type(self.room), '_end', side_effect=UserError('timeout')), self.assertRaises(UserError):
+            alice.action_end()
+        self.assertEqual(self.room.state, 'live')
 
     def test_outbound_sip_auto_answer(self):
         self.settings.set_param('twilio_conference_outbound', True)
@@ -645,6 +696,17 @@ class TestConference(TwilioTestCommon):
         self.assertFalse(records.media_url)
         self.assertTrue(self._recording('completed'))
         self.assertFalse(records.media_url)
+
+    def test_recording_before_conference_start_is_retried(self):
+        self._live()
+        self.room.sid = False
+        self.assertFalse(self._recording('in-progress', AccountSid=key('AC')))
+        with self.assertRaises(UserError):
+            self._recording('in-progress')
+        self.assertFalse(self.room.recording_sid)
+        self.room.sid = self.api.sid
+        self.assertTrue(self._recording('in-progress'))
+        self.assertEqual(self.room.recording_status, 'in-progress')
 
     def test_external_recording_keeps_its_bucket(self):
         self._live()
