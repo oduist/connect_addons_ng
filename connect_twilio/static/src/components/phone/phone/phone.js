@@ -968,6 +968,9 @@ export class Phone extends Component {
             this._broadcastRecordingState()
             this.notify(this.state.recordingError, {title: 'Recording', sticky: false, type: 'danger'})
             if (stopping) {
+                // The known recording may be over. Without its reference the
+                // next check can settle on "off".
+                this.state.recordingRef = ''
                 // Leave time to read the error, then ask Twilio what is recording.
                 setTimeout(() => {
                     if (this.session === session && !this.state.recordingBusy) this.syncRecordingState()

@@ -30,6 +30,9 @@ change** and verify the account, resource, dates and effect. Enable
 **Allow bulk export changes** in Twilio settings to apply the change
 within 15 minutes as the same administrator. Disable it after use.
 
+If Twilio rejects the request, the export returns to draft with the error
+code. Correct it and review again.
+
 If the response is lost, use **Read status** to find the original request.
 An unconfirmed submission holds the exact date range until reconciled.
 If no matching job is available after eight days, a fresh check retires
