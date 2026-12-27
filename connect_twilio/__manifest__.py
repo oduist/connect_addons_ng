@@ -82,6 +82,7 @@
         ],
     },
     'images': ['static/description/banner.png'],
+    'post_load': 'post_load',
     'installable': True,
     'application': False,
 }

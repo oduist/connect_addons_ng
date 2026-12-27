@@ -1003,6 +1003,8 @@ with its original query string and the unmerged POST form. A verified form
 must contain the active AccountSid. Duplicate form values and collisions
 with query parameters fail before dispatch. Invalid requests return 403.
 The JSON receipt route verifies the body hash and signed URL before parsing.
+Odoo 15 dispatches JSON bodies as JSON-RPC, so a `post_load` hook selects ordinary
+HTTP dispatch for POSTs below `/twilio/webhook/`. It does not read the body.
 `twilio_signature_mode` selects account Auth Token (default), mixed migration
 or shared keys only. `twilio_signature_algorithm` pins HMAC_SHA256 (default)
 or HMAC_SHA1. Only a missing `X-Twilio-Webhooks-Signature-Settings` permits

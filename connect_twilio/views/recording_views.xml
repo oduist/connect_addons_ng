@@ -41,9 +41,9 @@
                 <button name="action_twilio_resume_audio" type="object" string="Resume recording" groups="connect.group_user" attrs="{'invisible': ['|', ('twilio_control', '!=', 'hangup'), ('twilio_audio_paused', '=', False)]}"/>
             </xpath>
             <page name="twilio" position="inside">
-                <group name="twilio_recordings" string="Recordings" attrs="{'invisible': ['&amp;', ('twilio_root_sid', '=', False), ('recording_ids', '=', False)]}">
+                <group name="twilio_recordings" string="Recordings" attrs="{'invisible': ['&amp;', ('twilio_root_sid', '=', False), ('recording_ids', '=', [])]}">
                     <button name="action_twilio_recover_audio" type="object" string="Check recordings" groups="connect.group_admin" attrs="{'invisible': ['|', ('twilio_root_sid', '=', False), ('twilio_remote_deleted', '!=', False)]}"/>
-                    <field name="recording_ids" nolabel="1" colspan="2" readonly="1" attrs="{'invisible': [('recording_ids', '=', False)]}">
+                    <field name="recording_ids" nolabel="1" colspan="2" readonly="1" attrs="{'invisible': [('recording_ids', '=', [])]}">
                         <tree create="0" edit="0" delete="0">
                             <field name="start_time" optional="hide"/>
                             <field name="source"/>

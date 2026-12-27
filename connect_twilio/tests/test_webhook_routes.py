@@ -90,6 +90,16 @@ class TestWebhookRoutes(PatcherCase, HttpCase):
         self._post(path, form, code=403)
         self.http.assert_not_called()
 
+    def test_only_twilio_json_leaves_json_rpc_dispatch(self):
+        """Odoo 15 keeps JSON-RPC for every route outside the Twilio webhooks."""
+        headers = {'Content-Type': 'application/json'}
+        reply = self.url_open('/web/webclient/version_info', data='{"jsonrpc": "2.0", "id": 7}', headers=headers)
+        self.assertEqual(reply.json()['id'], 7)
+        # Bodies that JSON-RPC cannot read still reach the signature check.
+        for body in ('[]', '{"broken": '):
+            reply = self.url_open('/twilio/webhook/voice_message', data=body, headers=headers)
+            self.assertEqual((reply.status_code, reply.text), (403, 'Forbidden'))
+
     def test_signed_usage_threshold_retries_old_and_mismatched_firings(self):
         sid = 'UT' + uuid4().hex
         report = self.env['connect.twilio.usage.report'].create(dict(trigger_name='Spend', trigger_value='10'))
