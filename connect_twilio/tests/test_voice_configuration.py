@@ -91,6 +91,17 @@ class TestVoiceConfiguration(ProfileCommon):
         self._save(processor, 'delete')
         self.assertEqual(processor.state, 'removed')
 
+    def test_labels_and_unset_options_in_the_response_stay_compatible(self):
+        self.service.verbose = True
+        self.settings.write({'twilio_batch_mode': 'expect', 'twilio_require_redaction': True})
+        processor = self._save(self._profile('Transcription', speech_model='twilio_managed'))
+        redactor = self._save(self._profile('Redaction', redaction_fields='NAME'))
+        profile = self._save(self._profile('Recording', batch_id=processor.id, redaction_id=redactor.id))
+        self.assertEqual((processor.state, profile.state), ('ready', 'ready'))
+        profile.action_refresh()
+        self.assertEqual((profile.state, profile.batch_id, profile.redaction_id), ('ready', processor, redactor))
+        self.assertEqual(self._save(self._profile('Account')).state, 'ready')
+
     def test_redaction_etag_and_listing(self):
         profile = self._save(self._profile('Redaction', redaction_fields='NAME'))
         self.assertEqual(profile.remote_version, 1)

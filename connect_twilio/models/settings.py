@@ -292,7 +292,11 @@ class Settings(models.Model):
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user,
                 whatsapp_call=whatsapp_call, **kwargs)
-        number = strip_number(number)
+        dialed = re.sub(r'[\s().-]', '', number) if isinstance(number, str) else ''
+        # Extension 0100 is not extension 100. Only a phone number loses its leading zeros.
+        internal = (not whatsapp_call and dialed.isdecimal() and len(dialed) <= MAX_EXTEN_LEN
+                    and self.env['connect.twilio.exten'].search_count([('number', '=', dialed)], limit=1))
+        number = dialed if internal else strip_number(number)
         if not number:
             raise ValidationError('Enter a phone number to call.')
         if whatsapp_call and not re.fullmatch(r'[1-9][0-9]{6,14}', number or ''):

@@ -18,7 +18,11 @@ class TestRouting(TransactionCase):
     def test_ambiguous_lead_stays_unmatched(self):
         self._route_message(duplicate=True)
 
-    def _route_message(self, duplicate):
+    def test_ambiguous_unformatted_leads_stay_unmatched(self):
+        self.env['connect.settings'].set_param('disable_phone_format', True)
+        self._route_message(duplicate=True, lead_phone='12025550181')
+
+    def _route_message(self, duplicate, lead_phone='+12025550181'):
         account = 'AC' + '1' * 32
         sid = 'MM' + '1' * 32
         self.env['connect.settings'].set_param('account_sid', account)
@@ -28,7 +32,7 @@ class TestRouting(TransactionCase):
         customer = '+12025550181'
         if duplicate:
             for company in (self.env.company, self.env['res.company'].create({'name': 'Second office'})):
-                self.env['crm.lead'].create({'name': 'Example', 'company_id': company.id, 'phone': customer})
+                self.env['crm.lead'].create({'name': 'Example', 'company_id': company.id, 'phone': lead_phone})
         params = dict(MessageSid=sid, AccountSid=account, From=customer, To=number.phone_number,
                       SmsStatus='received', NumMedia='2', Body='Request')
         for index in range(2):

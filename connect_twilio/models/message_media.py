@@ -130,6 +130,14 @@ class TwilioMessageMedia(models.Model):
                 'mimetype': mime if mime in TYPES else False, 'state': 'pending' if pending else 'blocked',
             })
 
+    def _lock_files(self):
+        """Wait for a running download before a remote removal that cannot be repeated."""
+        if self:
+            self.flush_recordset()
+            self.env.cr.execute('SELECT id FROM connect_twilio_message_media WHERE id IN %s ORDER BY id FOR UPDATE',
+                                (tuple(self.ids),))
+            self.invalidate_recordset()
+
     def _remote(self):
         self.ensure_one()
         message = self.message_id
@@ -243,6 +251,7 @@ class TwilioMessageMedia(models.Model):
         self.ensure_one()
         require_admin(self)
         self.message_id._twilio_removal_check()
+        self._lock_files()
         _, resource, _ = self._remote()
         if not request('media deletion', resource.delete):
             raise UserError('Twilio did not confirm media deletion.')
