@@ -4,6 +4,7 @@ const { Component } = owl;
 const { useRef } = owl.hooks;
 const { useState } = owl.hooks;
 const { xml } = owl.tags;
+import { useEffect } from "@web/core/utils/hooks"
 import { registry } from "@web/core/registry"
 import { useService } from "@web/core/utils/hooks"
 import { standardFieldProps, registerField } from "@connect/utils/fields"
@@ -23,6 +24,11 @@ class SenderVerification extends Component {
         this.orm = useService("orm")
         this.code = useRef("code")
         this.state = useState({ valid: false, busy: false })
+        // The pager reuses this component. A code belongs to one sender only.
+        useEffect(() => {
+            this.code.el.value = ""
+            this.state.valid = false
+        }, () => [this.props.record.resId])
     }
 
     validate() {

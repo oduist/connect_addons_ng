@@ -3,6 +3,7 @@
 const { Component } = owl;
 const { useState } = owl.hooks;
 const { xml } = owl.tags;
+import { useEffect } from "@web/core/utils/hooks"
 import { registry } from "@web/core/registry"
 import { useService } from "@web/core/utils/hooks"
 import { standardFieldProps, registerField } from "@connect/utils/fields"
@@ -21,6 +22,8 @@ class Consult extends Component {
     setup() {
         this.orm = useService("orm")
         this.state = useState({ extension: "", busy: false })
+        // The pager reuses this component for the next conference.
+        useEffect(() => { this.state.extension = "" }, () => [this.props.record.resId])
     }
 
     get canDial() {

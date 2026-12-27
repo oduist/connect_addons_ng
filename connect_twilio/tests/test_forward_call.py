@@ -288,6 +288,26 @@ class TestTwilioForwardCall(TransactionCase):
                     'channel_sid': 'CAMINE', 'number': '100',
                 })
 
+    def test_whatsapp_call_stays_connected(self):
+        """The routing application would announce a refusal and hang up."""
+        captured = {}
+        self._live_call().call.call_type = 'whatsapp'
+        with self.assertRaises(UserError):
+            client = self._mock_client(captured)
+            with patch.object(type(self.Settings), 'get_client', return_value=client):
+                self.env['connect.channel'].with_user(self.owner_user).forward_softphone_call({
+                    'provider': 'twilio', 'channel_sid': 'CAMINE', 'number': '100'})
+        self.assertNotIn('twiml', captured)
+
+    def test_transfer_back_rings_the_first_colleague_again(self):
+        self.connect_user.client_enabled = True
+        mine = self._live_call()
+        request = {'CallSid': 'CAOTHER', 'Caller': '+15552222222'}
+        self.assertIn('<Client', self.connect_user.render(request))
+        self._forward({})
+        self.assertFalse(self.env['connect.twilio.user_callflow_call'].search([('call', '=', mine.call.id)]))
+        self.assertIn('<Client', self.connect_user.render(request))
+
     def test_route_call_prefers_forward_to_over_the_original_destination(self):
         """A forwarded leg routes to the target, not to where it was going."""
         exten = self.env['connect.twilio.exten'].with_context(

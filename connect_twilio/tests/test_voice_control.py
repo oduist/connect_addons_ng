@@ -209,6 +209,20 @@ class TestVoiceControl(TwilioTestCommon):
         self.client.calls.list.assert_called_with(parent_call_sid=ROOT, limit=101)
         self.remote.update.assert_not_called()
 
+    def test_recovery_links_a_child_saved_beside_its_root(self):
+        """Concurrent callbacks can store both final legs without a link."""
+        root = self._originate()
+        child = self.channels.create({
+            'sid': CHILD, 'parent_sid': ROOT, 'status': 'completed', 'twilio_account_sid': ACCOUNT,
+            'technical_direction': 'outbound-dial', 'called': '+12025550128'})
+        root.with_context(tracking_disable=True).status = 'completed'
+        self.assertFalse(child.call)
+        self.remote.fetch.return_value = snapshot('completed')
+        self.client.calls.list.return_value = [snapshot('completed', CHILD, ROOT)]
+        root.call.action_twilio_refresh()
+        self.assertEqual((child.call, child.parent_channel), (root.call, root))
+        self.assertTrue(root.twilio_registered)
+
     def test_amd_and_child_before_root(self):
         data = dict(AccountSid=ACCOUNT, CallSid=CHILD, AnsweredBy='machine_end_beep',
                     MachineDetectionDuration='2140')

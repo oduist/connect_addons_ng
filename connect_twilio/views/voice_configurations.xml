@@ -50,7 +50,7 @@
                             <field name="account_sid"/>
                             <field name="region"/>
                             <field name="remote_id" attrs="{'invisible': [('remote_id', '=', False)]}"/>
-                            <field name="remote_version" attrs="{'invisible': [('remote_version', '=', False)]}"/>
+                            <field name="remote_version" attrs="{'invisible': [('remote_version', 'in', [False, 0])]}"/>
                             <field name="remote_checked" attrs="{'invisible': [('remote_checked', '=', False)]}"/>
                             <field name="current_default" attrs="{'invisible': [('kind', '!=', 'Client')]}"/>
                         </group>
@@ -155,7 +155,7 @@
                 <field name="twilio_batch_error" attrs="{'invisible': [('twilio_batch_error', '=', False)]}"/>
             </field>
             <button name="get_transcript" position="attributes">
-                <attribute name="attrs">{'invisible': ['&amp;', ('twilio_batch_state', '!=', False), ('twilio_batch_state', '!=', 'text')]}</attribute>
+                <attribute name="twilio_hide_batch">['&amp;', ('twilio_batch_state', '!=', False), ('twilio_batch_state', '!=', 'text')]</attribute>
             </button>
             <page name="twilio_results" position="before">
                 <page name="twilio_batch" string="Batch transcription" groups="connect.group_admin" attrs="{'invisible': ['|', ('twilio_audio_state', 'not in', ['available', 'redacted']), ('twilio_audio_deleted', '!=', False)]}">

@@ -101,6 +101,23 @@ class TestWhatsAppIdentity(TwilioTestCommon):
         self.assertEqual(ctx['default_phone'], self.external)
         self.assertEqual(ctx['default_res_id'], self.partner.id)
 
+    def test_first_message_from_a_new_contact_is_linked_to_that_contact(self):
+        msg = self.receive('SMnewcontact', fixture_number(84))
+        self.assertEqual(msg.res_model, 'res.partner')
+        self.assertEqual(msg.partner.id, msg.res_id)
+        mail = self.env['mail.message'].search([('connect_message', '=', msg.id)], limit=1)
+        self.assertEqual(mail.author_id, msg.partner)
+
+    def test_request_prefers_the_template_of_the_original_sender(self):
+        self.contact.sid = False
+        generic, own = self.contact.copy(), self.contact.copy({'sender_id': self.sender.id})
+        for template, digit in ((generic, '7'), (own, '8')):
+            template.with_context(skip_check=True).write({
+                'sid': 'HX' + digit * 32, 'twilio_account_sid': self.account})
+        hidden = self.receive('SMhidden', self.external, ExternalUserId=self.external)
+        ctx = hidden.with_user(self.user).action_twilio_request_contact()['context']
+        self.assertEqual(ctx['default_content_template_id'], own.id)
+
     def test_unsigned_and_other_business_never_supply_aliases(self):
         self.outgoing(self.customer, self.partner)
         self.receive('SMunverified', ExternalUserId=self.external, trusted=False)

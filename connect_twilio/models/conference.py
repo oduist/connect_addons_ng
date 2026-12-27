@@ -388,7 +388,11 @@ class Conference(models.Model):
             return
         self._mark_left(leg, status)
         if leg == self.consult_id:
-            self.write({'consult_id': False, 'cancel_consult': False})
+            values = {'consult_id': False, 'cancel_consult': False}
+            if self.cancel_consult:
+                # The cancellation is done. Drop its "stop speaking" warning.
+                values['issue'] = False
+            self.write(values)
             self._after_commit(self._resume_checked.__func__)
         elif leg == self.supervisor_id:
             self.write({'supervisor_id': False, 'supervision': False})

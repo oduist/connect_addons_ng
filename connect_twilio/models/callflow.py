@@ -204,8 +204,7 @@ class CallFlow(models.Model):
         if callflows:
             callerId = request.get('Caller') or request.get('From') or ''
             if callerId.startswith('sip:') or callerId.startswith('client:'):
-                callerId = self.env['connect.twilio.outgoing_callerid'].sudo().search(
-                    [('is_default', '=', True)], limit=1).number
+                callerId = self.env['connect.twilio.outgoing_callerid'].sudo()._active().number
                 if not callerId:
                     response = VoiceResponse()
                     response.say('You must configure a default number for caller ID!')
