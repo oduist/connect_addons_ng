@@ -138,6 +138,8 @@ Odoo sends a fixed instruction to offer a message without disclosing the
 employee's decision. For diagnostics, open the call's **Telnyx** tab and
 check **Keypad confirmation** and **Invited employee**. If the connection
 is unconfirmed, check participant activity in Telnyx before taking action.
+If the employee hangs up while Odoo is connecting the caller, the caller
+hears a short apology and the call ends. The status shows **Unavailable**.
 An explicit busy response shows **Busy**, a failed line shows
 **Unavailable**, and a ring timeout shows **No response**. **Declined**
 means the employee pressed 2. The caller hears the same offer to leave

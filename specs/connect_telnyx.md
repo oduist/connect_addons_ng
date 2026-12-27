@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Telnyx
 - **Technical:** `connect_telnyx`
-- **Version:** 20.0.1.6.33
+- **Version:** 20.0.1.6.34
 - **Depends:** `connect`
 - **Python deps:** `telnyx`, `PyNaCl` (imports as `nacl`)
 - **Application:** False
@@ -274,6 +274,10 @@ message and `trigger_response` on the live customer leg. Keep the final
 administrators. The protected `telnyx_keypad_data` and
 `telnyx_keypad_deadline` expire with the transfer. The consultation
 expiry job checks uncertain joins against conference participants.
+If the employee leaves after the redirect but before the customer joins,
+the assistant is already gone. Speak a short apology on the customer leg
+and hang up. Use the conference events, the employee leg status or, when
+callbacks were lost, the participant list and the employee call resource.
 Replayed acceptance before the employee joins returns the same room and
 deadline. Suspend tool and variable access on redirect or an uncertain
 join. Set the assistant end timestamp when the customer joins even if
@@ -331,7 +335,8 @@ phones at `sip:<extension>@<subdomain>.sip.telnyx.com`.
 
 Caller personalization performs a strict raw/E.164 lookup. A name is exposed
 only when exactly one partner matches; multiple matches set the dynamic result
-to ambiguous and expose no identity. The receptionist policy requires verbal
+to ambiguous and expose no identity. On an outgoing call to a shared number,
+keep the contact stored on the call while it still matches that number. The receptionist policy requires verbal
 confirmation of a single candidate before treating the identity as verified,
 requires qualification of the call before any transfer, and begins in the
 selected contact/fallback language before following an allowed caller language
@@ -777,6 +782,8 @@ click-to-call channel to its call before the first parent status. Use
 the recorded origin and capture policy without assigning a synthetic
 status or duration. Subsequent events reuse that call. Duplicate SIP
 initiation and initiation after parent hangup do not ring the desktop.
+Every Dial to an employee phone requests `initiated`, so alerts, live calls
+and queue occupancy do not wait for the answer or the end of ringing.
 Late failed queue legs notify only newly affected recipients.
 An answered queue Dial takes precedence over late failed siblings in
 the final call result. Reconcile the winner by exact Dial SID. An early
@@ -1648,7 +1655,7 @@ Creating a quote never submits an order. A worker commits a claim in a separate 
 before the one purchase or advanced-order POST. Recovery only checks the
 order ID or matches its unique customer reference. A partial result retains
 per-line state. An omitted number keeps its lock until explicitly resolved.
-Telnyx reports `cancelled` on number orders and their numbers after a portal
+Telnyx can report `cancelled` or `deleted` on number orders and their numbers after a portal
 cancellation or an expired requirements deadline. Settle those lines as failed
 and release their locks. Keep the carrier status on the order.
 While a special request has fewer lines and linked orders than requested
@@ -3080,7 +3087,7 @@ WhatsApp templates have no external approval. The composer verifies its saved
 preview against current template text. Verify subscriber changes, reservation
 responses and linked purchases before accepting them as confirmed.
 
-Personal device attempts inherit the parent recording policy and reuse the pending forwarded attempt on replay. Parallel Ring Users uses the same delayed registration window as a queue. An owned TeXML application cannot be reassigned by name.
+Personal device attempts inherit the parent recording policy and reuse the pending forwarded attempt on replay. Parallel Ring Users uses the same delayed registration window as a queue. An owned TeXML application cannot be reassigned by name. A remote application with the same name is adopted only without a voice URL or when its voice URL uses this database's host.
 
 An ambiguous scheduled deletion keeps the event and spending reservation for review. Error envelopes cannot verify catalog prices, balances, routing or port changes.
 

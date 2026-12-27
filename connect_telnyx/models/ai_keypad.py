@@ -34,6 +34,7 @@ RETURN_MESSAGE = (
     'asking result. Do not check again or ask the caller to wait. Your next words to the caller '
     'must say that the person is unavailable and offer to take a message. Do not disclose why.'
 )
+FAILED_MESSAGE = 'Sorry, I could not connect your call. Goodbye!'
 
 
 def _gpt_live(model):
@@ -420,6 +421,36 @@ class Call(models.Model):
             # second join or a participant check can still confirm the bridge.
             _logger.warning('Awaiting confirmation of keypad transfer for call %s', self.id)
 
+    def _fail_keypad_join(self, *, caller_left=False):
+        """The redirect replaced the assistant, so nobody else can answer the caller."""
+        data = self.telnyx_keypad_data
+        self._finish_keypad('unavailable')
+        self._store_voice_state(telnyx_ai_ended_at=self.telnyx_ai_ended_at or fields.Datetime.now())
+        root = self.channels.filtered(lambda channel: channel.sid == data['root'])
+        if caller_left or root.status in CALL_END_STATUSES:
+            return
+        settings = self.env['connect.settings']
+        response = VoiceResponse()
+        response.say(FAILED_MESSAGE)
+        response.pause(length=1)
+        response.hangup()
+        try:
+            settings._telnyx_api_request(
+                'POST', self._keypad_path() + '/Calls/' + quote(data['root'], safe=''),
+                payload={'Texml': settings.telnyx_apply_system_voice(str(response))},
+                idempotency_key=self._keypad_command('failed'), timeout=4)
+        except UserError:
+            _logger.warning('Could not confirm the failed transfer message for call %s', self.id)
+
+    def _keypad_peer_ended(self, data):
+        try:
+            result = self.env['connect.settings']._telnyx_api_request(
+                'GET', self._keypad_path() + '/Calls/' + quote(data['peer'], safe=''), timeout=4)
+        except UserError:
+            return False
+        return (isinstance(result, dict) and result.get('sid') == data['peer']
+                and result.get('status') in CALL_END_STATUSES)
+
     def _keypad_connected(self):
         now = fields.Datetime.now()
         self._store_voice_state(telnyx_keypad_state='connected',
@@ -459,8 +490,10 @@ class Call(models.Model):
               or (event == 'participant-leave' and sid in (data['root'], data['peer']))):
             if state == 'connected':
                 self._finish_keypad('ended')
-            elif state == 'waiting' or state in BRIDGING:
+            elif state == 'waiting':
                 self._finish_keypad('unavailable', notify=True)
+            elif state in BRIDGING:
+                self._fail_keypad_join(caller_left=event == 'participant-leave' and sid == data['root'])
 
     def _on_keypad_event(self, stage, params):
         if not self or not self._telnyx_signed_event():
@@ -483,6 +516,8 @@ class Call(models.Model):
                 if self.telnyx_keypad_state in PENDING:
                     outcome = {'busy': 'busy', 'failed': 'unavailable'}.get(params['CallStatus'], 'unanswered')
                     self._finish_keypad(outcome, notify=True)
+                elif self.telnyx_keypad_state in BRIDGING:
+                    self._fail_keypad_join()
                 elif self.telnyx_keypad_state == 'connected':
                     self._finish_keypad('ended')
         return False
@@ -522,9 +557,13 @@ class Call(models.Model):
             self._keypad_connected()
         elif len(parties) == 1 and live == {data['peer']}:
             self._finish_keypad('unavailable', notify=True, release=True)
+        elif len(parties) == 1 and live == {data['root']}:
+            self._fail_keypad_join()
         elif self.telnyx_keypad_state == 'joining':
             self._store_voice_state(telnyx_keypad_state='unknown',
                                     telnyx_keypad_deadline=fields.Datetime.now() + timedelta(seconds=30))
+        elif self._keypad_peer_ended(data):
+            self._fail_keypad_join()
         else:
             self._finish_keypad('unknown')
 

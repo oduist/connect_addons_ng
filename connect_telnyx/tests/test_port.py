@@ -110,6 +110,13 @@ class TestNumberPort(TelnyxTestCommon):
         with self.assertRaises(AccessError):
             self.port.event_ids[0].write({'label': 'Changed'})
 
+    def test_rejected_requirement_is_counted_as_open(self):
+        self.order['requirements'] = [
+            {'required': True, 'missing': False, 'requirement_status': status}
+            for status in ('requirement-info-exception', 'requirement-info-under-review', 'approved')]
+        self.port.action_refresh()
+        self.assertEqual(self.port.missing, 1)
+
     def test_cancelled_case_keeps_history_and_releases_phone_for_new_order(self):
         self.order['status'] = {'value': 'cancelled'}
         self.port.action_refresh()
