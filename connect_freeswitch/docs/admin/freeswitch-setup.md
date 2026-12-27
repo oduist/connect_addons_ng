@@ -186,7 +186,7 @@ The pinned FreeSWITCH image restricts the plain-HTTP backend to
 `127.0.0.1:8080`. Traefik shares the host network namespace and is the only
 public route to it.
 
-When configured, Odoo automatically sends `sofia profile external restart reloadxml` to FreeSWITCH whenever SIP gateways are created, modified, or deleted. This ensures FreeSWITCH picks up gateway changes immediately without manual intervention.
+When configured, Odoo automatically sends `sofia profile external restart reloadxml` to FreeSWITCH whenever SIP gateways are created, modified, or deleted. Changing only **Inbound IPs** reloads the ACL and leaves the profile running. This ensures FreeSWITCH picks up gateway changes immediately without manual intervention.
 
 #### Checking server status
 

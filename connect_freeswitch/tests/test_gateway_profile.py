@@ -130,6 +130,16 @@ class TestGatewaySofiaReload(TransactionCase):
             self.env.cr.postcommit.run()
             self.assertIn(("sofia", "status profile external"), calls)
 
+    def test_inbound_ips_edit_keeps_the_profile_running(self):
+        calls, patcher = self._patch_api("OK")
+        with patcher:
+            gw = self.Gateway.create({"name": "gw5", "proxy": "sip.example.com"})
+            self.env.cr.postcommit.run()
+            calls.clear()
+            gw.write({"inbound_ips": "185.3.68.0/24"})
+            self.env.cr.postcommit.run()
+        self.assertEqual(calls, [("reloadacl", "")])
+
     def test_unlink_defers_reload_to_postcommit(self):
         calls, patcher = self._patch_api("Invalid Profile!")
         with patcher:

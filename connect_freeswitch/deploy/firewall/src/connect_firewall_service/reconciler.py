@@ -70,10 +70,20 @@ def _split_by_family(rows: list) -> tuple[list, list]:
 
 def _sync_list(base_set: str, rows: list) -> tuple[int, int]:
     """Reconcile both family sets of a whitelist/blacklist pair."""
-    v4, v6 = _split_by_family(rows)
-    a4, r4 = ipset_manager.replace_contents(base_set, v4)
-    a6, r6 = ipset_manager.replace_contents(base_set + IPV6_SET_SUFFIX, v6)
-    return a4 + a6, r4 + r6
+    added = removed = 0
+    errors = []
+    for suffix, entries in zip(("", IPV6_SET_SUFFIX), _split_by_family(rows)):
+        try:
+            a, r = ipset_manager.replace_contents(base_set + suffix, entries)
+        except RuntimeError as exc:
+            # A refused entry must not stop the other family.
+            errors.append(str(exc))
+        else:
+            added += a
+            removed += r
+    if errors:
+        raise RuntimeError("; ".join(errors))
+    return added, removed
 
 
 def _install_baseline(settings: ServiceSettings) -> None:
@@ -212,14 +222,22 @@ class Reconciler:
         return rows
 
     async def _sync_lists(self, scope: str) -> None:
-        if scope in ("all", "whitelist"):
-            wl = await self._get_list("/whitelist")
-            added, removed = _sync_list(IPSET_WHITELIST, wl)
-            logger.info("whitelist sync: +%s -%s", added, removed)
-        if scope in ("all", "blacklist"):
-            bl = await self._get_list("/blacklist")
-            added, removed = _sync_list(IPSET_BLACKLIST, bl)
-            logger.info("blacklist sync: +%s -%s", added, removed)
+        errors = []
+        for name, base_set in (
+            ("whitelist", IPSET_WHITELIST), ("blacklist", IPSET_BLACKLIST),
+        ):
+            if scope not in ("all", name):
+                continue
+            rows = await self._get_list("/" + name)
+            try:
+                added, removed = _sync_list(base_set, rows)
+            except RuntimeError as exc:
+                # Still apply the other list; reported to the caller below.
+                errors.append(str(exc))
+            else:
+                logger.info("%s sync: +%s -%s", name, added, removed)
+        if errors:
+            raise RuntimeError("; ".join(errors))
 
     async def run(self) -> None:
         """Reconciler main loop — periodic + on-demand syncs."""
