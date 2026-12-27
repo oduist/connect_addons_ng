@@ -1087,6 +1087,15 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
             active_model=contact._name, active_id=contact.id, default_phone=contact.mobile)
         self.assertEqual(wizard.default_get(['phone', 'res_model', 'res_id'])['phone'], '+33612345678')
 
+    def test_rcs_widget_keeps_the_number_of_a_lead(self):
+        if 'crm.lead' not in self.env:
+            self.skipTest('CRM is optional')
+        lead = self.env['crm.lead'].create({
+            'name': 'French lead', 'country_id': self.env.ref('base.fr').id, 'phone': '0612345678'})
+        wizard = self.env['connect.telnyx.rcs_composer'].sudo().with_context(
+            active_model=lead._name, active_id=lead.id, default_phone='0612345678')
+        self.assertEqual(wizard.default_get(['phone'])['phone'], '+33612345678')
+
     def test_database_error_in_chat_notes_keeps_the_transaction_usable(self):
         partner = self.env['res.partner'].create({'name': 'Chat note error'})
 

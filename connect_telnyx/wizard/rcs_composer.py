@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from odoo.addons.connect.compat import check_access
+from odoo.addons.connect.compat import check_access, sanitized_phone
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 
@@ -87,7 +87,7 @@ class TelnyxRcsComposer(models.TransientModel):
                     phone = rec.phone_sanitized
             if phone:
                 country = self.env['connect.user']._telnyx_document_country(rec, phone)
-                phone = rec._phone_format(number=phone, country=country)
+                phone = sanitized_phone(rec, phone, country) or False
         except (AccessError, ValidationError):
             raise
         except (AttributeError, ValueError):

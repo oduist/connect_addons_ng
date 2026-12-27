@@ -529,7 +529,7 @@ class ChargeCall(models.Model):
         epoch = fields.Datetime.to_datetime('1970-01-01')
         legs = legs.sorted(key=lambda leg: (leg.telnyx_fee_complete, leg.telnyx_fee_checked or epoch, leg.id))
         self._reconcile_legs(legs[:6])
-        return {'type': 'ir.actions.client', 'tag': 'soft_reload'}
+        return {'type': 'ir.actions.client', 'tag': 'connect_telnyx.soft_reload'}
 
     @api.model
     def telnyx_fetch_call_prices_batch(self):
