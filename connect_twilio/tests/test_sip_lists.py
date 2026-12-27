@@ -27,6 +27,7 @@ class ListsHTTP:
         self.rows = {IP: dict(account_sid=ACCOUNT, sid=IP, friendly_name='Main office', ip_address='192.0.2.0',
                               ip_access_control_list_sid=LIST, cidr_prefix_length=28)}
         self.linked = self.direct = self.trunk = self.lost = False
+        self.reject = None
         self.timeout = self.incomplete = self.noop = False
         self.changes = []
         self.visits = []
@@ -37,6 +38,8 @@ class ListsHTTP:
         data = kwargs.get('data') or {}
         if method != 'GET':
             self.changes.append((method, path, data))
+            if self.reject:
+                return response({'code': self.reject[1], 'message': 'secret'}, self.reject[0])
         if path == LISTS + '.json':
             if method == 'POST':
                 self.row = dict(account_sid=ACCOUNT, sid=LIST, friendly_name=data['FriendlyName'])
@@ -228,6 +231,17 @@ class TestSipLists(TwilioTestCommon):
         self.rec.action_refresh()
         self._review('retire').action_apply()
         self.assertEqual(self.rec.state, 'removed')
+
+    def test_rejected_change_can_be_corrected(self):
+        self._link()
+        self.api.reject = (400, 21409)
+        with self.assertRaisesRegex(UserError, r'rejected the change \(21409\)') as error:
+            self._review('save', name='Refused').action_apply()
+        self.assertNotIn('secret', str(error.exception))
+        self.assertNotEqual(self.rec.state, 'uncertain')
+        self.api.reject = (409, 20409)
+        self._review('save', name='Refused').action_apply()
+        self.assertEqual(self.rec.state, 'uncertain')
 
     def test_unnamed_address_can_be_changed(self):
         self.api.rows[IP]['friendly_name'] = None

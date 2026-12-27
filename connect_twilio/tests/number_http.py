@@ -17,6 +17,7 @@ class NumberHTTP:
         self.prefix = '/2010-04-01/Accounts/%s/' % account
         self.calls = []
         self.timeout = self.lost_get = self.failed_page = False
+        self.reject = None
         self.rate = '1.0500'
         self.available = dict(phone_number=phone, iso_country='US', beta=False, address_requirements='none',
                               locality='Washington', capabilities=dict(voice=True, sms=True, mms=False, fax=False))
@@ -76,6 +77,8 @@ class NumberHTTP:
             return response({'assigned_add_ons': self.addons})
         if not route.startswith('IncomingPhoneNumbers'):
             raise AssertionError(route)
+        if method != 'GET' and self.reject:
+            return response({'code': self.reject[1], 'message': 'sensitive'}, self.reject[0])
         if method == 'POST':
             if self.owned:
                 raise AssertionError('Duplicate purchase')
