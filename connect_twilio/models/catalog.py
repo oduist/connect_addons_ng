@@ -9,7 +9,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from psycopg2 import sql
 
 from .content_types import initial_values
-from .message_content_template import approval_values, utc
+from .message_content_template import approval_updates, utc
 from .twilio_api import account_sid, messaging_client, read_pages, require_admin, revision, valid_sid
 from .whatsapp import is_phone
 
@@ -206,7 +206,7 @@ class Catalog:
                 self._line('Unknown language', 'Content template', row.sid)
                 continue
             channel = (row.approval_requests or {}).get('whatsapp') or {}
-            metadata = approval_values(channel)
+            metadata = approval_updates(channel)
             metadata.update(sid=row.sid, date_created=utc(row.date_created), date_updated=utc(row.date_updated))
             initial = initial_values(row, language)
             if not initial:

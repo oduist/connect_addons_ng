@@ -1,6 +1,7 @@
 """Catalog and routing against the real Twilio SDK with local HTTP responses."""
 
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
@@ -584,6 +585,22 @@ class TestCatalog(TwilioTestCommon):
         self.settings.action_twilio_compare_route()
         self._apply_route()
         self.assertEqual(self.api.changes[1][2], {'VoiceRegion': 'us1'})
+
+    def test_upgraded_domain_is_bound_to_its_account(self):
+        domain = self._domain()
+        domain._bind_domain(SimpleNamespace(account_sid=ACCOUNT, sid=DOMAIN, domain_name=domain.domain_name),
+                            ACCOUNT, LIST)
+        self.env['base'].flush()
+        self.env.cr.execute('UPDATE connect_twilio_domain SET twilio_account_sid = NULL WHERE id = %s', [domain.id])
+        self.env.cache.invalidate()
+        with patch.dict(self.api.sip, account_sid=OTHER), self.assertRaises(ValidationError):
+            domain.action_twilio_link_domain()
+        self.assertFalse(domain.twilio_account_sid)
+        domain.action_twilio_link_domain()
+        self.assertEqual((domain.sid, domain.twilio_account_sid, domain.cred_list_sid), (DOMAIN, ACCOUNT, LIST))
+        self.assertFalse(self.api.changes)
+        with self.assertRaises(ValidationError):
+            domain.action_twilio_link_domain()
 
     def test_explicit_domain_creation_never_switches_region(self):
         domain = self._domain()

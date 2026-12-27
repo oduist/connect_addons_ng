@@ -844,6 +844,9 @@ export class Phone extends Component {
     // answer, so the button never flickers back to idle during the ring.
     async syncRecordingState({attempts = 40, delay = 1500} = {}) {
         const session = this.session
+        // The answer to a click is newer than any state read before it.
+        const toggles = this.recordingToggles
+        const superseded = () => this.session !== session || this.recordingToggles !== toggles
         for (let attempt = 0; attempt < attempts; attempt++) {
             if (attempt) {
                 await new Promise((resolve) => setTimeout(resolve, delay))
@@ -851,7 +854,7 @@ export class Phone extends Component {
             // The call may have ended while we were waiting; endCall() owns the
             // reset in that case, so leave its state alone. A new call runs its
             // own sync, so this one must not touch it either.
-            if (this.session !== session || this.state.phone_status !== this.status.accepted) {
+            if (superseded() || this.state.phone_status !== this.status.accepted) {
                 return
             }
             if (!this.getLiveChannelSid()) {
@@ -863,7 +866,7 @@ export class Phone extends Component {
                     'get_softphone_recording_state',
                     [this._recordingPayload()]
                 )
-                if (this.session !== session) return
+                if (superseded()) return
                 // "off" with no reference is not an answer yet, it is Twilio
                 // saying the recording has not appeared -- which is the normal
                 // case for the whole ring. Applying it would undo the
@@ -878,7 +881,7 @@ export class Phone extends Component {
                 this._broadcastRecordingState()
                 return
             } catch (error) {
-                if (this.session !== session) return
+                if (superseded()) return
                 // "Active call was not found" just means the webhook has not
                 // landed yet, so keep trying and only surface the last failure.
                 if (attempt < attempts - 1) {
@@ -891,7 +894,7 @@ export class Phone extends Component {
                 return
             }
         }
-        if (this.session !== session || this.state.phone_status !== this.status.accepted) {
+        if (superseded() || this.state.phone_status !== this.status.accepted) {
             return
         }
         // Out of attempts without Twilio ever reporting a recording.
@@ -946,9 +949,12 @@ export class Phone extends Component {
             return
         }
         const session = this.session
-        const action = this.isRecordingOn() ? 'stop_softphone_recording' : 'start_softphone_recording'
+        const stopping = this.isRecordingOn()
+        const action = stopping ? 'stop_softphone_recording' : 'start_softphone_recording'
+        this.recordingToggles = (this.recordingToggles || 0) + 1
         this.state.recordingBusy = true
-        this.state.recordingState = this.isRecordingOn() ? 'stopping' : 'starting'
+        this.state.recordingError = ''
+        this.state.recordingState = stopping ? 'stopping' : 'starting'
         this._broadcastRecordingState()
         try {
             const result = await this.orm.call(
@@ -961,11 +967,19 @@ export class Phone extends Component {
             this._broadcastRecordingState()
         } catch (error) {
             if (this.session !== session) return
-            this.state.recordingState = 'error'
+            // A failed stop leaves the recording running. The next click must
+            // stop it, not start a second one.
+            this.state.recordingState = stopping ? 'on' : 'error'
             this.state.recordingError = error.data?.message || error.message || String(error)
             this.state.recordingBusy = false
             this._broadcastRecordingState()
             this.notify(this.state.recordingError, {title: 'Recording', sticky: false, type: 'danger'})
+            if (stopping) {
+                // Leave time to read the error, then ask Twilio what is recording.
+                setTimeout(() => {
+                    if (this.session === session && !this.state.recordingBusy) this.syncRecordingState()
+                }, 5000)
+            }
         }
     }
 
