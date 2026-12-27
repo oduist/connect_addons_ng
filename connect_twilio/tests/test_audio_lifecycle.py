@@ -1,5 +1,6 @@
 from unittest.mock import patch
 
+from odoo.addons.connect import compat
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged
 
@@ -79,6 +80,42 @@ class TestAudioLifecycle(AudioCommon):
         self.assertTrue(rec.twilio_audio_deleted)
         with self.assertRaises(UserError):
             rec.sync()
+
+    def test_empty_voicemail_gives_way_to_a_message(self):
+        empty = 'RE' + '1' * 32
+        self.assertTrue(self.webhook._twilio_completion(
+            dict(self.form, RecordingSid=empty, RecordingStatus='absent'), voicemail=True))
+        self.assertEqual(self.call.twilio_voicemail_sid, empty)
+        self._record(True, source='RecordVerb')
+        self.assertEqual(self.call.twilio_voicemail_sid, self.sid)
+        self.assertEqual(self.call.voicemail_url, self.url)
+        self.webhook._twilio_completion(
+            dict(self.form, RecordingSid='RE' + '2' * 32, RecordingStatus='absent'), voicemail=True)
+        self.assertEqual(self.call.voicemail_url, self.url)
+
+    def test_missing_audio_does_not_hide_an_earlier_recording(self):
+        rec = self._record()
+        self.webhook.on_recording_status(
+            dict(self.form, RecordingSid='RE' + '1' * 32, RecordingStatus='absent'))
+        self.assertEqual(len(self.call.recording_ids), 2)
+        compat.invalidate_recordset(self.call, ['recording', 'recording_widget'])
+        self.assertEqual(self.call.recording, rec)
+        self.assertTrue(self.call.recording_widget)
+
+    def test_voicemail_recipient_does_not_get_a_colleagues_recording(self):
+        self.call.write({'called_users': [(4, self.other.id)], 'voicemail_url': self.url,
+                         'twilio_voicemail_sid': self.sid})
+        self.records.create({'call': self.call.id, 'sid': 'RE' + '1' * 32, 'media_url': self.url})
+        clip = self.records.create({'call': self.call.id, 'sid': self.sid, 'media_url': self.url,
+                                    'called_user': self.other.id, 'twilio_voicemail': True})
+        self.env['base'].flush()
+        self.env.cache.invalidate()
+        call = self.call.with_user(self.other)
+        # The voicemail player checks the clip with sudo before the card is read.
+        self.assertTrue(call.voicemail_widget)
+        self.assertFalse(call.recording_widget)
+        self.assertFalse(call.recording)
+        self.assertEqual(call.recording_ids, clip)
 
     def test_s3_copy_survives_removal_and_cannot_rebind(self):
         self.settings.write({'aws_s3_bucket_prefix': 'audio-', 'aws_s3_bucket': 'example'})

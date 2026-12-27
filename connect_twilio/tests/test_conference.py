@@ -414,6 +414,27 @@ class TestConference(TwilioTestCommon):
         self.assertEqual(self.room.state, 'completed')
         self.assertEqual(self.room.call_id.status, 'busy')
 
+    def test_operator_ends_room_before_the_first_bridge(self):
+        self.settings.set_param('twilio_conference_outbound', True)
+        self.settings.with_user(self.alice.user).originate_call('+12025550128')
+        self.room = self.rooms.search([('account_sid', '=', self.account)], limit=1)
+        self.api.name = self.room.name
+        self._join(self.room.operator_id)
+        customer = self.room.customer_id
+        self.assertTrue(customer.sid)
+        with patch.object(type(self.room), '_end', side_effect=UserError('16001')):
+            self.room.with_user(self.alice.user).action_end()
+        self.assertEqual(self.room.state, 'completed')
+        ended = {path for method, path, body in self.api.sent
+                 if method == 'POST' and body.get('Status') in ('canceled', 'completed')}
+        self.assertEqual(ended, {'Calls/' + self.room.operator_id.sid, 'Calls/' + customer.sid})
+
+    def test_failed_end_keeps_a_connected_room(self):
+        alice = self._live()
+        with patch.object(type(self.room), '_end', side_effect=UserError('timeout')), self.assertRaises(UserError):
+            alice.action_end()
+        self.assertEqual(self.room.state, 'live')
+
     def test_outbound_sip_auto_answer(self):
         self.settings.set_param('twilio_conference_outbound', True)
         self.bob.twilio_sip_auto_answer = True

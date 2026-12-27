@@ -114,12 +114,14 @@ class Domain(models.Model):
     def action_twilio_link_domain(self):
         """Read an explicit domain and attach one unambiguous, shared credential list."""
         account = self._domain_account()
-        if self.sid or not valid_sid(self.twilio_link_sid, 'SD'):
+        # Older releases stored the SID without its account. Verify and bind that same domain.
+        link_sid = self.sid or self.twilio_link_sid
+        if self.sid and self.twilio_account_sid or not valid_sid(link_sid, 'SD'):
             raise ValidationError('Enter an existing SIP domain SID on an unlinked domain.')
         client = self.env['connect.settings'].get_client()
-        endpoint = client.sip.domains(self.twilio_link_sid)
+        endpoint = client.sip.domains(link_sid)
         domain = api_request('SIP domain', endpoint.fetch)
-        if (domain.sid != self.twilio_link_sid or domain.account_sid != account
+        if (domain.sid != link_sid or domain.account_sid != account
                 or domain.domain_name != self.domain_name):
             raise ValidationError('The SIP domain does not match the requested name and SID.')
         registers = read_pages(endpoint.auth.registrations.credential_list_mappings, 'SIP registrations')
