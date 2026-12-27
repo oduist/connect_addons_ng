@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import HttpCase, new_test_user, tagged
 
-from .common import TelnyxTestCommon
+from .common import PatcherCase, TelnyxTestCommon
 from ..models.queue_agent import SIGNED_DOMAIN
 
 
@@ -227,7 +227,7 @@ class TestWhatsAppRouting(TelnyxTestCommon):
 
 
 @tagged('post_install', '-at_install')
-class TestWhatsAppRouteHttp(HttpCase):
+class TestWhatsAppRouteHttp(PatcherCase, HttpCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()

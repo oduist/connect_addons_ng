@@ -43,6 +43,12 @@ class SendSMS(models.TransientModel):
             return records.with_company(records.company_id)
         return records
 
+    def _telnyx_recipient(self):
+        """Read the edited number in the country of the document. Odoo does this itself from 17."""
+        number = composer_recipient(self)
+        record = self._get_records() if number and self.comment_single_recipient else False
+        return record and compat.phone_number(record, self.recipient_single_number_itf) or number
+
     telnyx_uploads = fields.Many2many('ir.attachment', 'connect_telnyx_sms_upload_rel',
                                       'wizard_id', 'attachment_id', string='MMS files', copy=False)
     telnyx_submitted = fields.Boolean(readonly=True, copy=False)
@@ -101,7 +107,7 @@ class SendSMS(models.TransientModel):
             if (not contact or not compat.has_access(contact, 'read') or not contact.active
                     or contact.company_id and contact.company_id != self.env.company):
                 continue
-            recipient = composer_recipient(wizard)
+            recipient = wizard._telnyx_recipient()
             if not recipient:
                 continue
             for column in ('phone', 'mobile'):
@@ -232,6 +238,15 @@ class SendSMS(models.TransientModel):
             }
         return values
 
+    def _prepare_mass_sms(self, records, sms_record_values):
+        rows = super()._prepare_mass_sms(records, sms_record_values)
+        if (rows and self.env.context.get('telnyx_batch') is MASS_SMS
+                and self.env.context.get('telnyx_batch_notes')):
+            notes = records._message_log_batch(**self._prepare_mass_log_values(records, sms_record_values))
+            for row, note in zip(rows, notes):
+                row.mail_message_id = note
+        return rows
+
     def _action_send_sms(self):
         if self.env['connect.settings']._get_message_provider() != 'telnyx':
             return super()._action_send_sms()
@@ -248,14 +263,15 @@ class SendSMS(models.TransientModel):
             batch = self.with_context(telnyx_batch=MASS_SMS)
             if comment_batch:
                 # Server actions pass res_ids and request a note even when mass_keep_log is off.
-                batch.mass_keep_log = True
-                return batch._action_send_sms_mass().mail_message_id
+                # Odoo logs mass notes without their SMS before 18, so _prepare_mass_sms links them.
+                batch.mass_keep_log = False
+                return batch.with_context(telnyx_batch_notes=True)._action_send_sms_mass().mail_message_id
             return super(SendSMS, batch)._action_send_sms()
         if self.composition_mode == 'numbers':
             # The shared keypad edits numbers, not the document recipient.
             number = self.sanitized_numbers
         else:
-            number = composer_recipient(self)
+            number = self._telnyx_recipient()
         if not number:
             raise UserError('Enter a valid recipient number before sending.')
         if self.telnyx_uploads:

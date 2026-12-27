@@ -81,4 +81,4 @@ class WebsiteWebhooks(ConnectTelnyxController):
         result = self._domain_model(SESSION).sudo()._event(req.form.to_dict(), progress=kind == 'status')
         if kind == 'status':
             return ''
-        return request.make_response(self._texml_response(result), headers=[('Content-Type', 'application/xml')])
+        return self._texml_response(result)

@@ -6,6 +6,8 @@ import {PhoneLines, contactNumber, isDialNumber, microphoneConstraints} from '..
 import {syncHold, toggleHold, withHeldLine} from '../static/src/components/phone/phone/hold.js'
 import {respondToSupervision} from '../static/src/components/phone/phone/supervision.js'
 
+const sprintf = (text, ...values) => text.replace(/%s/g, () => values.shift())
+
 // Exercise the Owl handlers without loading Odoo, the SDK or a media device.
 const source = readFileSync(new URL('../static/src/components/phone/phone/phone.js', import.meta.url), 'utf8')
 const ringtone = {}
@@ -17,7 +19,7 @@ const Phone = runInNewContext(source.replace(/^import .*$/gm, '').replace('expor
     owl: {Component: class {}, hooks: {}, tags: {xml: () => ""}}, user: {}, navigator: {onLine: true}, ConnectBrand: {}, Calls: {}, Contacts: {}, Favorites: {},
     clearTimeout, clearInterval, setFocus() {}, mobileDialer: () => false,
     chooseCallingDevice: dialog => dialog.pick(),
-    contactNumber, isDialNumber, microphoneConstraints, syncHold, toggleHold, withHeldLine, _t: text => text, ConfirmationDialog: {}, NumberCard: {},
+    contactNumber, isDialNumber, microphoneConstraints, syncHold, toggleHold, withHeldLine, _t: text => text, sprintf, ConfirmationDialog: {}, NumberCard: {},
     forgetSupervision() {}, forgetRoom() {}, showLineQuality() {}, finishQuality() {}, closeBriefing() {},
     isCoachInvite: () => false, respondToSupervision,
 })
@@ -1341,4 +1343,13 @@ test('RCS reply does not offer a nested WhatsApp shortcut', async () => {
     assert.equal(widget.telnyxShortcuts.call, true)
     widget.props.record.save = () => assert.fail('transient origin')
     await widget._onClickTelnyxWhatsappMessageButton({preventDefault() {}})
+})
+
+test('translated messages are formatted with sprintf because _t ignores values before Odoo 17', () => {
+    for (const name of ['components/phone/phone/phone.js', 'components/flow/designer.js',
+        'components/inventory/order_comments.js']) {
+        const source = readFileSync(new URL('../static/src/' + name, import.meta.url), 'utf8')
+        assert.doesNotMatch(source, /_t\(\s*"(?:[^"\\]|\\.)*"\s*,\s*[^)\s]/)
+        assert.match(source, /sprintf\(_t\(/)
+    }
 })

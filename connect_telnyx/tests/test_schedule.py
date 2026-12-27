@@ -103,17 +103,17 @@ class TestTelnyxSchedule(TelnyxTestCommon):
             self.assertEqual(call.telnyx_hours_at, when)
             return call
 
-        closed = render('check-holiday')
+        closed = _render('check-holiday')
         self.assertEqual(closed.telnyx_hours_state, 'holiday')
         self.schedule.write({'special_day_ids': [(0, 0, {
             'name': 'Emergency cover', 'date': '2026-03-30', 'work_from': 6, 'work_to': 7})]})
-        self.assertEqual(render('check-special').telnyx_hours_state, 'special_open')
-        self.assertEqual(render('check-end', datetime(2026, 3, 30, 5)).telnyx_hours_state, 'special_closed')
+        self.assertEqual(_render('check-special').telnyx_hours_state, 'special_open')
+        self.assertEqual(_render('check-end', datetime(2026, 3, 30, 5)).telnyx_hours_state, 'special_closed')
         self.number.month_from = 4
-        self.assertEqual(render('check-range').telnyx_hours_state, 'range')
+        self.assertEqual(_render('check-range').telnyx_hours_state, 'range')
         self.number.month_from = 1
         self.flow.write({'schedule_id': self.schedule.id, 'day_from': 1, 'day_to': 19})
-        through = render('check-flow')
+        through = _render('check-flow')
         self.assertEqual((through.telnyx_hours_point, through.telnyx_hours_state), ('callflow', 'range'))
         self.assertEqual(closed.telnyx_hours_state, 'holiday')
         through.write({'telnyx_route_reason': 'busy', 'status': 'completed'})

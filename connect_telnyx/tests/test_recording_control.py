@@ -51,7 +51,7 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
         self.send.return_value = {'call_sid': self.leg.sid, 'status': 'in-progress', 'sid': self.rid}
         # The two committed phases must see TransactionCase's private
         # employees and channels, without committing anything to the DB.
-        self.env.flush_all()
+        self.env['base'].flush()
         if hasattr(self, 'registry_enter_test_mode'):
             self.registry_enter_test_mode()
         else:
@@ -167,7 +167,7 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
     def test_manual_start_redaction_and_leg_snapshot(self):
         self.settings.set_param('telnyx_recording_redaction', 'pci,pii')
         # Manual recording runs under a separate cursor, as in the RPC.
-        self.env.flush_all()
+        self.env['base'].flush()
         self.rpc.start_softphone_recording(self.payload)
         self.assertEqual(self.send.call_args.kwargs['payload']['RecordingRedaction'], 'pci,pii')
         compat.invalidate_recordset(self.leg, ['telnyx_redaction_scope'])
@@ -175,7 +175,7 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
 
     def test_late_manual_segment_keeps_its_own_redaction(self):
         self.settings.set_param('telnyx_recording_redaction', 'off')
-        self.env.flush_all()
+        self.env['base'].flush()
         self.rpc.start_softphone_recording(self.payload)
         self.assertNotIn('RecordingRedaction', self.send.call_args.kwargs['payload'])
         self.send.return_value['status'] = 'stopped'
@@ -183,7 +183,7 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
         second = str(uuid4())
         self.send.return_value.update(status='in-progress', sid=second)
         self.settings.set_param('telnyx_recording_redaction', 'pci')
-        self.env.flush_all()
+        self.env['base'].flush()
         self.rpc.start_softphone_recording(dict(self.payload, revision=2))
         self.assertEqual(self.send.call_args.kwargs['payload']['RecordingRedaction'], 'pci')
         compat.invalidate_recordset(self.leg)
@@ -198,7 +198,7 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
 
     def test_manual_start_preserves_parent_scope(self):
         self.parent.telnyx_redaction_scope = 'pii'
-        self.env.flush_all()
+        self.env['base'].flush()
         self.rpc.start_softphone_recording(self.payload)
         self.assertEqual(self.send.call_args.kwargs['payload']['RecordingRedaction'], 'pii')
 
@@ -242,7 +242,7 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
     def test_changed_policy_allows_only_manual_stop(self):
         self.rpc.start_softphone_recording(self.payload)
         self.settings.set_param('telnyx_recording_policy', 'mandatory')
-        self.env.flush_all()
+        self.env['base'].flush()
         self.send.return_value.update(status='stopped')
         res = self.rpc.stop_softphone_recording(dict(self.payload, revision=1))
         self.assertFalse(res['supported'])
@@ -261,7 +261,7 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
         self.send.return_value['call_sid'] = self.parent.sid
         compat.invalidate_recordset(self.leg)
         self.leg.recording_state = 'off'
-        self.env.flush_all()
+        self.env['base'].flush()
         self.assertEqual(self.rpc.start_softphone_recording(dict(self.payload, revision=1))['state'], 'error')
 
     def test_other_participant_admin_sip_ended_and_disabled(self):
@@ -273,12 +273,12 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
             with self.subTest(vals=vals):
                 original = {key: self.leg[key] for key in vals}
                 self.leg.write(vals)
-                self.env.flush_all()
+                self.env['base'].flush()
                 with self.assertRaises(UserError):
                     self.rpc.start_softphone_recording(self.payload)
                 self.leg.write(original)
         self.settings.set_param('telnyx_verify_requests', False)
-        self.env.flush_all()
+        self.env['base'].flush()
         with self.assertRaises(UserError):
             self.rpc.start_softphone_recording(self.payload)
         self.send.assert_not_called()
@@ -325,7 +325,7 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
         self.assertEqual(self.parent.telnyx_rtc_uuid, key['rtc_id'])
         self.assertTrue(self.rpc.get_softphone_recording_state(key)['supported'])
         self.leg.status = 'ringing'
-        self.env.flush_all()
+        self.env['base'].flush()
         self.assertEqual(self.rpc.get_softphone_recording_state(key), {'state': 'waiting', 'supported': False})
         with self.assertRaises(UserError):
             self.rpc.start_softphone_recording(dict(key, revision=0))

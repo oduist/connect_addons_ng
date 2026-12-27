@@ -175,7 +175,7 @@ class TestWebsiteCalls(TelnyxTestCommon):
 
     def test_ambiguous_inbound_number_is_not_published(self):
         # Simulate a legacy conflict that predates the active route constraint.
-        with patch.object(type(self.number), 'search_count', return_value=0):
+        with patch('odoo.addons.connect.compat.search_count', return_value=0):
             self.number.copy({'phone_number': self.number.phone_number, 'sid': 'ambiguous-did'})
         self.assertFalse(self.site._telnyx_route())
         self.assertEqual(self.sessions._open(self.site, 'browser', 'address'), {'error': 'unavailable'})
@@ -328,7 +328,7 @@ class TestWebsiteCalls(TelnyxTestCommon):
         for suffix in ('', '/odoo', '/odoo/'):
             base = 'https://odoo.example.test' + suffix
             set_system_param(self.env, 'connect.api_url', base)
-            self.settings.invalidate_model(['api_url'])
+            self.settings.invalidate_cache(['api_url'])
             set_system_param(self.env, 'connect_telnyx.provisioning_binding', self.settings._telnyx_installation_key())
             guest = self.guest.copy({'ticket': 'prefix', 'connection': CONNECTION, 'sip_username': 'guest-A'})
             with patch.object(type(self.settings), '_telnyx_api_request', return_value={'sid': 'v3:guest'}) as api:

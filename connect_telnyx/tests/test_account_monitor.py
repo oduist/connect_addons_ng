@@ -245,7 +245,7 @@ class TestTelnyxAccountMonitor(TelnyxTestCommon):
         client = Mock()
         actor = self._create_web_phone_user('monitor_unbound')
         with patch('requests.request') as send:
-            for action in (self.domain.create_telnyx_domain, self.domain.update_telnyx_domain):
+            for action in (self.domain._create_telnyx_domain, self.domain._update_telnyx_domain):
                 with self.assertRaises(UserError):
                     action(client)
             with self.assertRaises(UserError):

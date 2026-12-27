@@ -81,7 +81,7 @@ class Assistant(models.Model):
         if not self.booking_enabled:
             raise ValidationError('This assistant does not accept appointments.')
         if (not self.booking_employee.active or not user or not user.active or user.share
-                or not company or not company.active or company not in user.company_ids
+                or not company or company not in user.company_ids
                 or not (user.has_group('connect.group_user') or user.has_group(ADMIN))
                 or not schedule or (schedule.calendar_id.company_id and schedule.calendar_id.company_id != company)):
             raise ValidationError('Choose an active staff member and an availability schedule in the same company.')
@@ -193,7 +193,7 @@ class Assistant(models.Model):
         if action == 'cancel_appointment':
             # Releasing an existing reservation does not require an available organizer.
             company = self.booking_company
-            if not company or not company.active:
+            if not company:
                 return {'ok': False, 'error': 'booking_unavailable'}
         else:
             user, schedule, company, minutes = self._booking_config()

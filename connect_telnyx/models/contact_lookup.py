@@ -109,8 +109,9 @@ class Settings(models.Model):
         help='1 to 100. Counts attempts, including timeouts. Resets at midnight UTC.')
     telnyx_lookup_usage = fields.Integer(
         string='Attempts today (UTC)', compute='_compute_lookup_usage', groups=ADMIN)
-    telnyx_lookup_book = fields.Text(
-        company_dependent=True, readonly=True, copy=False, groups='base.group_no_one')
+    # A readonly company-dependent field has no inverse before Odoo 18 and is never
+    # stored. write() below keeps the allowance restricted to the check service.
+    telnyx_lookup_book = fields.Text(company_dependent=True, copy=False, groups='base.group_no_one')
 
     @api.constrains('telnyx_lookup_limit', 'telnyx_lookup_access')
     def _check_lookup_limit(self):

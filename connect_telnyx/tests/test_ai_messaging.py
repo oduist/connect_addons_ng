@@ -12,7 +12,7 @@ from .test_ai_assistant import TelnyxAssistantCommon
 class MessagingCase(TelnyxAssistantCommon):
 
     def enable_receipt_transactions(self):
-        self.env.flush_all()
+        self.env['base'].flush()
         if hasattr(self, 'registry_enter_test_mode'):
             self.registry_enter_test_mode()
         else:

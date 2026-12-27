@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Telnyx
 - **Technical:** `connect_telnyx`
-- **Version:** 19.0.1.6.20
+- **Version:** 15.0.1.6.30
 - **Depends:** `connect`
 - **Python deps:** `telnyx`, `PyNaCl` (imports as `nacl`)
 - **Application:** False
@@ -2932,8 +2932,12 @@ verify_employee_code and get_employee_session separately from customer
 tools. Require employee_company_id, employee_profile, employee_ids and
 unique connect.user.telnyx_employee_phone. Keep private telnyx_employee_session
 and admin telnyx_employee_audit on connect.call, bound to its signed root
-channel. Serialize on call before invoking the provider. SMS lifetime 180s,
-three attempts, session 1800s. Each action rebuilds a non-superuser environment.
+channel. Serialize on call before invoking the provider: every employee tool
+is in `_local_voice_writes`, so the conflict is taken before the controller's
+savepoint and Odoo retries the request. SMS lifetime 180s, three attempts,
+session 1800s. Allow three SMS per hour per enrolled phone with 60s between
+requests. Exempt the first action code after this call's login from the
+spacing, whatever earlier calls used. Each action rebuilds a non-superuser environment.
 Redirect the existing TeXML leg once after closing tools. Skip importing
 employee AI conversation text into ordinary recordings.
 

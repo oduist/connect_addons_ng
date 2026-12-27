@@ -1,11 +1,35 @@
 # -*- coding: utf-8 -*-
+from contextlib import contextmanager
+import logging
 from types import SimpleNamespace
 
 from odoo import release
 from odoo.tests import TransactionCase, new_test_user
 
 
-class TelnyxTestCommon(TransactionCase):
+class PatcherCase:
+    """Test case helpers that Odoo 15 and Python 3.9 do not provide."""
+
+    def startPatcher(self, patcher):
+        mock = patcher.start()
+        self.addCleanup(patcher.stop)
+        return mock
+
+    @contextmanager
+    def assertNoLogs(self, logger=None, level=None):
+        records = []
+        handler = logging.Handler(logging.getLevelName(level or 'INFO'))
+        handler.emit = records.append
+        target = logging.getLogger(logger)
+        target.addHandler(handler)
+        try:
+            yield
+        finally:
+            target.removeHandler(handler)
+        self.assertFalse([record.getMessage() for record in records])
+
+
+class TelnyxTestCommon(PatcherCase, TransactionCase):
 
     @staticmethod
     def _create_application(friendly_name, **kwargs):
@@ -34,7 +58,7 @@ class TelnyxTestCommon(TransactionCase):
                 'name': 'Test Domain Routing',
                 'code_type': 'model_method',
                 'model': 'connect.telnyx.domain',
-                'method': '_route_call',
+                'method': 'route_call',
             })
         cls.domain = cls.env['connect.telnyx.domain'].with_context(
             no_telnyx_create=True).create({

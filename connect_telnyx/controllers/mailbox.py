@@ -2,7 +2,7 @@ import logging
 from urllib.parse import urlsplit
 
 import requests
-from odoo.http import Controller, request, route
+from odoo.http import Controller, Response, request, route
 from odoo.exceptions import AccessError
 
 from .telnyx_webhooks import ConnectTelnyxController
@@ -26,15 +26,15 @@ class MailboxController(Controller):
             # Use only the freshly returned API URL, never a webhook or browser URL.
             with requests.get(url, timeout=15, stream=True, allow_redirects=False) as remote:
                 if remote.status_code != 200:
-                    return request.make_response('', status=502)
+                    return Response('', status=502)
                 data = bytearray()
                 for part in remote.iter_content(64 * 1024):
                     if len(data) + len(part) > MAX_AUDIO:
-                        return request.make_response('', status=413)
+                        return Response('', status=413)
                     data.extend(part)
         except requests.RequestException:
             _logger.warning('Unable to fetch audio for voicemail %s', message.id)
-            return request.make_response('', status=502)
+            return Response('', status=502)
         if not data:
             return request.not_found()
         mime = 'audio/wav' if data.startswith(b'RIFF') else 'audio/mpeg'

@@ -42,7 +42,7 @@ class TestTelnyxRecording(TelnyxTestCommon):
             id='carrier-recording', call_control_id=self.channel.sid, call_leg_id='other-leg',
             duration_millis=12999, source='Dial', status='completed',
             download_urls=SimpleNamespace(mp3='https://example.test/a.mp3', wav='https://example.test/a.wav'))
-        prepare = self.env['connect.recording'].telnyx_prepare_data
+        prepare = self.env['connect.recording']._telnyx_prepare_data
         values = prepare(resource)
         self.assertEqual(values['telnyx_recording_id'], resource.id)
         self.assertEqual(values['media_url'], resource.download_urls.mp3)
@@ -226,7 +226,7 @@ class TestTelnyxRecording(TelnyxTestCommon):
 
     def test_voicemail_retries_preserve_duration_only_for_same_recording(self):
         event = {'CallSid': self.channel.sid, 'RecordingSid': 'vm-first', 'RecordingStatus': 'completed'}
-        deliver = self.call.on_telnyx_vm_recording_status
+        deliver = self.call._on_telnyx_vm_recording_status
         deliver(dict(event, RecordingDuration='17'))
         for retry in (event, dict(event, RecordingDuration='0')):
             deliver(retry)

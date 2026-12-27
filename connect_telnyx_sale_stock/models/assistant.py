@@ -82,13 +82,14 @@ class Assistant(models.Model):
 
     def _catalog_stock(self, product):
         result = super()._catalog_stock(product)
-        if not self._warehouse_eligible() or not product.is_storable:
+        if not self._warehouse_eligible() or product.type != 'product':
             return result
         # The Sales bridge already dropped all caller context, including location,
         # dates, owners and lots. Keep the approved company and this warehouse only.
         # A direct quant adjustment can leave the computed quantity in this
         # transaction's cache without a corresponding stock move.
-        product = product.with_context(warehouse_id=self.sales_warehouse_id.id)
+        # Before Odoo 18 stock reads the 'warehouse' context key, not 'warehouse_id'.
+        product = product.with_context(warehouse=self.sales_warehouse_id.id)
         compat.invalidate_recordset(product, ['free_qty'])
         available = product.free_qty
         if math.isfinite(available):
@@ -98,11 +99,27 @@ class Assistant(models.Model):
     def _order_delivery_enabled(self):
         return bool(self.order_status_enabled and self.share_delivery_status)
 
+    def _order_delivery_state(self, order):
+        """Odoo 15 has no sale.order.delivery_status. Follow the rules of the field in newer series."""
+        # The portal grant covers this order's delivery state only, not its transfers.
+        order = order.sudo()
+        states = order.picking_ids.mapped('state')
+        if not states:
+            return False
+        if all(state == 'cancel' for state in states):
+            return 'cancel'
+        if all(state in ('done', 'cancel') for state in states):
+            return 'full'
+        if 'done' in states:
+            return 'partial' if any(line.qty_delivered for line in order.order_line) else 'started'
+        return 'pending'
+
     def _order_status(self, order):
         result = super()._order_status(order)
         if self._order_delivery_enabled():
-            status = DELIVERY.get(order.delivery_status)
-            if order.delivery_status == 'full':
+            state = self._order_delivery_state(order)
+            status = DELIVERY.get(state)
+            if state == 'full':
                 # Closing a backorder can finish every transfer with only part shipped.
                 # Compare stored quantities in each line's own sales unit as the buyer.
                 shipped = short = False
@@ -120,14 +137,6 @@ class Assistant(models.Model):
                     # A completed internal pick followed by a cancelled shipment
                     # and a full return can both leave zero net units delivered.
                     status = 'partially_delivered' if shipped else None
-            if not order.delivery_status:
-                # Earlier 19.0 builds also return False for all cancelled transfers.
-                # The portal grant covers this order's delivery state only.
-                # Match the standard compute_sudo field and keep "no transfer"
-                # separate from an order with all transfers cancelled.
-                states = order.sudo().picking_ids.mapped('state')
-                if states and all(state == 'cancel' for state in states):
-                    status = 'cancelled'
             if status:
                 result['delivery_status'] = status
         return result

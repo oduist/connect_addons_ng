@@ -6,10 +6,14 @@ from odoo.addons.sale.controllers.portal import CustomerPortal
 
 class SalesPortal(CustomerPortal):
 
-    def _sale_order_get_page_view_values(self, order_sudo, access_token, values, history_session_key, **kwargs):
-        values = super()._sale_order_get_page_view_values(
-            order_sudo, access_token, values, history_session_key, **kwargs)
-        order = request.env['sale.order'].browse(order_sudo.id)
+    @http.route()
+    def portal_order_page(self, order_id, **kwargs):
+        # Odoo 15 has no hook for the page values. Its template renders after the controller returns.
+        response = super().portal_order_page(order_id, **kwargs)
+        if 'sale_order' not in (getattr(response, 'qcontext', None) or {}):
+            return response
+        values = response.qcontext
+        order = request.env['sale.order'].browse(order_id)
         # Reapply the visitor's ACLs even if the portal opened a document using an access token.
         values['voice_status'] = order._voice_panel()
         values['voice_feedback'] = False
@@ -17,7 +21,7 @@ class SalesPortal(CustomerPortal):
         if feedback and feedback.get('order') == order.id and order._voice_owner():
             request.session.pop('telnyx_order_feedback', None)
             values['voice_feedback'] = feedback.get('result')
-        return values
+        return response
 
     @http.route('/my/orders/<int:order_id>/voice-status', methods=['POST'], type='http',
                 auth='user', website=True, csrf=True, readonly=False)

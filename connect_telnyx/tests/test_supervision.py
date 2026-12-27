@@ -18,7 +18,7 @@ class TestTelnyxSupervision(TelnyxTestCommon):
         cls.settings.set_param('telnyx_verify_requests', True)
         cls.settings.set_param('telnyx_account_sid', 'account')
         cls.env['connect.telnyx.texml'].with_context(install_mode=True).create({
-            'name': 'Supervision test', 'model': 'connect.telnyx.number', 'method': '_route_call',
+            'name': 'Supervision test', 'model': 'connect.telnyx.number', 'method': 'route_call',
             'code_type': 'model_method', 'sid': 'app-supervision'})
         cls.agent = cls._create_web_phone_user('supervised-agent')
         cls.boss = cls._create_web_phone_user('supervisor')
@@ -58,7 +58,7 @@ class TestTelnyxSupervision(TelnyxTestCommon):
         super().setUp()
         self.api = self.startPatcher(patch.object(type(self.settings), '_telnyx_api_request'))
         self.api.return_value = {'account_sid': 'account', 'sid': 'v3:supervisor', 'status': 'queued'}
-        self.env.flush_all()
+        self.env['base'].flush()
         if hasattr(self, 'registry_enter_test_mode'):
             self.registry_enter_test_mode()
         else:
@@ -75,11 +75,11 @@ class TestTelnyxSupervision(TelnyxTestCommon):
         self.assertIn(self.boss.user.name, result['supervisor'])
         self.assertNotIn(self.call.caller, str(result))
         self.assertNotIn(self.leg.sid, str(result))
-        self.env.flush_all()
+        self.env['base'].flush()
         return self.audit.browse(result['id'])
 
     def _answer(self, request, accept=True):
-        self.env.flush_all()
+        self.env['base'].flush()
         result = self.operator.answer_supervision(request.id, self.leg.sid, request.mode, accept)
         self.env.cache.invalidate()
         return result

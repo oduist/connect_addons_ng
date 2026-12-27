@@ -6,7 +6,7 @@ import hmac
 from urllib.parse import quote
 
 from odoo.exceptions import ValidationError
-from odoo.http import request, Controller, route
+from odoo.http import request, Controller, Response, route
 from telnyx.lib.webhook_verification import (
     verify_webhook_signature,
     WebhookVerificationError,
@@ -283,15 +283,15 @@ class ConnectTelnyxController(Controller):
     def caption_webhook(self, kind, reference, **kw):
         if not self.check_signature() or not request.env['connect.settings'].sudo().get_param(
                 'telnyx_verify_requests'):
-            return request.make_response('', status=403)
+            return Response('', status=403)
         if len(self.signed_body() or b'') > 32768:
-            return request.make_response('', status=413)
+            return Response('', status=413)
         if kind not in ('choice', 'text') or len(reference) != 32:
-            return request.make_response('', status=404)
+            return Response('', status=404)
         channels = self._domain_model('connect.channel')
         form = request.httprequest.form
         if any(len(form.getlist(key)) != 1 for key in form):
-            return request.make_response('', status=400)
+            return Response('', status=400)
         if kind == 'choice':
             return self._texml_response(channels._caption_choice(reference, form.to_dict()))
         channels._caption_fragment(reference, form.to_dict(), request.httprequest.headers.get('telnyx-timestamp'))
@@ -409,9 +409,9 @@ class ConnectTelnyxController(Controller):
     def assistant_history_webhook(self, assistant_id, **kw):
         if not self.check_signature() or not request.env['connect.settings'].sudo().get_param(
                 'telnyx_verify_requests'):
-            return request.make_response('', status=403)
+            return Response('', status=403)
         if len(self.signed_body() or b'') > 3 * MAX_AI_WEBHOOK_BYTES:
-            return request.make_response('', status=413)
+            return Response('', status=413)
         self._domain_model('connect.call')._on_telnyx_history(
             assistant_id, request.httprequest.form.to_dict())
         return ''
