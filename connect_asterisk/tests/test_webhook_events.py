@@ -197,7 +197,7 @@ class TestAmiAdapters(AsteriskTestCommon):
 
     def test_managed_queue_without_reachable_members_is_no_answer(self):
         self.Settings.set_param('asterisk_managed', True)
-        for result in ('JOINEMPTY', 'JOINUNAVAIL', 'LEAVEUNAVAIL', 'FULL'):
+        for result in ('JOINEMPTY', 'JOINUNAVAIL', 'LEAVEUNAVAIL', 'FULL', 'ESCALATED'):
             with self.subTest(result=result):
                 event = self._ami_event('Newchannel', 'queue-' + result, channel='PJSIP/provider-1-0001',
                                         caller='+15551234567', exten='700')
@@ -206,6 +206,35 @@ class TestAmiAdapters(AsteriskTestCommon):
                     self.Channel._on_ami_var_set(dict(event, Variable=key, Value=value))
                 self.Channel._on_ami_hangup(dict(event, Cause='16'))
                 self.assertEqual(self.Channel._asterisk_get(event['Uniqueid']).status, 'no-answer')
+
+    def test_second_queue_replaces_the_first_result(self):
+        self.Settings.set_param('asterisk_managed', True)
+        event = self._ami_event('Newchannel', 'two-queues', channel='PJSIP/provider-1-0001',
+                                caller='+15551234567', exten='700')
+        self.Channel._on_ami_new_channel(event)
+        for key, value in (('PBX_DEST', 'queue-700'), ('PBX_QUEUE_RESULT', 'TIMEOUT'), ('PBX_DEST', 'queue-701')):
+            self.Channel._on_ami_var_set(dict(event, Variable=key, Value=value))
+        self.Channel._on_ami_hangup(dict(event, Cause='16'))
+        channel = self.Channel._asterisk_get('two-queues')
+        self.assertEqual((channel.asterisk_queue_result, channel.status), ('ABANDON', 'canceled'))
+
+    def test_transfer_into_a_queue_measures_the_queue_only(self):
+        self.Settings.set_param('asterisk_managed', True)
+        start = 1700000000
+        root = self._ami_event('Newchannel', 'to-queue', channel='PJSIP/provider-1-0001',
+                               caller='+15551234567', exten='101', event_time=start)
+        leg = self._ami_event('Newchannel', 'to-queue-leg', linkedid='to-queue', event_time=start)
+        for item in (root, leg):
+            self.Channel._on_ami_new_channel(item)
+        self.Channel._on_ami_var_set(dict(root, Variable='PBX_DEST', Value='user-101'))
+        for item in (leg, root):
+            self.Channel._on_ami_new_state(dict(item, ChannelStateDesc='Up', EventTime=start + 5))
+        self.Channel._on_ami_hangup(dict(leg, Cause='16', EventTime=start + 20))
+        self.Channel._on_ami_var_set(dict(root, Variable='PBX_DEST', Value='queue-700', EventTime=start + 20))
+        self.Channel._on_ami_hangup(dict(root, Cause='16', EventTime=start + 50))
+        channel = self.Channel._asterisk_get('to-queue')
+        self.assertEqual((channel.asterisk_wait, channel.asterisk_queue_result), (30, 'ABANDON'))
+        self.assertEqual(channel.status, 'completed')
 
     def test_newstate_non_up_ignored(self):
         self.Channel._on_ami_new_channel(self._ami_event(
@@ -322,6 +351,21 @@ class TestEventsWebhook(HttpCase):
         cls.env['connect.settings'].set_param('asterisk_enabled', True)
         cls.env['connect.settings'].set_param(
             'asterisk_agent_token', AGENT_TOKEN)
+
+    def test_voicemail_for_a_deleted_owner_is_acknowledged(self):
+        self.env['connect.settings'].set_param('asterisk_managed', True)
+        wav = b'RIFF\x00\x00\x00\x00WAVEfmt payload'
+        headers = {'Authorization': 'Bearer ' + AGENT_TOKEN}
+        owner = self.env.ref('base.user_admin').id
+        for user_id, stored in ((999999999, 0), (owner, 1)):
+            name = '%s-mail.1.wav' % user_id
+            with patch('odoo.addons.connect_asterisk.controllers.webhooks.logger.warning') as warning:
+                reply = self.opener.put(self.base_url() + '/asterisk/webhook/voicemail/' + name,
+                                        data=wav, headers=headers)
+            self.assertEqual(reply.status_code, 200)
+            self.assertEqual(warning.called, not stored)
+            self.assertEqual(self.env['connect.asterisk.voicemail'].search_count(
+                [('filename', '=', name)]), stored)
 
     def _post_events(self, payload, token=AGENT_TOKEN):
         headers = {'Content-Type': 'application/json'}

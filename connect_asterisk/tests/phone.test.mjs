@@ -14,7 +14,7 @@ const t = {object: () => optional, boolean: () => optional, string: () => option
 const flush = () => new Promise((resolve) => setImmediate(resolve))
 
 /** Mount the real component against fake Odoo services and a fake JsSIP. */
-async function mount({id = 1, partner = async () => ({id: false}), config = {}} = {}) {
+async function mount({id = 1, partner = async () => ({id: false}), colleague = false, config = {}} = {}) {
     const agent = new EventEmitter()
     const env = {
         agent, sent: [], notices: [], dialled: [], lookups: [], timers: [], played: [],
@@ -45,7 +45,7 @@ async function mount({id = 1, partner = async () => ({id: false}), config = {}} 
                     }}
                 }
                 env.lookups.push([method, args[0]])
-                return method === "api_get_partner" ? partner() : false
+                return method === "api_get_partner" ? partner(args[0]) : colleague
             },
         },
         notification: {add: (message) => env.notices.push(message)},
@@ -78,6 +78,7 @@ async function mount({id = 1, partner = async () => ({id: false}), config = {}} 
         localStorage: {getItem: () => null, setItem() {}},
         console: {log() {}, error() {}},
         setTimeout: (callback, delay) => env.timers.push({callback, delay}),
+        clearTimeout: (id) => { if (id) env.timers[id - 1].callback = () => {} },
         setInterval: () => 0, clearInterval() {},
     })
     const phone = new Phone()
@@ -107,6 +108,8 @@ class Session extends EventEmitter {
         this._request = {from: {_uri: {_user: number}}, headers}
     }
     answer() { this.answers++ }
+    mute() {}
+    sendDTMF(tones) { this.tones = (this.tones || "") + tones }
     terminate() {
         this.ended = true
         this.emit("failed", {cause: "Canceled"})
@@ -219,6 +222,165 @@ test("the lowercase answer-after header answers only a call that still rings", a
     assert.equal(session.answers, 1)
     timer.callback()
     assert.equal(session.answers, 1)
+})
+
+test("only one of two ringing tabs auto-answers", async () => {
+    const headers = {"Answer-Mode": [{raw: "Auto"}]}
+    const first = await mount({id: 1})
+    first.env.receive("bcNewTab", {id: 2})
+    const last = await mount({id: 2})
+    const waiting = await first.env.incoming(headers)
+    const answered = await last.env.incoming(headers)
+    assert.equal(answered.answers, 1)
+    assert.equal(waiting.answers, 0)
+    const {params} = last.env.sent.find((m) => m.event === "bcAnswerCall")
+    first.env.receive("bcAnswerCall", params)
+    first.env.timers.forEach((timer) => timer.callback())
+    assert.equal(waiting.answers, 0)
+
+    // Asterisk may ring a single tab that is not the last one.
+    const alone = await mount({id: 1})
+    alone.env.receive("bcNewTab", {id: 2})
+    const session = await alone.env.incoming(headers)
+    alone.env.timers.forEach((timer) => timer.callback())
+    assert.equal(session.answers, 1)
+})
+
+test("a call that ends at once is not reopened by the tab that mirrored it", async () => {
+    const {env, phone} = await mount()
+    const session = await env.incoming()
+    env.receive("bcAnswerCall", {id: 2, callerId: {}, isPartner: false})
+    session.emit("failed", {cause: "Canceled"})
+    await flush()
+    env.receive("bcEndCall")
+    env.timers.forEach((timer) => timer.callback())
+    assert.equal(phone.state.inCall, false)
+})
+
+test("a tab whose leg is cancelled late still declines a second call", async () => {
+    const {env, phone} = await mount()
+    const session = await env.incoming()
+    env.receive("bcAnswerCall", {id: 2, callerId: {displayNumber: "102"}, isPartner: false})
+    env.timers.forEach((timer) => timer.callback())
+    session.emit("failed", {cause: "Canceled"})
+    await flush()
+    assert.equal(phone.screen, "incall")
+    const second = await env.incoming()
+    assert.equal(second.ended, true)
+    // Another ringing tab dropping out leaves the call. Its owner ends it.
+    env.receive("bcSipSession", {id: 3, action: "pop"})
+    assert.equal(phone.state.inCall, true)
+    env.receive("bcSipSession", {id: 2, action: "pop"})
+    assert.equal(phone.state.inCall, false)
+})
+
+test("a late ring request does not play over an answered call", async () => {
+    const {env, phone} = await mount({id: 1})
+    env.receive("bcNewTab", {id: 2})
+    await env.incoming()
+    env.receive("bcRing", {id: 1})
+    assert.equal(env.played.filter((p) => p === phone.incomingPlayer).length, 1)
+    phone._onClickAcceptIncoming()
+    env.receive("bcRing", {id: 1})
+    assert.equal(env.played.filter((p) => p === phone.incomingPlayer).length, 1)
+})
+
+test("another tab's call does not replace the caller of a ringing session", async () => {
+    let finish
+    const {env, phone} = await mount({partner: () => new Promise((resolve) => { finish = resolve })})
+    await env.incoming()
+    env.receive("bcSync", {id: 2, callerId: {displayNumber: "102"}, phoneStatus: "connecting"})
+    assert.equal(phone.state.inCall, false)
+    finish({id: 5, name: "Caller"})
+    await flush()
+    assert.equal(phone.state.callerId.partnerName, "Caller")
+})
+
+test("the keypad keeps a hyphen in a SIP user name", async () => {
+    const {env, phone} = await mount()
+    phone.state.phoneNumber = "john-doe"
+    phone._onClickMakeCall()
+    await flush()
+    assert.deepEqual(env.dialled, ["sip:john-doe"])
+})
+
+test("each key tone releases its audio context", () => {
+    const node = () => ({frequency: {}, gain: {}, connect() {}, disconnect() {}, start() {}})
+    let closed = 0
+    const dialTone = runInNewContext(read("js/utils.js") + "\ndialTone", {
+        setTimeout: (callback) => callback(),
+        window: {AudioContext: class {
+            createOscillator() { return node() }
+            createGain() { return node() }
+            close() { closed++ }
+        }},
+    })
+    dialTone("5")
+    assert.equal(closed, 1)
+})
+
+test("a slow outgoing lookup does not rename an incoming caller", async () => {
+    let finish
+    const {env, phone} = await mount({partner: (number) => number === "101"
+        ? new Promise((resolve) => { finish = resolve }) : Promise.resolve({id: 5, name: "Caller"})})
+    const dialing = phone.prepareCall({phone: "101"})
+    await env.incoming()
+    finish({id: 6, name: "Callee"})
+    await dialing
+    assert.equal(phone.state.callerId.partnerName, "Caller")
+    assert.deepEqual(env.dialled, [])
+})
+
+test("typed tones follow the entered character, not the released key", async () => {
+    const {env, phone} = await mount()
+    const session = await env.incoming()
+    phone._onClickAcceptIncoming()
+    phone._onInputPhoneNumber({data: "#"})
+    phone._onEnterPhoneNumber({key: "3"})
+    assert.equal(session.tones, "#")
+})
+
+test("Enter dials the number typed on an idle phone", async () => {
+    const {env, phone} = await mount()
+    phone.phoneInput().value = "102"
+    phone._onInputPhoneNumber({data: "2"})
+    phone._onEnterPhoneNumber({key: "Enter"})
+    await flush()
+    assert.deepEqual(env.dialled, ["sip:102"])
+})
+
+test("a new tab takes over the mute and forward state", async () => {
+    const owner = await mount()
+    await owner.env.incoming()
+    owner.phone._onClickAcceptIncoming()
+    owner.phone._onClickMicrophoneMute()
+    owner.phone.state.isCallForwarded = true
+    owner.env.receive("bcNewTab", {id: 2})
+    const other = await mount({id: 2})
+    other.env.receive("bcSync", owner.env.sent.find((m) => m.event === "bcSync").params)
+    assert.equal(other.phone.state.isMicrophoneMute, true)
+    assert.equal(other.phone.state.isCallForwarded, true)
+})
+
+test("a colleague opens as their own contact", async () => {
+    const {phone} = await mount({colleague: {id: 4, name: "Colleague", user: [8, "Colleague"], partner_id: 12}})
+    await phone.searchPartner("102")
+    assert.equal(phone.state.isPartner, true)
+    assert.equal(phone.state.callerId.partnerId, 12)
+})
+
+test("click-to-call links the record that owns the phone field", async () => {
+    let patched
+    runInNewContext(read("widgets/phone_field/phone_field.js"), {
+        PhoneField: class {}, useService() {}, patch: (target, methods) => { patched = methods },
+    })
+    const calls = []
+    await patched._onClickCallButton.call({
+        props: {name: "phone", record: {resModel: "res.partner", resId: 9, data: {phone: "101"},
+                                        model: {config: {resModel: "res.partner", resId: 1}}}},
+        env: {services: {}, model: {orm: {call: async (...args) => { calls.push(args[2]) }}}},
+    }, {preventDefault() {}})
+    assert.equal(JSON.stringify(calls), '[["101","res.partner",9]]')
 })
 
 test("masking covers callers without a contact, and no number skips the lookup", async () => {

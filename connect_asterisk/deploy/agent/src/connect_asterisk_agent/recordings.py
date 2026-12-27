@@ -148,6 +148,9 @@ class RecordingUploader:
             # MixMonitor with the bridge-only option creates a header on unanswered calls.
             if self.delete_after_upload:
                 os.unlink(path)
+            elif self.retention_days:
+                # There is no audio to acknowledge. Expire the empty file too.
+                self._mark_uploaded(Path(path))
             return False
         if size > self.max_bytes:
             logger.warning("Recording %s is %d bytes (limit %d); skipped",
