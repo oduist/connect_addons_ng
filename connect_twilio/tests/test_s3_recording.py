@@ -112,6 +112,17 @@ class TestS3Recording(TransactionCase):
         })
         self.assertFalse(rec.recording_expired)
 
+    def test_retention_only_covers_the_configured_folder(self):
+        self.settings.write({"s3_retention_days": 30, "aws_s3_prefix": "calls"})
+        rec = self.env["connect.recording"].create({
+            "media_url": self.S3_URL,
+            "start_time": datetime.now() - timedelta(days=40),
+        })
+        self.assertFalse(rec.recording_expired)
+        self.settings.aws_s3_prefix = "/recordings/"
+        compat.invalidate_recordset(rec, ["recording_expired"])
+        self.assertTrue(rec.recording_expired)
+
     def test_expired_widget_says_so(self):
         self.settings.write({"s3_retention_days": 30})
         rec = self.env["connect.recording"].create({

@@ -299,6 +299,7 @@ identity, status and document links from operator edits. The core message
 rule still applies. An additional global rule restricts company scope and
 reserves ambiguous threads for administrators. Matching uses the account,
 channel, address pair and quoted SID or a single unambiguous linked target.
+The quoted SID can be a send or a matched message from the same customer.
 Receipts without a company or a document (older history, web phone sends)
 do not compete with that target. Two documents or two companies do.
 The CRM bridge rejects competing open leads. Recovered messages use
@@ -531,7 +532,10 @@ Recording* for a call that was being recorded. Two mechanisms cover the window:
   is however long the phone rings) and overwrites that optimistic state only
   once Twilio gives a real answer. An `off` with no recording reference counts
   as *not yet settled* and keeps polling; anything else ends the loop. The
-  error state is reported only when no CallSid ever arrived.
+  error state is reported only when no CallSid ever arrived. A click on the
+  button ends the polling, because its own answer is newer. A failed stop keeps
+  the state `on`, so the next click stops the recording instead of starting
+  another one.
 
 `_twilio_active_recording()` accepts the three non-terminal statuses, not just
 `in-progress`: on a live call Twilio reports a running recording as
@@ -582,7 +586,7 @@ Extends core user with Twilio SIP credentials, client tokens, and TwiML renderin
 | `render()` | Main TwiML rendering: dispatches to client/sip/voicemail. With a ledger call it walks the callflows through `connect.twilio.user_callflow_call`; without one (click-to-call, rendered before the channel exists) it emits a single `<Dial>` and carries the already-dialed ids in the action URL |
 | `render_client()` | Generate TwiML `<Dial><Client>`; for a bare extension caller ID it adds a `From` `<Parameter>` (Twilio hands the callee `+101`; the web phone prefers the parameter). Other caller IDs reach the browser as Twilio's own `From` ([ADR-058](decisions/058-caller-id-fallback.md)) |
 | `render_sip()` | Generate TwiML `<Dial><Sip>` |
-| `render_voicemail()` | Generate TwiML `<Record>` for voicemail |
+| `render_voicemail()` | Generate TwiML `<Record>` for voicemail. Its action continues the walk, otherwise Twilio posts the finishing key to the current document, such as an IVR gather |
 | `get_greeting_message()` / `get_voicemail_prompt()` | `<Say>` the user prompts with `language`/`voice` from `connect.user` (fallbacks `en-US` / `Woman`, [ADR-037](decisions/037-user-prompt-language-voice.md)) |
 | `get_client_token()` | Generate JWT for Twilio Voice SDK. Returns `record_calls` alongside the token so the widget can paint the expected recording state at answer with no extra round trip (see *Runtime recording control* below), plus `exten` (the user's own extension, shown in the softphone header) and `outgoing_callerid` (the number the far end sees, shown under the favourites grid); returns `{'token': False}` for a user outside the Connect groups or if the account SID or API key pair is missing |
 | `get_client_identity()` | Return SIP identity string |
@@ -618,7 +622,7 @@ extension) with Twilio SID, webhook URLs, sync and call routing.
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `phone_number` | Char | Required (no uniqueness constraint) |
+| `phone_number` | Char | Required (no uniqueness constraint). Read-only once `sid` is set |
 | `friendly_name` | Char | |
 | `destination` | Selection | `user`, `callflow`, `twiml`, `queue` |
 | `queue` | Many2one | `connect.twilio.queue` |
@@ -876,7 +880,7 @@ Twilio SIP domain management for SIP trunking.
 |--------|-------------|
 | `get_domain_app()` | Find the domain handler or create a local draft |
 | `action_twilio_create_domain()` | Explicit provisioning of the domain, empty list and REGISTER and INVITE mappings |
-| `action_twilio_link_domain()` | Link an exact name and SD SID, verify a single common CL and bind matching enabled users |
+| `action_twilio_link_domain()` | Link an exact name and SD SID, verify a single common CL and bind matching enabled users. Also binds a legacy domain that has a SID without `twilio_account_sid` |
 | `action_twilio_retire_domain()` | Remove only an unused, unprotected Connect-created domain and mappings. Optional empty list cleanup in an isolated account |
 | `sync()` | Show the read-only account probe. Local saves and unlink never provision or remove remote domains |
 | `route_call()` | Route incoming SIP call to user extension; inbound WhatsApp falls back to `connect.twilio.number` |
@@ -1836,7 +1840,9 @@ An older negative event cannot displace completed audio.
 `action_twilio_pause_audio` and `action_twilio_resume_audio` use the active call
 participant gate and one verified live recording across authorized legs.
 `action_twilio_recover_audio` uses account recording history filtered by call SID and
-a per-leg track lookup. Administrator-only removal uses a fresh call recording for
+a per-leg track lookup.
+An absent or failed voicemail gives way to a later completed one, and the call
+card skips recordings without audio when an earlier one exists. Administrator-only removal uses a fresh call recording for
 ordinary calls, an account recording for voicemail and a separate room operation.
 Independent S3 copies survive. The recording cost combines amount and currency for administrators. Recording charges stay under the core pricing ACL.
 See [recording controls](../connect_twilio/docs/admin/recordings.md).
