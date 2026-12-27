@@ -138,6 +138,14 @@ class TestContract(TransactionCase):
         with self.assertRaises(ValidationError):
             prepare('smb_create_service', headers={'xi-workspace-id': 'customer'}, body={'name': 'x'})
 
+    def test_webhook_callers_bound_the_wait(self):
+        body = {'agent_id': 'a', 'from_number': '+12125550101', 'to_number': '+12125550102'}
+        with patch.object(httpx, 'stream', side_effect=lambda *args, **kwargs: response(200)) as stream:
+            Client('test').request('register_twilio_call', body=body, binary=True, timeout=8)
+            self.assertEqual(stream.call_args.kwargs['timeout'], httpx.Timeout(8, connect=4))
+            Client('test').request('register_twilio_call', body=body, binary=True)
+            self.assertEqual(stream.call_args.kwargs['timeout'], httpx.Timeout(90, connect=8))
+
     def test_errors_are_safe_and_writes_never_retry(self):
         for code in (401, 403, 404, 409, 422, 429, 500, 503):
             with patch.object(httpx, 'stream', return_value=response(code)) as request:

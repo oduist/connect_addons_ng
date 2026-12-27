@@ -172,15 +172,19 @@ class Client:
         if not self._key or not self._key.isascii() or any(c.isspace() for c in self._key):
             raise ValidationError('Set a valid ElevenLabs API key.')
 
-    def stream(self, operation, path=None, query=None, body=None, headers=None):
-        """Yield raw bytes. Retry safe reads only, never restart an open stream."""
+    def stream(self, operation, path=None, query=None, body=None, headers=None, *, timeout=None):
+        """Yield raw bytes. Retry safe reads only, never restart an open stream.
+
+        A caller answering a provider webhook passes its own limit in seconds.
+        It applies to each read, and connecting gets half of it.
+        """
+        limit = httpx.Timeout(timeout, connect=timeout / 2) if timeout else httpx.Timeout(90, connect=8)
         method, url, kwargs = prepare(operation, path, query, body, headers)
         kwargs['headers']['xi-api-key'] = self._key
         for attempt in range(2):
             started = False
             try:
-                with httpx.stream(method, url, **kwargs, timeout=httpx.Timeout(90, connect=8),
-                                  follow_redirects=False) as response:
+                with httpx.stream(method, url, **kwargs, timeout=limit, follow_redirects=False) as response:
                     if response.is_success:
                         for chunk in response.iter_bytes():
                             started = True
@@ -196,9 +200,9 @@ class Client:
                 if method != 'GET' or attempt or started:
                     raise ProviderError(operation) from None
 
-    def request(self, operation, path=None, query=None, body=None, headers=None, *, binary=False):
+    def request(self, operation, path=None, query=None, body=None, headers=None, *, binary=False, timeout=None):
         result = bytearray()
-        for chunk in self.stream(operation, path, query, body, headers):
+        for chunk in self.stream(operation, path, query, body, headers, timeout=timeout):
             if len(result) + len(chunk) > MAX_BYTES:
                 if operations()[operation]['method'] != 'GET':
                     raise ProviderError(operation)
