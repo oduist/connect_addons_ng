@@ -34,7 +34,7 @@ from .esl import ESLClient
 from .esl_handler import ESLHandler
 from .event_bus import EventBus
 from .http_server import build_app
-from .odoo_client import OdooClient
+from .odoo_client import OdooClient, odoo_datetime
 from .reconciler import Reconciler
 
 logger = logging.getLogger("connect_firewall_service")
@@ -83,19 +83,22 @@ async def esl_loop(handler: ESLHandler, client: ESLClient) -> None:
 
 
 async def heartbeat_loop(settings: ServiceSettings, odoo: OdooClient,
-                         esl_client: ESLClient,
+                         esl_client: ESLClient, reconciler: Reconciler,
                          started_at: float) -> None:
     while True:
         try:
             bans = ipset_manager.list_entries_all_families(IPSET_BANNED)
             auth = ipset_manager.list_entries_all_families(IPSET_AUTHENTICATED)
-            await odoo.post("/heartbeat", {
+            payload = {
                 "version": __version__,
                 "esl_connected": esl_client.is_connected,
                 "bans_count": len(bans),
                 "authenticated_count": len(auth),
                 "uptime_seconds": int(time.time() - started_at),
-            })
+            }
+            if reconciler.last_sync_at is not None:
+                payload["last_sync_at"] = odoo_datetime(reconciler.last_sync_at)
+            await odoo.post("/heartbeat", payload)
         except Exception as exc:
             logger.debug("Heartbeat failed: %s", exc)
         await asyncio.sleep(max(15, settings.firewall_heartbeat_interval))
@@ -166,7 +169,7 @@ async def run(settings: ServiceSettings) -> None:
         asyncio.create_task(odoo.outbox_worker(), name="outbox"),
         asyncio.create_task(esl_loop(handler, esl_client), name="esl"),
         asyncio.create_task(
-            heartbeat_loop(settings, odoo, esl_client, started_at),
+            heartbeat_loop(settings, odoo, esl_client, reconciler, started_at),
             name="heartbeat",
         ),
         asyncio.create_task(reconciler.run(), name="reconciler"),
