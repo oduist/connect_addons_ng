@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Asterisk
 - **Technical:** `connect_asterisk`
-- **Version:** 17.0.2.2.7
+- **Version:** 17.0.2.2.9
 
 The PBX image installs credential-free static configuration readable by
 the unprivileged PBX process regardless of the build host's umask. The
@@ -230,7 +230,9 @@ endpoint. External agents keep their existing contract.
 
 1. Preview validates the graph and shows routes without secrets. Apply creates
    a revision from the drafts. Its display name starts with the revision ID
-   for comparison with the active version. The standard config response includes
+   for comparison with the active version. The PBX rejects a revision older
+   than the active one, for example after an older Odoo database was restored,
+   and reports it in the status. The standard config response includes
    **pbx_revision**. Reverting publishes a new ID with the selected snapshot.
 2. GET **/asterisk/api/pbx** returns a non-cacheable snapshot string and digest.
    Its typed JSON contains protocol, revision, record, destinations, trunks,
@@ -356,7 +358,8 @@ Methods:
   `max(300, originate_timeout + 60)` seconds.
 - `_asterisk_get_agent_config()` — payload of `/asterisk/api/config`;
 - `asterisk_get_phone_settings()` — JsSIP web phone configuration;
-- `asterisk_ping_agent()` / `check_asterisk_status()` — form buttons.
+- `asterisk_ping_agent()` / `check_asterisk_status()` — form buttons. An AMI refusal is stored as
+  `ERROR: <message>`, not as UP.
 
 The agent transport, configuration builder and AMI event methods are
 private Python helpers. Only authenticated controllers and specific
@@ -419,7 +422,7 @@ placeholder),
 `models/passphrase.py` — CSPRNG word+digit passphrases, a module-local
 copy of the FreeSWITCH generator; `groups=connect.group_admin`,
 regenerate button — ADR-022 style), `asterisk_sip_transport`
-(udp/tcp/webrtc), `asterisk_originate_enabled`,
+(udp/tcp/tls/webrtc), `asterisk_originate_enabled`,
 `asterisk_originate_context`, `asterisk_auto_answer_header`.
 `get_endpoint_by_channel(name)` strips the `-suffix` and matches the
 dial string. `_get_originate_variables()` builds the `Variable` list
