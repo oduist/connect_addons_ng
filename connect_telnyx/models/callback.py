@@ -149,9 +149,10 @@ class Callback(models.Model):
 
     @api.model
     def _from_queue(self, queue, call):
-        title = self.env._('Callback from %s', queue.name)
-        details = self.env._('The caller left the queue and requested a return call within %s minutes.',
-                              queue.callback_minutes)
+        env = self.with_context(lang=queue.callback_employee.user.lang).env
+        title = env._('Callback from %s', queue.name)
+        details = env._('The caller left the queue and requested a return call within %s minutes.',
+                        queue.callback_minutes)
         return self._assign_callback(call, queue.callback_employee, title, details, False, queue=queue)
 
     @api.model

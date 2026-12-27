@@ -216,11 +216,13 @@ class Voicemail(models.Model):
             base = self.env['ir.config_parameter'].sudo().get_str('web.base.url')
             action = self.env.ref('connect_telnyx.action_voicemails')
             url = urljoin(base, f'/odoo/action-{action.id}/{self.id}')
+            # The webhook user has its own language.
+            env = self.with_context(lang=user.lang).env
             body = Markup('<p>%s</p><p><a href="%s">%s</a></p>') % (
-                self.env._('A new voicemail is available in %s.', box.name),
-                url, self.env._('Open in Odoo'))
+                env._('A new voicemail is available in %s.', box.name),
+                url, env._('Open in Odoo'))
             self.env['mail.mail'].sudo().create({
-                'subject': self.env._('New voicemail'), 'body_html': body,
+                'subject': env._('New voicemail'), 'body_html': body,
                 'recipient_ids': [(4, user.partner_id.id)], 'auto_delete': True,
             })
 
