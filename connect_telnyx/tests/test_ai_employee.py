@@ -1,8 +1,10 @@
+from copy import deepcopy
 from unittest.mock import patch
 
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged
 
+from ..models.ai_employee import stamp
 from .common import TelnyxTestCommon
 
 
@@ -80,6 +82,30 @@ class TestEmployeeAssistant(TelnyxTestCommon):
         self.assertNotIn('019358', self.call.telnyx_employee_audit)
         self.assistant.employee_ids = False
         self.assertFalse(self.tool('get_employee_session')['ok'])
+
+    def test_employee_tools_serialize_before_dispatch(self):
+        names = {'get_employee_session', 'request_employee_verification', 'verify_employee_code'}
+        self.assertLessEqual(names, self.assistant._local_voice_writes())
+        self.assertTrue(self.assistant._prepare_voice_tool(self.call, 'get_employee_session', {}))
+        customer = self.env['connect.telnyx.ai_assistant'].sudo().with_context(skip_telnyx_ai_sync=True).create({
+            'name': 'Customer service', 'instructions': 'Help customers.', 'sid': 'customer-assistant'})
+        self.assertFalse(names & customer._local_voice_writes())
+
+    def test_action_code_follows_login_after_an_earlier_call(self):
+        earlier = self.env['connect.call'].create({
+            'caller': self.phone, 'called': self.call.called, 'direction': 'incoming', 'status': 'completed'})
+        earlier.sudo()._store_voice_state(telnyx_employee_session={
+            'closed': True, 'sms': [stamp(-1200)]})
+        self.assertTrue(self.tool('request_employee_verification')['ok'])
+        self.assertTrue(self.tool('verify_employee_code', code='019358')['ok'])
+        call = self.call.sudo()
+        data = deepcopy(call.telnyx_employee_session)
+        # This call's login is the newest SMS, so its first action code needs no pause.
+        self.assertEqual(call._employee_sms(self.agent, self.assistant, data, 'action')['status'], 'code_sent')
+        call._store_voice_state(telnyx_employee_session=data)
+        # A second action code is spaced, and the hourly allowance of three is spent.
+        self.assertEqual(call._employee_sms(self.agent, self.assistant, data, 'action')['error'], 'sms_limit')
+        self.assertEqual(len(data['sms']), 2)
 
     def test_lockout_and_unverified_channel(self):
         self.leg.telnyx_capture_verified = False
