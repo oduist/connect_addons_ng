@@ -18,7 +18,7 @@ class TestPiperCache(unittest.TestCase):
     def setUp(self):
         self.container = subprocess.check_output([
             'docker', 'run', '--detach', '--rm', '--network=none', '--platform=linux/amd64',
-            '-e', 'SOUND_TYPES=', '-e', 'FS_ESL_PASSWORD=piper-test', IMAGE,
+            '-e', 'SOUND_TYPES=', '-e', 'ODOO_WAIT_SECS=0', '-e', 'FS_ESL_PASSWORD=piper-test', IMAGE,
         ], text=True).strip()
         self.addCleanup(
             subprocess.run, ['docker', 'rm', '-f', self.container],

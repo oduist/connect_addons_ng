@@ -60,6 +60,9 @@ rule explicitly.
   FreeSWITCH splits API arguments on spaces, so a free-form value could add
   an inline dialplan to `uuid_transfer`.
 - Display names in click-to-call and parking use one filter, which also drops
-  `$`. Inbound caller names drop `$` because FreeSWITCH expands `${...}`,
+  `$` and `:`. FreeSWITCH splits the whole dialstring on `:_:` into separate
+  originate targets, even inside a quoted variable. Outgoing routes refuse
+  destinations that the same filter would change.
+- Inbound caller names drop `$` because FreeSWITCH expands `${...}`,
   including API calls, in dialplan action data. The parking callback carries
   URL-encoded caller data rendered by Odoo for the same reason (ADR-012).

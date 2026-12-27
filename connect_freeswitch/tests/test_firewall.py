@@ -48,6 +48,13 @@ class TestFirewallModels(TransactionCase):
         with self.assertRaises(ValidationError):
             self.Whitelist.create({"name": "dup", "ip_or_cidr": "5.5.5.5"})
 
+    def test_duplicates_within_one_batch_rejected(self):
+        with self.assertRaises(ValidationError):
+            self.Blacklist.create([
+                {"name": "a", "ip_or_cidr": "5.5.5.8"},
+                {"name": "b", "ip_or_cidr": "5.5.5.8/32"},
+            ])
+
     def test_unarchive_duplicate_rejected(self):
         old = self.Whitelist.create(
             {"name": "old", "ip_or_cidr": "5.5.5.6", "active": False}

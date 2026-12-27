@@ -246,7 +246,7 @@ ENV ODOO_URL=http://localhost:8069 \
 
 VOLUME ["/usr/share/freeswitch/sounds"]
 
-HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
+HEALTHCHECK --interval=15s --timeout=5s --start-period=120s --retries=3 \
     CMD fs_cli -p "${FS_ESL_PASSWORD:-ConnectNGESLPassword}" -x "status" | grep -q '^UP' || exit 1
 
 ENTRYPOINT ["/docker-entrypoint.sh"]
