@@ -715,7 +715,8 @@ class Call(models.Model):
         else:
             assistant = call.telnyx_ai_assistant
             if agent and agent != assistant.sid:
-                assistant = self._telnyx_assistant_by_sid(agent)
+                # An unknown agent must not erase the assistant or its privacy mode.
+                assistant = self._telnyx_assistant_by_sid(agent) or assistant
         # Internal sales conversations must not be copied into customer chatter.
         if assistant and assistant.sudo().receptionist_mode == 'employee':
             return False
