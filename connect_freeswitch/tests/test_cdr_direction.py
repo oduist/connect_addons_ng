@@ -184,7 +184,7 @@ class TestCdrLegs(TransactionCase):
             "gateway": gateway.id, "priority": -1})
         settings = self.env["connect.settings"].sudo()
         settings.set_param("freeswitch_domain", "pbx.example")
-        with patch.object(type(settings), "freeswitch_api", return_value="+OK") as api:
+        with patch.object(type(settings), "_freeswitch_api", return_value="+OK") as api:
             self.env["connect.call"].with_user(user).originate_call("+9971234")
         command = api.call_args[0][1]
         self.assertNotIn("98(02|03)", command)
