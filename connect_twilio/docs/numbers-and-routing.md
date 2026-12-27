@@ -29,6 +29,9 @@ inbound call uses the new destination. Otherwise [compare and publish the
 route](configuration.md#publish-a-route). Publish SMS and region changes
 individually.
 
+The phone number of a linked record cannot be edited. Import another number
+instead.
+
 ## Call queues
 
 1. Configure webhook verification and check the public HTTPS URL.

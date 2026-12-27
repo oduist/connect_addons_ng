@@ -153,7 +153,7 @@ the hard dependency.
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `recording_expired` | Boolean, compute | Non-stored. Gates on `_s3_object()` first: a recording that does not live in our bucket (pre-switch Twilio, attachment) **never** reports expired, whatever the retention setting. For S3-hosted audio it is `is_recording_expired(start_time, s3_retention_days, now)` — pure arithmetic, never calls S3. |
+| `recording_expired` | Boolean, compute | Non-stored. Gates on `_s3_object()` first: a recording that does not live in our bucket (pre-switch Twilio, attachment) **never** reports expired, whatever the retention setting. Neither does an object outside `aws_s3_prefix`, which the lifecycle rule does not cover. For S3-hosted audio it is `is_recording_expired(start_time, s3_retention_days, now)` — pure arithmetic, never calls S3. |
 
 **Methods**
 

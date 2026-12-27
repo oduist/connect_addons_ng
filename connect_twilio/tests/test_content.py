@@ -175,6 +175,18 @@ class TestContent(TwilioTestCommon):
         self.assertEqual(unsubmitted.sid, self.api.sid)
         self.assertFalse(self.api.calls)
 
+    def test_refresh_before_submission_keeps_the_chosen_category(self):
+        template = self.draft(category='MARKETING', sid=self.api.sid, twilio_account_sid=ACCOUNT)
+        template.action_fetch_approval_status()
+        self.assertEqual((template.status, template.category), ('unsubmitted', 'MARKETING'))
+        self.settings.action_twilio_review_catalog()
+        self.settings.with_context(
+            twilio_review_revision=self.settings.twilio_catalog_revision).action_twilio_import_catalog()
+        self.assertEqual(template.category, 'MARKETING')
+        self.api.approval.update(status='approved', category='UTILITY')
+        template.action_fetch_approval_status()
+        self.assertEqual((template.status, template.category), ('approved', 'UTILITY'))
+
     def test_import_retains_language_card_buttons_and_fallback_unchanged(self):
         expected = {'twilio/text': {'body': 'Pickup {{1}}'}, 'twilio/card': EXAMPLES['twilio/card'][0]}
         self.api.content['types'] = expected

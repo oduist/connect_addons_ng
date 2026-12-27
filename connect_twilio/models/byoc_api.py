@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 from odoo.exceptions import UserError, ValidationError
 
-from .sip_access_list import network
+from .sip_access_list import stored_network
 from .twilio_api import read_pages, request, valid_sid
 
 KINDS = {
@@ -105,7 +105,7 @@ class ByocAPI:
         self.identify(row, 'target', expected)
         if row.connection_policy_sid != parent:
             raise UserError(INVALID)
-        return target(row.friendly_name, row.target, row.priority, row.weight, row.enabled)
+        return target(row.friendly_name or row.sid, row.target, row.priority, row.weight, row.enabled)
 
     def targets(self, sid):
         items = {}
@@ -119,10 +119,15 @@ class ByocAPI:
         child = self.voice.connection_policies(checked(policy, 'NY')).targets(checked(sid, 'NE'))
         return self._target(request('policy target', child.fetch), policy, sid)
 
+    @staticmethod
+    def name(row, kind):
+        """Twilio does not require a friendly name. One unnamed resource must not hide the others."""
+        return text(row.friendly_name or kind == 'domain' and row.domain_name or row.sid, 255)
+
     def normalize(self, row, kind):
         if kind == 'mapping':
             return {'ip_record_sid': checked(row.ip_record_sid, 'IL'), 'sip_domain_sid': checked(row.sip_domain_sid, 'SD')}
-        result = {'friendly_name': text(row.friendly_name, 255)}
+        result = {'friendly_name': self.name(row, kind)}
         if kind == 'trunk':
             if type(row.cnam_lookup_enabled) is not bool:
                 raise UserError(INVALID)
@@ -132,8 +137,10 @@ class ByocAPI:
             for name in CALLBACKS:
                 result[name] = getattr(row, name) or ''
         elif kind == 'ip':
-            prefix = row.cidr_prefix_length if row.cidr_prefix_length is not None else 32
-            net = network('%s/%s' % (row.ip_address, prefix))
+            try:
+                net = stored_network(row.ip_address, row.cidr_prefix_length)
+            except ValueError:
+                raise UserError(INVALID) from None
             result.update(ip_address=str(net.network_address), cidr_prefix_length=net.prefixlen)
         elif kind == 'domain':
             if (not valid_sid(row.byoc_trunk_sid, 'BY') or row.sip_registration or row.emergency_calling_enabled
@@ -169,9 +176,9 @@ class ByocAPI:
                 if not row.byoc_trunk_sid:
                     continue
                 result[sid] = {'byoc_trunk_sid': checked(row.byoc_trunk_sid, 'BY'),
-                               'friendly_name': text(row.friendly_name or row.domain_name, 255)}
+                               'friendly_name': self.name(row, kind)}
             elif kind == 'policy':
-                result[sid] = {'friendly_name': text(row.friendly_name, 255)}
+                result[sid] = {'friendly_name': self.name(row, kind)}
             else:
                 result[sid] = self.normalize(row, kind)
         return result
