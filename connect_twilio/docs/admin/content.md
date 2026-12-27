@@ -63,7 +63,8 @@ special in-session path without approval.
 
 An ordinary content edit on an unsubmitted or rejected record detaches the
 local draft. **Create in Twilio** gives it a new SID. This leaves applications
-using the old version unaffected.
+using the old version unaffected. Changing the category of a rejected template
+also starts a new draft, since the rejected version cannot be submitted again.
 
 To replace a previously linked, unsubmitted original, enable **Allow replacing
 unsubmitted Twilio drafts**. Select **Review Replacement** in the template,

@@ -38,6 +38,7 @@ patch(PhoneField.prototype, {
 
     async _onClickCallButton(e) {
         e?.preventDefault()
+        // Not model.config: in a contact dialog that is still the company form.
         const {resModel, resId} = this.props.record
         const args = [this.props.record.data[this.props.name], resModel, resId]
         const result = await this.twilioOrm.call("connect.settings", "originate_call", args, {})

@@ -178,6 +178,8 @@ The admin action `action_twilio_recover_call` consumes `twilio_recover_sid`.
 applying up to 100 direct legs and their root. With `twilio_reconcile_calls`
 enabled, `_cron_twilio_reconcile` runs every five minutes for up to 20
 unfinished or unlinked legs from the last 72 hours, idle for two minutes.
+Applying the root also links stored child legs that have no call yet, even
+when the root had already finished.
 The REST adapter issues no write on a changed state and never retries a
 write after an uncertain result.
 
@@ -431,7 +433,7 @@ requires `twilio_conference_outbound`. Only a signed first join starts
 the next reserved invitation. Post-commit invitations are never retried
 on uncertain outcomes, including HTTP 408. Post-commit work retries a
 serialization conflict only until it holds the room lock. A recording
-callback returns 503 while its media cannot be confirmed so Twilio retries. Participant labels identify a reserved leg when
+callback returns 503 while its media or the conference SID cannot be confirmed so Twilio retries. Participant labels identify a reserved leg when
 a callback precedes the REST response. The customer ends the room on exit.
 Status, membership and recording events use signed POSTs below
 `/twilio/webhook/conference/<id>/` with allowlisted `event`,
@@ -570,7 +572,7 @@ Extends core user with Twilio SIP credentials, client tokens, and TwiML renderin
 | `_save_sip_password()` | Explicit managed provisioning or password update after verifying the current binding |
 | `action_twilio_link_credential()` | Link one exact username on a bound domain without password changes |
 | `_validate_sip_credential()` | Check account, list, username and credential SID |
-| `delete_sip_account()` | Only managed credentials, explicit administrator action |
+| `delete_sip_account()` | Only managed credentials, explicit administrator action. Clears the local binding when Twilio reports the credential missing (404/20404) |
 | `generate_twilio_password()` | Generate strong random password |
 | `render()` | Main TwiML rendering: dispatches to client/sip/voicemail. With a ledger call it walks the callflows through `connect.twilio.user_callflow_call`; without one (click-to-call, rendered before the channel exists) it emits a single `<Dial>` and carries the already-dialed ids in the action URL |
 | `render_client()` | Generate TwiML `<Dial><Client>`; for a bare extension caller ID it adds a `From` `<Parameter>` (Twilio hands the callee `+101`; the web phone prefers the parameter). Other caller IDs reach the browser as Twilio's own `From` ([ADR-058](decisions/058-caller-id-fallback.md)) |
@@ -585,15 +587,15 @@ Extends core user with Twilio SIP credentials, client tokens, and TwiML renderin
 | `_manage_client_callflow()` | Auto-manage client callflow entries |
 | `_manage_voicemail_enabled()` | Constrains: create/remove the `voicemail` user-callflow step when `voicemail_enabled` changes |
 | `_manage_channel_callflow()` | Shared helper: create/update/remove the SIP or client user-callflow step for the channel priority |
-| `_restrict_sip_domain_change()` | Onchange: forbid changing the SIP domain while a SIP account (SID) exists — disable SIP first |
+| `_restrict_sip_domain_change()` | Onchange: forbid changing the SIP domain while a SIP account (SID) exists — disable SIP first. A credential whose domain belongs to another Twilio account does not block the change |
 | `create()` | Store a masked password. Managed SIP provisioning requires a username, bound domain and explicit password. Extension creation is separate |
 | `create_twilio_extension()` | Manual action (the **Twilio Extension** button on the user form): create/edit this user's `connect.twilio.exten` |
-| `render_voicemail_prompt()` | Render the user's `voicemail_prompt` as a Jinja2 template (`{'user': self}` context) |
+| `render_voicemail_prompt()` | Render the user's `voicemail_prompt` in a sandboxed Jinja2 environment (`{'user': self}` context). Prompts can read record fields but not call ORM methods |
 | `get_user_by_uri()` | Lookup `connect.user` by a `sip:`/`client:` URI's username; falls through to `super()` when nothing matches |
 | `_twilio_is_only_provider()` | True when no other telephony module (`connect_freeswitch`/`connect_asterisk`) is installed — drives the `client_enabled` default |
 | `_get_caller_id()` | Caller ID for a rendered dialplan: `twilio_caller_id()` of the calling user, or the raw `Caller` when it maps to no PBX user |
 | `_get_caller_name()` | Caller name for the web-phone `<Client>` parameter: the calling PBX user's name, else the `CallerName` param |
-| `write()` | Override: handle SIP credential updates |
+| `write()` | Override: handle SIP credential updates. Changing the domain is refused while a credential is bound, unless the old domain belongs to another Twilio account. The binding is then cleared locally, without a Twilio request |
 | `_unlink_if_sip_managed()` | Block local employee deletion until the managed credential has been removed. Keep imported credentials untouched |
 | `on_call_action()` | `<Dial>` action webhook: records the dialed callflows, stops on a leg that was answered/canceled (`DialCallStatus`), otherwise renders the next device |
 | `_is_call_action_final()` | Whether the callflow walk must stop at this `<Dial>` action callback: terminal parent `CallStatus`, or a `DialCallStatus` other than busy/no-answer/failed |
@@ -668,6 +670,7 @@ Outbound caller IDs — full standalone model (formerly a
 | `_check_default()` | Constrains: `is_default` on an `outgoing_callerid`-type record requires `status == 'validated'` |
 | `_change_number_friendly_name()` | Constrains: push the friendly name to Twilio (`outgoing_caller_ids` for `outgoing_callerid` type, the linked `connect.twilio.number` for `number` type) |
 | `create()` | Override: new `outgoing_callerid`-type records start at `status = 'not validated'` (skipped with `skip_validation` context, e.g. during sync) |
+| `write()` | Refuse another `number` or `callerid_type` on a record with a `sid` |
 | `action_twilio_remove_caller()` | Recheck the unused external caller ID before removal with routing enabled. Local unlink never revokes a verified number |
 
 ---
@@ -688,7 +691,7 @@ callflow field set (name, `exten`/`exten_number` → `connect.twilio.exten`,
 
 | Method | Description |
 |--------|-------------|
-| `render()` | Generate TwiML `<Gather>` with `<Say>` prompt |
+| `render()` | Generate TwiML `<Gather>` with `<Say>` prompt. A ring group called from a SIP or browser phone presents the active account's default caller ID |
 | `gather_action()` | Webhook: match DTMF or a case-insensitive speech phrase, route to extension |
 | `_render_voicemail()` | Voicemail prompt and `<Record>`. Its action ends the call, otherwise Twilio requests the same document again |
 | `_get_gather_action_url()` | Compute gather action webhook URL |
@@ -819,7 +822,7 @@ TwiML application management. Stores TwiML code or Python code that generates Tw
 | `action_twilio_detach()` / `action_twilio_delete_application()` | Separate local detachment and guarded remote removal |
 | `render()` | Main render: dispatch to twiml/twipy/model_method |
 | `render_twiml()` | Render TwiML via Jinja2 with autoescape. Request values are untrusted, trusted markup needs `\| safe` |
-| `render_python()` | Execute Python code (exec) to generate TwiML |
+| `render_python()` | Execute Python code (exec) in one namespace to generate TwiML. Functions in the script see its imports and the request |
 | `_get_twilio_urls()` | Compute webhook URLs |
 | `create_extension()` | Create associated `connect.twilio.exten` |
 | `create()` | Publish managed apps if auto-sync and the account are configured |
@@ -945,8 +948,9 @@ WhatsApp drafts use explicit `create_in_twilio()`, `action_approve()`,
 v1 SDK resources derived from an HX SID. Submission and deletion verify
 the original account and HX with a read first. Imported approval URLs are inert.
 `sync()` opens the Content and Approvals catalog review. Editing unpublished
-or rejected content detaches its remote version. Local unlink never sends
-a DELETE. In-session contact and call requests skip approval.
+or rejected content detaches its remote version, as does a new category on
+a rejected template. Local unlink never sends a DELETE.
+In-session contact and call requests skip approval.
 
 ---
 
@@ -1329,7 +1333,11 @@ round-trip mid-call; the fallback keeps a transfer working when a channel row
 is still in flight. Validate the current account and active company before
 transfer. For a bound leg verify both sides of the remote parent relation.
 Refuse ambiguous children and ringing targets. Never replay a transfer
-automatically after a missing response.
+automatically after a missing response. Refuse WhatsApp calls before moving
+the other party: `route_call()` cannot forward them and would hang up.
+A transfer clears the call's `user_callflow_call` steps, because the redirect
+suppresses the `<Dial>` action. The target's own walk starts from its first
+device and greeting, also when a call is transferred back.
 
 The caller hears `<Say>Transferring your call now.</Say>` and a one-second
 pause before the redirect, and the agent's own leg is ended afterwards — on an
@@ -1398,6 +1406,12 @@ E.164, the two forms `route_call()` accepts. End pressed before `connect()`
 resolves drops that call when the SDK returns it (`pendingDial`). An incoming
 call already closed when the SDK announces it is ignored. A failed token
 renewal is retried every 30 seconds.
+
+Keyboard tones come from the typed character of the `input` event, because
+`keyup` reports `3` for `#` when Shift is released first. Only the latest
+contact lookup may name the party, and a transfer that finishes after its call
+has ended leaves the next call alone. Refused microphone access (31401, 31402)
+is shown to the user in both call directions.
 
 **`Contacts` stays mounted on every screen** (hidden with `o_hide` rather than
 `t-if`). `_onClickForward()` announces the mode over the bus *before* the
