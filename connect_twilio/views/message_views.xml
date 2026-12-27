@@ -200,7 +200,7 @@
                                 confirm="Permanently delete the message in Twilio? Local copies will stay." attrs="{'invisible': [('twilio_can_remove', '=', False)]}"/>
                     </div>
                     <field name="twilio_can_remove" invisible="1"/>
-                    <field name="twilio_media_ids" nolabel="1" colspan="2" readonly="1" attrs="{'invisible': [('twilio_media_ids', '=', False)]}">
+                    <field name="twilio_media_ids" nolabel="1" colspan="2" readonly="1" attrs="{'invisible': [('twilio_media_ids', '=', [])]}">
                         <tree create="0" delete="0" edit="0">
                             <field name="filename"/>
                             <field name="sid"/>

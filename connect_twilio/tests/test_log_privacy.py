@@ -25,7 +25,8 @@ class TestLogPrivacy(TwilioTestCommon):
         marker = uuid4().hex
         path = '/twilio/media/fetch/18/' + marker + '?more=' + marker
         normal = '/twilio/media/file/32/4'
-        with self.assertLogs(name, 'INFO') as captured:
+        # Odoo 16 registers the name 'INFO' for its RUNBOT level (25).
+        with self.assertLogs(name, logging.INFO) as captured:
             access.info('127.0.0.1 "%s" %d', 'GET ' + path + ' HTTP/1.1', 200)
             access.info('HEAD ' + path.replace('/', '%2F') + ' HTTP/1.1 404')
             access.info('GET %s HTTP/1.1 %d', normal, 403)
