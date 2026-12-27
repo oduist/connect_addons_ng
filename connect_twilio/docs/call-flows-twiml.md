@@ -24,7 +24,7 @@ then routes to an extension based on the choice.
 | **Choices** | One row per menu option: **digits**, target **extension**, optional **speech** phrase. The phrase matches anywhere in the recognized speech, ignoring case. If several phrases match, the longest one wins. |
 | **Ring Users** | Users to ring for a "reception"-style flow. |
 | **Record Calls** (`record_calls`) | Record the calls this flow delivers. |
-| **Voicemail** | Optional voicemail fallback. Used when nobody answers or none of the **Ring Users** has a SIP or browser phone enabled. The call ends after the recording. |
+| **Voicemail** | Optional voicemail fallback. Enter a **Voicemail Prompt** when you enable it. Used when nobody answers or none of the **Ring Users** has a SIP or browser phone enabled. The call ends after the recording. |
 
 ### How it runs
 
@@ -44,7 +44,7 @@ SIP domain, or a user.
 |-----------|-------|-------------|
 | **TwiML** | `twiml` | Raw TwiML XML, rendered as a Jinja2 template. |
 | **TwiPy** | `twipy` | Python code that programmatically builds and returns TwiML. |
-| **Model Method** | `model` + `method` | Calls a public routing method with explicit `request` and `params` parameters. Check any custom handlers before upgrading. |
+| **model.method** | `model` + `method` | Calls a public routing method with explicit `request` and `params` parameters. Check any custom handlers before upgrading. |
 
 ![After hours TwiML application with a spoken message and a Publish to Twilio action](images/twiml-form.png)
 
