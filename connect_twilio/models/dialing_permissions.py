@@ -8,7 +8,8 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .catalog import ADMIN, check_review, review_values
 from .twilio_api import (
-    account_sid, paid_request, read_pages, region, reload_form, request, require_admin, require_us1, revision, valid_sid,
+    account_sid, paid_request, read_pages, region, rejection, reload_form, request, require_admin, require_us1, revision,
+    valid_sid,
 )
 
 PREFIX = 'twilio_dp_review'
@@ -241,10 +242,14 @@ class DialingPermissions(models.Model):
                     raise UserError('Twilio did not confirm the entire change.')
             return {'accepted': True}
 
+        accepted = None
         try:
-            paid_request(self.env, 'VoiceDialingPermissions', digest, desired, submit)
+            accepted = paid_request(self.env, 'VoiceDialingPermissions', digest, desired, submit)
             matched, result = self._dp_reconcile(api, desired)
-        except UserError:
+        except UserError as exc:
+            if accepted is None and rejection(exc):
+                raise UserError('Twilio rejected the change (%s). Nothing was changed. Correct it and review it again.'
+                                % rejection(exc)) from None
             matched, result = False, 'Check the requested settings before retrying.'
         message = 'Verified in Twilio' if matched else 'Change unconfirmed'
         super().write(dict(review_values(self, PREFIX, False, False),

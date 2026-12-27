@@ -27,7 +27,7 @@ class PortIn extends Component {
                 </label>
             </div>
             <label>
-                <input type="checkbox" class="form-check-input me-2" t-ref="allow"
+                <input type="checkbox" class="form-check-input mr-2" t-ref="allow"
                        t-on-change="validate" t-att-disabled="state.busy"/>
                 I authorize Twilio to contact the signer and start this transfer.
             </label>

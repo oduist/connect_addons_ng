@@ -9,12 +9,16 @@ export const user = {
     hasGroup: name => session.user_has_group(name),
 };
 
+// Odoo 15 keeps two environments. owl.Component.env belongs to the legacy
+// client and has none of the services below. notifications.js fills this in.
+export const webClient = {services: {}};
+
 export const router = {
     get current() {
-        return owl.Component.env.services.router.current.hash;
+        return webClient.services.router.current.hash;
     },
     replaceState(hash) {
-        owl.Component.env.services.router.replaceState(hash);
+        webClient.services.router.replaceState(hash);
     },
 };
 

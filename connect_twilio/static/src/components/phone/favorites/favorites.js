@@ -18,13 +18,10 @@ export class Favorites extends Component {
         callerId: {type: String, optional: true},
     }
 
-    constructor() {
-        super(...arguments)
-        this.bus = this.props.bus
-    }
-
     setup() {
         super.setup()
+        // OWL 1 calls setup() from the Component constructor, so keep everything here.
+        this.bus = this.props.bus
         this.orm = useService('orm')
         this.action = useService('action')
         this.user = uid

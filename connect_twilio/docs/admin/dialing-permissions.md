@@ -41,6 +41,8 @@ SMS destination permissions are separate.
    submission. If the result is uncertain, use **Recheck submitted settings**.
    This performs a read only. Reconcile any difference with Twilio before
    another review or switching accounts. A switch clears the local review.
+   If Twilio rejects the change, Connect shows the error code and keeps the
+   form for a correction. Nothing needs to be rechecked.
 
 Changes affect outbound calling through Twilio. A local form edit or an
 Odoo rollback cannot restore a remote policy. Keep the previous settings

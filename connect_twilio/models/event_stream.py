@@ -11,7 +11,7 @@ from . import stream_api as remote
 from .catalog import ADMIN, check_review, review_values
 from .stream_payload import DENIED, EVENT, INVALID, MESSAGE, STREAM, TYPES, TYPE_NAMES, normalize
 from .twilio_api import (
-    account_sid, callback_url, paid_request, region, reload_form, require_admin,
+    account_sid, callback_url, paid_request, region, rejection, reload_form, require_admin,
     require_us1, valid_sid, verified_callbacks,
 )
 
@@ -169,7 +169,10 @@ class EventStream(models.Model):
         try:
             result = paid_request(self.env, 'Event Streams', self.id, proposal['digest'],
                                   lambda: remote.apply(self, client, proposal))
-        except (UserError, KeyError, TypeError, ValueError, AttributeError):
+        except (UserError, KeyError, TypeError, ValueError, AttributeError) as exc:
+            if rejection(exc):
+                raise UserError('Twilio rejected the change (%s). Nothing was changed. Correct it and review it again.'
+                                % rejection(exc)) from None
             self._save(dict(clear, uncertain=True, result='Unconfirmed. Read Twilio before retrying.'))
             return reload_form()
         if self.operation == 'delete_sink':
