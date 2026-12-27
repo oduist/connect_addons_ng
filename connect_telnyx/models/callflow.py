@@ -254,13 +254,10 @@ class CallFlow(models.Model):
         ], limit=1)
 
     def _get_ring_uris(self, users, caller_id, *, check_registration=False, deadline=None,
-                       selected_flows=None, allowed_flows=None, company=None):
+                       selected_flows=None, allowed_flows=None, company=None, extension=''):
         uris = []
         deadline = deadline or monotonic() + REGISTRATION_BUDGET
-        # The WebRTC SDK may strip the leading '+' from its caller number.
-        client_headers = []
-        if re.fullmatch(r'\+[1-9][0-9]{1,14}', caller_id or ''):
-            client_headers.append(('X-From', caller_id))
+        client_headers = self.env['connect.user']._telnyx_from_header(caller_id, extension)
         user_callflows = self.env['connect.telnyx.user_callflow'].sudo()
         for user in users:
             if user._telnyx_dnd_active():
@@ -301,6 +298,7 @@ class CallFlow(models.Model):
             if closed is not None:
                 return closed
             caller_id = self.env['connect.user']._telnyx_caller(request)
+            extension = self.env['connect.user']._telnyx_caller_extension(request)
             call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
             salesperson = self._get_assigned_salesperson(caller_id, call._telnyx_route_company())
             path = self.env.context.get('telnyx_forward_path', ())
@@ -308,7 +306,7 @@ class CallFlow(models.Model):
                 # A forwarded call must not start another salesperson loop.
                 return self._render_standard_flow(request)
             uris = self._get_ring_uris(salesperson, caller_id, check_registration=bool(call),
-                                       company=call._telnyx_route_company())
+                                       company=call._telnyx_route_company(), extension=extension)
             response = VoiceResponse()
             if uris:
                 if call and not call.telnyx_salesperson_flow:
@@ -321,7 +319,7 @@ class CallFlow(models.Model):
                     api_url, caller_id, uris,
                     f'telnyx/webhook/callflow/{self.id}/salesperson_action',
                     parent=call._telnyx_prepare_offer(request.get('CallSid'), uris),
-                    answerOnBridge=True,
+                    answerOnBridge=True, extension=extension,
                 ))
                 debug(self, pretty_xml(str(response)))
                 return response
@@ -334,10 +332,11 @@ class CallFlow(models.Model):
         return self._render_standard_flow(request, invalid_input=invalid_input)
 
     def _build_dial(self, api_url, caller_id, uris, action_path, record_calls=None, capture_policy=None,
-                    parent=None, **attrs):
+                    parent=None, extension='', **attrs):
         route = self.record_calls if record_calls is None else record_calls
         attrs.update(self.env['connect.settings']._telnyx_dial_recording(route, policy=capture_policy, parent=parent))
-        dial = Dial(callerId=caller_id, action=callback_url(api_url, action_path), **attrs)
+        dial = Dial(callerId=caller_id, action=callback_url(api_url, action_path),
+                    fromDisplayName=self.env['connect.user']._telnyx_display_name(extension), **attrs)
         status_url = callback_url(api_url, 'telnyx/webhook/callstatus')
         for uri in uris:
             dial.sip(uri, statusCallbackEvent='initiated answered completed', statusCallback=status_url)
@@ -385,9 +384,10 @@ class CallFlow(models.Model):
             return response
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
         caller_id = self.env['connect.user']._telnyx_caller(request)
+        extension = self.env['connect.user']._telnyx_caller_extension(request)
         call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
         uris = self._get_ring_uris(self.ring_users._telnyx_eligible_for_call(call), caller_id,
-                                   company=call._telnyx_route_company())
+                                   company=call._telnyx_route_company(), extension=extension)
         if uris:
             if not caller_id or caller_id.startswith('sip:') or '@' in caller_id:
                 default = self.env['connect.telnyx.outgoing_callerid'].sudo().search(
@@ -400,6 +400,7 @@ class CallFlow(models.Model):
             response.append(self._build_dial(
                 api_url, caller_id, uris, f'telnyx/webhook/{self._name}/call_action/{self.id}',
                 parent=call._telnyx_prepare_offer(request.get('CallSid'), uris),
+                extension=extension,
             ))
         else:
             if self.voicemail_enabled and self.mailbox_id:

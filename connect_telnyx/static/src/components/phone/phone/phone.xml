@@ -327,7 +327,7 @@
                         <span t-if="this.state.callerId.partnerId" class="o_partner_name o_tnx_caller"><t t-out="this.state.callerId.partnerName"/></span>
                         <span class="o_partner_name"><t t-out="this.state.callerId.phoneNumber"/></span>
                         <span class="o_tnx_timer"><t t-out="this.state.callDurationTime"/></span>
-                        <div t-if="!this.state.callerId.partnerId" class="text-center" title="Customer">
+                        <div t-if="!this.state.callerId.partnerId and this.props.token_data.createContacts" class="text-center" title="Customer">
                             <button class="btn p-3 border rounded-circle" t-on-click="this._createPartner">
                                 <i aria-label="Customer" class="oi oi-filled oi-fw oi-lg" data-icon="person_add"/>
                             </button>

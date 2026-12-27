@@ -17,6 +17,8 @@ class TelnyxRcsComposer(models.TransientModel):
     )
     phone = fields.Char(string='To', required=True)
     body = fields.Text(string='Message')
+    choose_sender = fields.Boolean(readonly=True, copy=False)
+    document_issue = fields.Char(compute='_compute_document_issue')
     sms_fallback = fields.Boolean(
         string='SMS Fallback', default=True,
         help='Deliver the message as SMS when the recipient is not RCS-capable.')
@@ -29,6 +31,13 @@ class TelnyxRcsComposer(models.TransientModel):
         ('sms', 'No RCS for this agent'), ('unknown', 'Could not verify'),
     ], string='Device support', readonly=True, copy=False)
     checked_at = fields.Datetime('Checked at', readonly=True, copy=False)
+
+    @api.depends_context('uid')
+    @api.depends('res_model', 'res_id')
+    def _compute_document_issue(self):
+        for wizard in self:
+            wizard.document_issue = self.env['connect.message']._telnyx_document_issue(
+                wizard.res_model, wizard.res_id, require_write=True)
 
     @api.onchange('phone', 'rcs_agent_id')
     def _onchange_device(self):
@@ -67,7 +76,7 @@ class TelnyxRcsComposer(models.TransientModel):
         vals.update({'res_model': res_model, 'res_id': res_id})
         agent_id = self.env['mail.message']._telnyx_reply_sender_id('RCS')
         if agent_id is not None:
-            vals['rcs_agent_id'] = agent_id
+            vals.update(rcs_agent_id=agent_id, choose_sender=not agent_id)
         else:
             agent = self.env['connect.telnyx.rcs_agent'].get_default_agent()
             if agent:

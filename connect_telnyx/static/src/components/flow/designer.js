@@ -19,6 +19,8 @@ const clamp = (n, min, max) => Math.min(Math.max(min, n), max)
 
 export class FlowDesigner extends Component {
     static template = "connect_telnyx.FlowDesigner"
+    // A reloaded client action has no name of its own.
+    static displayName = _t("Flow Designer")
     props = useProps()
 
     setup() {
@@ -68,6 +70,7 @@ export class FlowDesigner extends Component {
         onMounted(() => {
             // Odoo restores a reloaded client action from its URL state only.
             this.props.updateActionState?.({flow_id: this.flowId})
+            if (this.state.name) this.env.config?.setDisplayName?.(this.state.name)
             this.fit(false)
         })
         useLayoutEffect(() => {

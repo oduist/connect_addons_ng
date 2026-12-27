@@ -12,6 +12,8 @@ const MODEL = "connect.telnyx.queue"
 
 export class DispatchBoard extends Component {
     static template = "connect_telnyx.DispatchBoard"
+    // A reloaded client action has no name of its own.
+    static displayName = _t("Waiting calls")
     props = useProps()
 
     setup() {
@@ -30,6 +32,7 @@ export class DispatchBoard extends Component {
         onMounted(() => {
             // Odoo restores a reloaded client action from its URL state only.
             this.props.updateActionState?.({ queue_id: this.queue })
+            if (this.state.name) this.env.config?.setDisplayName?.(this.state.name)
             document.addEventListener("visibilitychange", this.refreshVisible)
             this.timer = setInterval(this.refreshVisible, 3000)
         })
