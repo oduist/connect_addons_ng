@@ -30,10 +30,15 @@ class ConferenceRecording(models.Model):
         self._lock()
         sid, status = data.get('RecordingSid'), data.get('RecordingStatus')
         if (not self.record or data.get('AccountSid') != self.account_sid or not self._account_matches()
-                or not self.sid or data.get('ConferenceSid') != self.sid or not valid_sid(sid, 'RE')
+                or not valid_sid(data.get('ConferenceSid'), 'CF') or not valid_sid(sid, 'RE')
+                or (self.sid and data['ConferenceSid'] != self.sid)
                 or (self.recording_sid and self.recording_sid != sid)
                 or status not in ('in-progress', 'completed', 'absent', 'failed')):
             return False
+        if not self.sid:
+            # Only a conference event or lookup confirms the SID by room name.
+            # The route answers 503 so Twilio repeats this early callback.
+            raise UserError('Wait for the conference to be confirmed.')
         if self.recording_status in ('completed', 'deleted', 'absent', 'failed') or (
                 self.recording_status == 'paused' and status == 'in-progress'):
             return True

@@ -209,7 +209,10 @@ class ConnectMessage(models.Model):
                     self, default_values=defaults)
                 if 'company_id' in target and target.company_id and target.company_id != self.twilio_company_id:
                     raise ValidationError('Review the destination company.')
-                self.write({'res_model': model, 'res_id': target.id})
+                links = {'res_model': model, 'res_id': target.id}
+                if model == 'res.partner' and not self.partner:
+                    links['partner'] = target.id
+                self.write(links)
         except Exception:
             self.twilio_unmatched = True
             _logger.warning('Could not route Twilio message %s to %s', self.id, model)
@@ -382,10 +385,12 @@ class ConnectMessage(models.Model):
         choices = self.env['connect.message_content_template'].search([
             (kind, '=', True), ('twilio_account_sid', 'in', [False, self.account_sid]), ('sid', '!=', False), ('status', 'in', ['unsubmitted', 'approved']),
             ('sender_id', 'in', [False, ctx['default_whatsapp_sender_id']]),
-            ('model_name', 'in', [False, self.res_model])], order='sender_id desc, id')
+            ('model_name', 'in', [False, self.res_model])], order='id')
         name = 'request_contact_info' if contact else 'voice_call_request'
         preferred = self.env.ref('connect_twilio.' + name, raise_if_not_found=False)
-        template = preferred if preferred and preferred in choices else choices[:1]
+        # A descending SQL order would put templates without a sender first.
+        template = (preferred if preferred and preferred in choices
+                    else choices.filtered('sender_id')[:1] or choices[:1])
         if template:
             ctx.update(default_content_template_id=template.id, default_body=template.body)
         elif contact:
@@ -454,7 +459,8 @@ class ConnectMessage(models.Model):
             self._twilio_lock()
             if self.twilio_retried:
                 raise ValidationError('This message was retried. Check the latest receipt before sending again.')
-        self.env['connect.message'].send(
+        # The checks above use the company of the receipt. Send on the same route.
+        self.with_company(self.twilio_company_id).env['connect.message'].send(
             recipient=self.to_number, body=self.body or '', res_id=self.res_id or None,
             res_model=self.res_model or None, outgoing_callerid=self.from_number,
             whatsapp=self.message_type == 'WhatsApp', content_sid=self.twilio_content_sid,

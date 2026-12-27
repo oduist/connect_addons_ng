@@ -210,6 +210,17 @@ class TestTwilioApplications(TwilioTestCommon):
         self.assertFalse(local.sid)
         self.assertTrue(local.twilio_linked)
 
+    def test_twipy_functions_see_imports_and_request(self):
+        self.settings.twilio_auto_sync = False
+        app = self.apps.create({'name': 'Helper function', 'code_type': 'twipy', 'twipy': (
+            'from twilio.twiml.voice_response import VoiceResponse\n'
+            'def build():\n'
+            '    answer = VoiceResponse()\n'
+            "    answer.say(request['Digits'])\n"
+            '    return answer\n'
+            'self.twiml = build()\n')})
+        self.assertIn('<Say>42</Say>', app.render_python(request={'Digits': '42'}))
+
     def test_handler_contract_and_verification(self):
         self.settings.twilio_auto_sync = False
         for model, method in [('res.users', 'search'), ('connect.twilio.domain', '_domain_account'),
