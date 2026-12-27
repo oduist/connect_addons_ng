@@ -152,10 +152,10 @@ class TestScheduleEndpoints(HttpCase):
             new_test_user(
                 self.env, login=login, password=login, groups='base.group_user,' + group)
             self.authenticate(login, login)
-            # The website editor loads its options with this call.
+            # The website editor loads its snippets and options with this call.
             html = self.make_jsonrpc_request('/web/dataset/call_kw', {
                 'model': 'ir.ui.view', 'method': 'render_public_asset',
-                'args': ['website.snippet_options', {}], 'kwargs': {}})
+                'args': ['website.snippets', {}], 'kwargs': {}})
             for option in ('ConnectPhoneStatus', 'ConnectPhoneOpeningHours'):
                 self.assertEqual(option in html, visible)
 
