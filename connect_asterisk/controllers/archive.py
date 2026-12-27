@@ -1,6 +1,7 @@
 """Authenticated playback. Check the original recording before reading any archive metadata."""
 import tempfile
 
+from odoo.addons.connect.compat import check_access
 from odoo import http
 from odoo.exceptions import AccessError, MissingError, ValidationError
 from odoo.http import request, Response
@@ -13,7 +14,7 @@ class ArchivePlayback(http.Controller):
     def playback(self, record_id, **kwargs):
         rec = request.env['connect.recording'].browse(record_id)
         try:
-            rec.check_access('read')
+            check_access(rec, 'read')
             entry = rec.exists() and rec._archive_entry()
             if not entry or entry.state != 'ready' or entry._due():
                 return Response(status=404)

@@ -1,6 +1,7 @@
 """Approved Odoo answers and optional public Telnyx embedding sources."""
 import re
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
@@ -71,7 +72,7 @@ class KnowledgeArticle(models.Model):
         return super().write(vals)
 
     def action_publish(self):
-        self.check_access('write')
+        check_access(self, 'write')
         for row in self:
             if not row.lang_id.active or not row.assistant_id.active or not row.assistant_id.knowledge_enabled:
                 raise UserError('Select an active language and an assistant with Odoo knowledge enabled.')
@@ -80,7 +81,7 @@ class KnowledgeArticle(models.Model):
         return super().write({'state': 'published', 'approved_by': self.env.uid, 'approved_at': fields.Datetime.now()})
 
     def action_withdraw(self):
-        self.check_access('write')
+        check_access(self, 'write')
         return super().write({'state': 'draft', 'approved_by': False, 'approved_at': False})
 
     @api.model
@@ -164,7 +165,7 @@ class Assistant(models.Model):
         self.ensure_one()
         if not self.env.su and not self.env.user.has_group(ADMIN):
             raise AccessError('Only administrators may inspect Telnyx storage.')
-        self.check_access('write')
+        check_access(self, 'write')
         if not self._verified_buckets():
             raise ValidationError('Select public buckets first.')
         return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {

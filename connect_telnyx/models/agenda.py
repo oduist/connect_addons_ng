@@ -2,6 +2,7 @@
 from collections import defaultdict
 from datetime import date
 
+from odoo.addons.connect.compat import has_access
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 
@@ -67,7 +68,7 @@ class Call(models.Model):
                     or source['activity'] and source['model'] not in SOURCE_FIELDS):
                 continue
             document = self.env[source['model']].with_user(call.caller_user).browse(source['id']).exists()
-            if document and document.has_access('read'):
+            if document and has_access(document, 'read'):
                 call.write(dict(_set_source(call, document), telnyx_agenda_ref=source['activity']))
 
 
@@ -84,7 +85,7 @@ class Agenda(models.Model):
         documents = {}
         for model, ids in by_model.items():
             collection = self.env[model]
-            if collection.has_access('read'):
+            if has_access(collection, 'read'):
                 for doc in collection.search([('id', 'in', list(ids))]):
                     documents[model, doc.id] = doc
         return documents
@@ -94,7 +95,7 @@ class Agenda(models.Model):
         partner = self.env['res.partner']
         if document._name == 'res.partner':
             partner = document
-        elif 'partner_id' in document._fields and document.partner_id and partner.has_access('read'):
+        elif 'partner_id' in document._fields and document.partner_id and has_access(partner, 'read'):
             partner = partner.search([('id', '=', document.partner_id.id)], limit=1)
         number = ''
         for obj in (document, partner):
@@ -204,7 +205,7 @@ class Agenda(models.Model):
     @api.model
     def _agenda_followups(self, rows):
         allowed = set()
-        if self.env['mail.activity'].has_access('create'):
+        if has_access(self.env['mail.activity'], 'create'):
             by_model = defaultdict(set)
             for row in rows:
                 by_model[row['model']].add(row['res_id'])

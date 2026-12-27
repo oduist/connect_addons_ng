@@ -1,6 +1,7 @@
 from datetime import timedelta
 from xml.etree import ElementTree
 
+from odoo.addons.connect.compat import has_access
 from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
@@ -42,22 +43,22 @@ class TestRingGroup(TelnyxTestCommon):
 
     def test_member_and_outsider(self):
         for rec in (self.group, self.group.members[0], self.ext):
-            self.assertTrue(rec.with_user(self.first.user).has_access('read'))
-            self.assertFalse(rec.with_user(self.first.user).has_access('write'))
-            self.assertFalse(rec.with_user(self.other.user).has_access('read'))
+            self.assertTrue(has_access(rec.with_user(self.first.user), 'read'))
+            self.assertFalse(has_access(rec.with_user(self.first.user), 'write'))
+            self.assertFalse(has_access(rec.with_user(self.other.user), 'read'))
         member = self.group.with_user(self.first.user)
         self.assertNotIn('members', member.fields_get())
         with self.assertRaises(AccessError):
             member.read(['members'])
         self.assertEqual(member.my_timeout, 7)
         self.assertEqual(self.group.with_user(self.second.user).my_timeout, 12)
-        self.assertFalse(self.group.members[1].with_user(self.first.user).has_access('read'))
+        self.assertFalse(has_access(self.group.members[1].with_user(self.first.user), 'read'))
         self.assertEqual(self.group.members.with_user(self.first.user).search([
             ('group_id', '=', self.group.id)]).ids, self.group.members[:1].ids)
         with self.assertRaises(AccessError):
             self.group.with_user(self.first.user).render(self.request)
         self._grant_group(self.other.user, 'connect.group_admin')
-        self.assertTrue(self.group.with_user(self.other.user).has_access('write'))
+        self.assertTrue(has_access(self.group.with_user(self.other.user), 'write'))
 
     def _check_group_origin(self, strategy):
         self.env['connect.telnyx.outgoing_callerid'].create({

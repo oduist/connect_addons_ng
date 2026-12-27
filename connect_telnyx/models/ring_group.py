@@ -1,6 +1,7 @@
 """Named groups share the Telnyx phone and schedule adapters."""
 import time
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 
@@ -62,7 +63,7 @@ class RingGroup(models.Model):
 
     def create_extension(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         return self.env['connect.telnyx.exten'].create_extension(self, self._name)
 
     def _save_step(self, call, step):
@@ -72,7 +73,7 @@ class RingGroup(models.Model):
     @api.private
     def render(self, request=None, params=None):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         request = request or {}
         path = self.env.context.get('telnyx_group_path', ())
         if self.id in path or len(path) >= 32:

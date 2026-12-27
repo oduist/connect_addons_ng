@@ -3,6 +3,7 @@
 from collections import defaultdict
 from datetime import timedelta
 
+from odoo.addons.connect.compat import check_access, has_access
 from odoo import api, fields, models, release
 from odoo.exceptions import AccessError, UserError
 
@@ -122,8 +123,8 @@ class StreamEvent(models.Model):
             self.message_id.action_twilio_refresh()
         elif self.channel_id and self.call_id:
             leg = self.channel_id
-            leg.check_access('read')
-            self.call_id.check_access('read')
+            check_access(leg, 'read')
+            check_access(self.call_id, 'read')
             client = self.env['connect.settings'].get_client()
             leg._twilio_apply_snapshot(leg._twilio_fetch(client, self.resource_sid))
         else:
@@ -173,7 +174,7 @@ class Call(models.Model):
     def _compute_twilio_stream_result(self):
         for record in self:
             record.twilio_stream_result = False
-            if record.id and record.has_access('read'):
+            if record.id and has_access(record, 'read'):
                 event = self.env[EVENT].sudo().search([('call_id', '=', record.id)], limit=1)
                 leg = event.channel_id
                 if (leg and leg.call.id == record.id and leg.sid == event.resource_sid

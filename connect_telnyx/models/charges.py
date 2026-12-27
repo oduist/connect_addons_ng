@@ -6,6 +6,8 @@ import logging
 
 from markupsafe import Markup
 
+from odoo import _
+from odoo.addons.connect.compat import check_access, has_access
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
@@ -265,12 +267,12 @@ def _room_table(source, legs):
     host, caller = source.telnyx_consult_peer, source.parent_channel
     if not host or not caller or host not in legs or caller not in legs:
         return Markup('')
-    env = source.env
-    labels = [env._('Host'), env._('Caller')] + [
-        env._('Guest %(number)s', number=i + 1) for i in range(len(source.sudo().telnyx_guests or []))
+    context = source.env.context  # Odoo 17 translation lookup uses the caller context.
+    labels = [_('Host'), _('Caller')] + [
+        _('Guest %(number)s', number=i + 1) for i in range(len(source.sudo().telnyx_guests or []))
     ]
-    headings = [env._('Call (s)'), env._('Billed (s)'), env._('Transport'), env._('WebRTC'),
-                env._('Voice API'), env._('In room (s)'), env._('Room billed (s)'), env._('Room fee')]
+    headings = [_('Call (s)'), _('Billed (s)'), _('Transport'), _('WebRTC'),
+                _('Voice API'), _('In room (s)'), _('Room billed (s)'), _('Room fee')]
     cells = defaultdict(dict)
     for seat, line in ((0, host), (1, caller)):
         for item in line.telnyx_fee_items or []:
@@ -280,7 +282,7 @@ def _room_table(source, legs):
 
     def amount(item):
         if item.get('exempt'):
-            return env._('Exempt')
+            return _('Exempt')
         return display_amounts({item['currency']: Decimal(item['amount'])}) if item else None
 
     rows = []
@@ -301,8 +303,8 @@ def _room_table(source, legs):
         '<caption class="visually-hidden">%s</caption><thead><tr>'
         '<th scope="col" class="position-sticky start-0 bg-100 border-end">%s</th>'
         '%s</tr></thead><tbody>%s</tbody></table></div>'
-    ) % (env._('Conference breakdown · Included in known voice charges'),
-         env._('Conference breakdown'), env._('Participant'),
+    ) % (_('Conference breakdown · Included in known voice charges'),
+         _('Conference breakdown'), _('Participant'),
          Markup('').join(Markup('<th scope="col">%s</th>') % h for h in headings), Markup('').join(rows))
 
 
@@ -382,7 +384,7 @@ class ChargeChannel(models.Model):
                 source.telnyx_consult_parent != self or not source.parent_channel
                 or source.call != self.call.telnyx_consult_source
                 or source.parent_channel.call != source.call or source.call.company_id != self.call.company_id
-                or not source.call.with_env(self.env).has_access('read')):
+                or not has_access(source.call.with_env(self.env), 'read')):
             raise IncompleteDetail()
         parties = _conference_parties(settings, control)
         if source.telnyx_hosted:
@@ -517,7 +519,7 @@ class ChargeCall(models.Model):
     def action_refresh_voice_charges(self):
         self.ensure_one()
         _check_admin(self.env)
-        self.check_access('write')
+        check_access(self, 'write')
         if not self.telnyx_result:
             raise UserError('Select a Telnyx call first.')
         legs = self._cost_legs().filtered(lambda r: r.status in CALL_END_STATUSES)

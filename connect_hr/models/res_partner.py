@@ -1,3 +1,4 @@
+from odoo import _
 from odoo import models
 
 
@@ -8,7 +9,7 @@ class Partner(models.Model):
         types = super()._connect_document_types()
         types['employees'] = {
             'model': 'hr.employee', 'sequence': 70,
-            'label': self.env._('Employees'),
+            'label': _('Employees'),
             'link': 'work_contact_id',
         }
         return types

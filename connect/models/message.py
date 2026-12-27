@@ -5,6 +5,7 @@ import phonenumbers
 from markupsafe import escape
 from phonenumbers import parse, format_number, PhoneNumberFormat
 
+from odoo.addons.connect.compat import check_access, has_access
 from odoo import models, fields, api, release
 from odoo.exceptions import ValidationError, UserError
 from odoo.tools import mail
@@ -27,7 +28,7 @@ def composer_recipient(wizard):
     if wizard.comment_single_recipient:
         record = wizard._get_records()
         if record and len(record) == 1:
-            record.check_access('read')
+            check_access(record, 'read')
             return record._phone_format(number=value)
     return wizard._phone_format(number=value)
 
@@ -44,7 +45,7 @@ def composer_numbers(wizard, parent, provider, number_model):
         fallback = getattr(parent, '_list_all_numbers', None)
         return fallback() if fallback else []
     numbers = wizard.env[number_model]
-    if not numbers.has_access('read'):
+    if not has_access(numbers, 'read'):
         return []
     rows = numbers.search([('phone_number', '!=', False)], order='phone_number')
     return [(number, number) for number in dict.fromkeys(rows.mapped('phone_number'))]
@@ -238,7 +239,7 @@ class ConnectMessage(models.Model):
             raise ValidationError('Select a sender available from your current messaging provider.')
 
     def _check_retry_provider(self, provider):
-        self.check_access('read')
+        check_access(self, 'read')
 
     def action_retry(self):
         for rec in self:

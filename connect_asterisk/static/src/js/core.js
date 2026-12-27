@@ -1,20 +1,20 @@
 /** @odoo-module **/
+import {session} from "@web/session"
 import {registry} from "@web/core/registry"
 import {PhoneSysTray} from "@connect_asterisk/components/tray/tray"
 import {Phone} from "@connect_asterisk/components/phone/phone"
 import {EventBus} from "@odoo/owl"
-import {user} from "@web/core/user"
 
-const uid = user.userId
+const uid = session.uid
 
 export const phoneService = {
-    dependencies: ["orm"],
-    async start(env, {orm}) {
+    dependencies: ["orm", "user"],
+    async start(env, {orm, user}) {
         if (!await user.hasGroup('connect.group_user') &&
             !await user.hasGroup('connect.group_admin')) return
 
         const pathname = document.location.pathname
-        if (pathname.includes("/odoo")) {
+        if (pathname.includes("/web")) {
             const settings = await orm.call("connect.settings", "asterisk_get_phone_settings")
             if (!settings.phone_enabled) return
             const config = await orm.call('res.users', 'get_sip_user_config', [uid])

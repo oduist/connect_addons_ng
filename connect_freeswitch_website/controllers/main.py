@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 import pytz
 from werkzeug.exceptions import NotFound
 
+from odoo import _
 from odoo import http
 from odoo.http import request
 from odoo.tools import format_date, format_time
@@ -48,9 +49,9 @@ class ConnectFreeswitchWebsite(http.Controller):
             until = local(status['until'])
             time_str = format_time(env, until.time(), time_format='short')
             if until.date() == today:
-                status_text = env._('available until %s', time_str)
+                status_text = _('available until %s', time_str)
             else:
-                status_text = env._(
+                status_text = _(
                     'available until %(day)s %(time)s',
                     day=day_label(until.date()),
                     time=time_str)
@@ -58,11 +59,11 @@ class ConnectFreeswitchWebsite(http.Controller):
             next_open = local(status['next_open'])
             time_str = format_time(env, next_open.time(), time_format='short')
             if next_open.date() == today:
-                status_text = env._('opens at %s', time_str)
+                status_text = _('opens at %s', time_str)
             elif next_open.date() == today + timedelta(days=1):
-                status_text = env._('opens tomorrow %s', time_str)
+                status_text = _('opens tomorrow %s', time_str)
             else:
-                status_text = env._(
+                status_text = _(
                     'opens %(day)s %(time)s',
                     day=day_label(next_open.date()),
                     time=time_str)
@@ -93,7 +94,7 @@ class ConnectFreeswitchWebsite(http.Controller):
                         format_time(env, e.time(), time_format='short'))
                     for s, e in day['windows'])
             else:
-                hours = env._('Closed')
+                hours = _('Closed')
             day_list.append({
                 'date_short': format_date(
                     env, day['date'], date_format='dd.MM.yyyy'),

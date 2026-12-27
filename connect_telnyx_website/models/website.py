@@ -1,5 +1,6 @@
 import re
 
+from odoo import _
 from odoo import Command, api, fields, models
 from odoo.exceptions import ValidationError
 
@@ -27,10 +28,10 @@ class Number(models.Model):
                 continue
             if (not number.routing_company_id or any(site.company_id != number.routing_company_id for site in sites)
                     or (not self.env.su and number.routing_company_id not in self.env.companies)):
-                raise ValidationError(self.env._('Choose websites in the active inbound company.'))
+                raise ValidationError(_('Choose websites in the active inbound company.'))
             if self.sudo().with_context(active_test=False).search_count([
                     ('website_ids', 'in', sites.ids), ('id', '!=', number.id)], limit=1):
-                raise ValidationError(self.env._('Remove the website from its previous Telnyx number first.'))
+                raise ValidationError(_('Remove the website from its previous Telnyx number first.'))
 
 
 class Website(models.Model):
@@ -56,7 +57,7 @@ class Website(models.Model):
     def _check_telnyx_call_color(self):
         for site in self:
             if site.telnyx_call_color and not re.fullmatch(r'#[0-9a-fA-F]{6}', site.telnyx_call_color):
-                raise ValidationError(self.env._('Enter a six-digit hex color such as #186450.'))
+                raise ValidationError(_('Enter a six-digit hex color such as #186450.'))
 
     def _telnyx_route(self):
         """Resolve the current site even when an editor previews another company."""

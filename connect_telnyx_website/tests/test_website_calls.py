@@ -9,6 +9,7 @@ from xml.etree import ElementTree as ET
 
 from nacl.signing import SigningKey
 
+from odoo.addons.connect.compat import has_access
 from odoo import fields, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import HttpCase, new_test_user, tagged
@@ -140,10 +141,10 @@ class TestWebsiteCalls(TelnyxTestCommon):
             company_id=self.site.company_id.id, company_ids=[(6, 0, [self.site.company_id.id, other.id])])
         guest = self.guest.with_user(admin).with_context(allowed_company_ids=[self.site.company_id.id])
         for operation in ('read', 'create', 'write', 'unlink'):
-            self.assertTrue(guest.has_access(operation))
+            self.assertTrue(has_access(guest, operation))
             for user in (self.employee, self.env.ref('connect.user_connect_webhook'), self.env.ref('base.public_user')):
-                self.assertFalse(self.guest.with_user(user).has_access(operation))
-        self.assertFalse(guest.with_context(allowed_company_ids=[other.id]).has_access('read'))
+                self.assertFalse(has_access(self.guest.with_user(user), operation))
+        self.assertFalse(has_access(guest.with_context(allowed_company_ids=[other.id]), 'read'))
 
     def test_widget_only_displays_a_custom_logo(self):
         self.site.logo = self.site._default_logo()

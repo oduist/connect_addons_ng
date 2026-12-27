@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 import phonenumbers
 
+from odoo.addons.connect.compat import has_access
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.models.call import CALL_END_STATUSES
@@ -175,7 +176,7 @@ class VerifiedDocument(models.Model):
         if record_id is not None:
             model = employee.env[doc['model']]
             record = model.search([('id', '=', record_id), *doc['domain']], limit=1)
-            if not record or not record.has_access('read'):
+            if not record or not has_access(record, 'read'):
                 raise AccessError(BLOCKED)
         return leg, phone, profile, doc
 

@@ -1,6 +1,6 @@
 """Migrate WebRTC settings from endpoint to user level.
 
-In 19.0.1.3.0, WebRTC fields (webrtc_enabled, webrtc_ring) moved from
+In 17.0.1.3.0, WebRTC fields (webrtc_enabled, webrtc_ring) moved from
 connect.endpoint to connect.user. This script copies existing WebRTC
 settings to the corresponding connect.user records.
 """

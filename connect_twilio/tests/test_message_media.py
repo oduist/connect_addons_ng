@@ -6,6 +6,7 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from odoo.addons.connect.compat import has_access
 from odoo.addons.connect.system_parameters import set_system_param
 from odoo import fields
 from odoo.addons.connect.compat import binary_value
@@ -187,13 +188,13 @@ class TestMessageMedia(TwilioTestCommon):
             self.registry_files._cron_download()
         alice = msg.with_user(self.alice)
         self.assertTrue(alice.twilio_files)
-        self.assertTrue(alice.has_access('read'))
+        self.assertTrue(has_access(alice, 'read'))
         msg.twilio_unmatched = True
-        self.assertFalse(alice.has_access('read'))
+        self.assertFalse(has_access(alice, 'read'))
         msg.twilio_unmatched = False
-        self.assertTrue(alice.has_access('read'))
+        self.assertTrue(has_access(alice, 'read'))
         for op in ('read', 'write', 'create', 'unlink'):
-            self.assertFalse(self.registry_files.with_user(self.alice).has_access(op))
+            self.assertFalse(has_access(self.registry_files.with_user(self.alice), op))
         with self.assertRaises(AccessError):
             alice.read(['twilio_media_ids'])
         with self.assertRaises(AccessError):
@@ -211,7 +212,7 @@ class TestMessageMedia(TwilioTestCommon):
             ('res_model', '=', self.registry_files._name), ('res_id', 'in', msg.twilio_media_ids.ids),
             ('res_field', '=', 'content')])
         self.assertEqual(len(attachments), 2)
-        self.assertFalse(attachments.with_user(self.alice).has_access('read'))
+        self.assertFalse(has_access(attachments.with_user(self.alice), 'read'))
         with self.assertRaises(AccessError):
             attachments.with_user(self.alice).read(['raw'])
         msg.unlink()
@@ -268,7 +269,7 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertEqual(payload['ScheduleType'], 'fixed')
         self.assertEqual(payload['SendAt'], send_at.strftime('%Y-%m-%dT%H:%M:%SZ'))
         self.assertEqual(payload['MessagingServiceSid'], self.service)
-        self.assertFalse(msg.with_user(self.bob).has_access('read'))
+        self.assertFalse(has_access(msg.with_user(self.bob), 'read'))
         msg.action_twilio_cancel()
         self.assertEqual(msg.status, 'canceled')
         self.assertEqual(self.api.requests[-1][2], {'Status': 'canceled'})
@@ -373,7 +374,7 @@ class TestMessageMedia(TwilioTestCommon):
         msg = self._receive()
         self.assertTrue(msg.twilio_unmatched)
         self.assertFalse(msg.res_id or msg.partner)
-        self.assertFalse(msg.with_user(self.alice).has_access('read'))
+        self.assertFalse(has_access(msg.with_user(self.alice), 'read'))
         quoted = self._receive(OriginalRepliedMessageSid=sent[0].message_sid)
         self.assertEqual(quoted.res_id, self.alice.partner_id.id)
         self.assertFalse(quoted.twilio_unmatched)

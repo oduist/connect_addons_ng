@@ -4,6 +4,7 @@ import logging
 import os
 import re
 
+from odoo import _
 from odoo import api, models
 from odoo.exceptions import AccessError
 from odoo.modules.module import get_module_path
@@ -119,7 +120,7 @@ class ConnectBook(models.AbstractModel):
         """
         if not self.env.user.has_group(USER_GROUP):
             raise AccessError(
-                self.env._("A Connect role is required to read the User Guide.")
+                _("A Connect role is required to read the User Guide.")
             )
         return {"modules": self._collect_modules(AUDIENCE_USER, self._doc_lang())}
 
@@ -136,7 +137,7 @@ class ConnectBook(models.AbstractModel):
         """
         if not self.env.user.has_group(ADMIN_GROUP):
             raise AccessError(
-                self.env._(
+                _(
                     "Connect administrator access is required to read the Admin Guide."
                 )
             )

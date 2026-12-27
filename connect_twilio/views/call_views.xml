@@ -59,7 +59,7 @@
                     </group>
                     <field name="channels" nolabel="1" readonly="1" groups="connect.group_admin"
                            invisible="not twilio_price_state">
-                        <list create="0" edit="0" delete="0" default_order="id asc">
+                        <tree create="0" edit="0" delete="0" default_order="id asc">
                             <field name="sid" string="Call SID"/>
                             <field name="status" string="Outcome"/>
                             <field name="twilio_charge_state" string="Charge" widget="badge"
@@ -71,7 +71,7 @@
                             <field name="twilio_charge_checked" string="Checked" optional="show"/>
                             <field name="twilio_charge_due" string="Next check" optional="hide"/>
                             <field name="twilio_charge_attempts" optional="hide"/>
-                        </list>
+                        </tree>
                     </field>
                     <group string="Legacy pricing" invisible="twilio_price_state or not call_sid">
                         <field name="call_sid" string="Pricing Call SID"/>

@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 import re
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models, release
 from odoo.exceptions import AccessError, ValidationError
 from odoo.addons.connect.models.call import CALL_END_STATUSES
@@ -23,7 +24,7 @@ def _count(value):
 
 def _check_owner(record):
     record.ensure_one()
-    record.check_access('read')
+    check_access(record, 'read')
     if not record.env.su and not record.env.user.has_group(ADMIN) and record.owner_id != record.env.user:
         raise AccessError('You can only manage your own queue records.')
 

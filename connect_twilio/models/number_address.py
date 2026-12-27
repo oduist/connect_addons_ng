@@ -2,6 +2,7 @@
 
 import re
 
+from odoo.addons.connect.compat import check_access
 from odoo.exceptions import UserError, ValidationError
 
 from .catalog import check_rows
@@ -20,7 +21,7 @@ PARTS = ('customer_name', 'street', 'street_secondary', 'city', 'region', 'posta
 def address_fields(partner):
     if not partner:
         raise ValidationError('Select a contact with a complete address.')
-    partner.check_access('read')
+    check_access(partner, 'read')
     if not partner.active or partner.state_id and partner.state_id.country_id != partner.country_id:
         raise ValidationError('Check the contact and its state or region.')
     values = dict(customer_name=partner.name, street=partner.street, street_secondary=partner.street2 or '',

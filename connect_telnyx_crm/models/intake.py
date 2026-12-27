@@ -1,4 +1,5 @@
 """A read-time projection keeps private and inaccessible facts outside CRM."""
+from odoo.addons.connect.compat import check_access, has_access
 from odoo import api, fields, models
 from odoo.exceptions import AccessError
 
@@ -70,7 +71,7 @@ class Lead(models.Model):
         calls = self.env['connect.call']
         recordings = self.env['connect.recording']
         visible = {}
-        if self.ids and calls.has_access('read') and recordings.has_access('read'):
+        if self.ids and has_access(calls, 'read') and has_access(recordings, 'read'):
             eligible = calls.search([
                 ('lead', 'in', self.ids), ('company_id', 'in', self.env.companies.ids),
                 ('telnyx_ai_conversation_id', '!=', False),
@@ -101,7 +102,7 @@ class Lead(models.Model):
 
     def _open_intake_document(self, key):
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         if not self.fields_get(['telnyx_intake_recording'], attributes=['type']):
             raise AccessError('No accessible document for this intake.')
         rec = self._visible_intake().get(self.id)

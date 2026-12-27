@@ -5,6 +5,7 @@ import json
 from unittest.mock import patch
 from uuid import uuid4
 
+from odoo.addons.connect.compat import has_access
 from odoo import fields
 from odoo.addons.connect.compat import binary_content
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -39,7 +40,7 @@ class TestInsightsReports(AudioCommon):
         draft = self._job()
         for user in (self.owner, self.env.ref('connect.user_connect_webhook')):
             for operation in ('read', 'write', 'create', 'unlink'):
-                self.assertFalse(self.reports.with_user(user).has_access(operation))
+                self.assertFalse(has_access(self.reports.with_user(user), operation))
             with self.assertRaises(AccessError):
                 draft.with_user(user).action_review()
             with self.assertRaises(AccessError):

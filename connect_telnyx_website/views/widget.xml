@@ -58,7 +58,7 @@
     </template>
 
     <template id="snippets" inherit_id="website.snippets" name="Telnyx website blocks">
-        <xpath expr="//snippets[@id='snippet_structure']" position="inside">
+        <xpath expr="//div[@id='snippet_structure']/div[hasclass('o_panel_body')]" position="inside">
             <t t-snippet="connect_telnyx_website.s_telnyx_call" string="Call Us" group="contact_and_forms"
                t-thumbnail="/connect_telnyx_website/static/description/icon.png">
                 <keywords>phone, telnyx, voice, support, call, microphone</keywords>

@@ -2,6 +2,7 @@
 <odoo noupdate="1">
 
     <record id="cron_fetch_bird_recordings" model="ir.cron">
+        <field name="numbercall">-1</field>
         <field name="name">Connect Bird: Fetch Call Recordings</field>
         <field name="model_id" ref="connect.model_connect_recording"/>
         <field name="state">code</field>
@@ -15,6 +16,7 @@
          so far; message delivery statuses are polled until sms.* and
          whatsapp.* subscriptions become available. -->
     <record id="cron_poll_bird_message_status" model="ir.cron">
+        <field name="numbercall">-1</field>
         <field name="name">Connect Bird: Poll Message Status</field>
         <field name="model_id" ref="connect.model_connect_message"/>
         <field name="state">code</field>

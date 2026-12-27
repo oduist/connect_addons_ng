@@ -9,12 +9,12 @@
         <field name="name">connect.firewall.whitelist.list</field>
         <field name="model">connect.firewall.whitelist</field>
         <field name="arch" type="xml">
-            <list editable="bottom">
+            <tree editable="bottom">
                 <field name="name"/>
                 <field name="ip_or_cidr"/>
                 <field name="note" optional="show"/>
                 <field name="active" widget="boolean_toggle"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -40,7 +40,7 @@
     <record id="action_firewall_whitelist" model="ir.actions.act_window">
         <field name="name">Firewall Whitelist</field>
         <field name="res_model">connect.firewall.whitelist</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">No whitelist entries yet.</p>
             <p>Whitelisted IPs and subnets bypass all automatic banning logic.</p>
@@ -55,12 +55,12 @@
         <field name="name">connect.firewall.blacklist.list</field>
         <field name="model">connect.firewall.blacklist</field>
         <field name="arch" type="xml">
-            <list editable="bottom">
+            <tree editable="bottom">
                 <field name="name"/>
                 <field name="ip_or_cidr"/>
                 <field name="note" optional="show"/>
                 <field name="active" widget="boolean_toggle"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -86,7 +86,7 @@
     <record id="action_firewall_blacklist" model="ir.actions.act_window">
         <field name="name">Firewall Blacklist</field>
         <field name="res_model">connect.firewall.blacklist</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">No permanent bans yet.</p>
             <p>Add an IP or subnet here to block it permanently. Temporary auto-bans live in the kernel only and are visible in the firewall dashboard.</p>
@@ -101,7 +101,7 @@
         <field name="name">connect.firewall.event.list</field>
         <field name="model">connect.firewall.event</field>
         <field name="arch" type="xml">
-            <list create="false" edit="false" delete="false">
+            <tree create="false" edit="false" delete="false">
                 <field name="ts"/>
                 <field name="event_type"/>
                 <field name="ip"/>
@@ -113,7 +113,7 @@
                 <button name="action_unban_ip" type="object"
                         string="Unban" icon="fa-unlock"
                         invisible="not is_banned"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -177,7 +177,7 @@
     <record id="action_firewall_event" model="ir.actions.act_window">
         <field name="name">Firewall Events</field>
         <field name="res_model">connect.firewall.event</field>
-        <field name="view_mode">list</field>
+        <field name="view_mode">tree</field>
         <field name="search_view_id" ref="view_firewall_event_search"/>
     </record>
 

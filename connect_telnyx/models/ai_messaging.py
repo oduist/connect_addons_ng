@@ -2,6 +2,7 @@
 from datetime import timedelta
 import re
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 if release.version_info[0] >= 19:
@@ -130,7 +131,7 @@ class Messaging(models.Model):
 
     def _admin(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         if not self.env.su and not self.env.user.has_group(ADMIN):
             raise AccessError('Only a Connect administrator can manage AI messaging.')
         settings = self.env['connect.settings'].sudo().with_company(self.company_id)
@@ -422,7 +423,7 @@ class Assistant(models.Model):
 
     def action_messaging_profile(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         if not self.env.su and not self.env.user.has_group(ADMIN):
             raise AccessError('Only a Connect administrator can manage AI messaging.')
         profile = self.env[PROFILE].search([('assistant_id', '=', self.id)], limit=1)

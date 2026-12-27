@@ -8,6 +8,7 @@ from urllib.parse import quote
 import requests
 from markupsafe import escape
 from psycopg2.errors import SerializationFailure
+from odoo.addons.connect.compat import check_access
 from odoo import fields, models, api, release, SUPERUSER_ID
 from odoo.exceptions import ValidationError
 from ..compat import binary_content
@@ -249,7 +250,7 @@ class Recording(models.Model):
     def _check_transcription_access(self):
         self.ensure_one()
         if release.version_info[0] >= 18:
-            self.check_access('write')
+            check_access(self, 'write')
         else:
             self.check_access_rights('write')
             self.check_access_rule('write')

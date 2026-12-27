@@ -6,6 +6,7 @@ import re
 from lxml import etree
 from markupsafe import Markup
 
+from odoo import _
 from odoo.exceptions import ValidationError
 
 
@@ -111,22 +112,22 @@ def gather_port(node, values):
 
 def answer_card(key, values, node, version, positions):
     """Render only retained answers. A removed version has no routing label."""
-    header = [version.env._('Step %s', positions[key])] if key in positions else [key]
+    header = [_('Step %s', positions[key])] if key in positions else [key]
     names = list(values)
     if node:
         names = [a['name'] for a in node['answers'] if a['name'] in values]
         header.append(version.name)
         if not node.get('match') or isinstance(values.get(node['match']), str):
             port = gather_port(node, values)
-            label = version.env._('Match') if port == 'matched' else version.env._('Collected')
+            label = _('Match') if port == 'matched' else _('Collected')
             target = positions.get(node['exits'][port])
             if target:
-                header.append('%s → %s' % (label, version.env._('Step %s', target)))
+                header.append('%s → %s' % (label, _('Step %s', target)))
     items = []
     for name in names:
         value = values[name]
         if isinstance(value, bool):
-            value = version.env._('Yes') if value else version.env._('No')
+            value = _('Yes') if value else _('No')
         items.append(Markup(
             '<div class="col-12 col-sm-6 text-break">'
             '<div class="small text-muted">%s</div>'

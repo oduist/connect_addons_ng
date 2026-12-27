@@ -5,13 +5,13 @@
         <field name="name">connect.freeswitch.gateway.tree</field>
         <field name="model">connect.freeswitch.gateway</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="proxy"/>
                 <field name="username"/>
                 <field name="register"/>
                 <field name="active"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -52,7 +52,7 @@
     <record id="action_freeswitch_gateway" model="ir.actions.act_window">
         <field name="name">SIP Gateways</field>
         <field name="res_model">connect.freeswitch.gateway</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_freeswitch_gateway"

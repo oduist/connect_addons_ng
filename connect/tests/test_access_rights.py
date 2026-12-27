@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import check_access, filtered_access, has_access
 from odoo.tests import tagged, new_test_user
 from odoo.exceptions import AccessError
 
@@ -36,6 +37,22 @@ class TestAccessRights(ConnectTestCommon):
     # group_user is restricted to its own calls by rule_connect_call_user
     # (caller_user / answered_user / called_users == user), so the records
     # under test are linked to connect_user_user.
+
+    def test_combined_model_and_record_access(self):
+        own = self._create_call(caller_user=self.connect_user_user.id)
+        other = self._create_call(caller_user=self.connect_admin.id)
+        calls = (own | other).with_user(self.connect_user_user)
+        self.assertEqual(filtered_access(calls, 'read'), own)
+        self.assertFalse(has_access(calls, 'read'))
+        with self.assertRaises(AccessError):
+            check_access(calls, 'read')
+        self.assertFalse(has_access(calls.browse(), 'unlink'))
+        self.assertFalse(filtered_access(calls, 'unlink'))
+        self.assertTrue(has_access(calls.with_user(self.connect_admin), 'read'))
+
+    def test_role_category_reference(self):
+        self.assertEqual(self.env.ref('connect.module_connect_privilege'),
+                         self.env.ref('connect.group_user').category_id)
 
     def test_call_user_can_read(self):
         """Connect user can read their own calls."""
@@ -281,7 +298,7 @@ class TestAccessRights(ConnectTestCommon):
     def test_shared_calls_and_recording_cost_fields(self):
         call = self._create_call(called_users=[(4, self.connect_user_user.id)])
         self.assertFalse(call.company_id)
-        self.assertTrue(call.with_user(self.connect_user_user).has_access('read'))
+        self.assertTrue(has_access(call.with_user(self.connect_user_user), 'read'))
         recording = self.env['connect.recording'].create({
             'call': call.id, 'called_user': self.connect_user_user.id,
             'price': '1.20', 'price_unit': 'USD', 'transcription_price': '0.04'})

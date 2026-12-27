@@ -1,3 +1,4 @@
+from odoo import _
 from odoo import models
 
 
@@ -8,6 +9,6 @@ class Partner(models.Model):
         types = super()._connect_document_types()
         types['sales'] = {
             'model': 'sale.order', 'sequence': 30,
-            'label': self.env._('Sales'), 'create': self.env._('New quotation'),
+            'label': _('Sales'), 'create': _('New quotation'),
         }
         return types

@@ -12,7 +12,7 @@ export const livekitPhoneService = {
     dependencies: ["orm"],
     async start(env, {orm}) {
         const pathname = document.location.pathname
-        if (!pathname.includes("/odoo")) {
+        if (!pathname.includes("/web")) {
             console.log(`[LiveKit Phone] Doesn't work on path: ${pathname}`)
             return
         }

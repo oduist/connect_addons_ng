@@ -1,12 +1,12 @@
 /** @odoo-module **/
 
+import {session} from "@web/session"
 import {useService} from "@web/core/utils/hooks"
 import {deserializeDateTime, today} from "@web/core/l10n/dates"
 import {Component, useState, onWillStart, onWillDestroy} from "@odoo/owl"
-import {user} from "@web/core/user"
 import {contactInitial, contactTone} from "@connect_asterisk/js/utils"
 
-const uid = user.userId
+const uid = session.uid
 
 const OUTCOMES = {
     'no-answer': {incoming: 'Missed', outgoing: 'No answer'},

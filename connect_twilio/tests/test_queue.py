@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 from xml.etree import ElementTree
 
+from odoo.addons.connect.compat import has_access
 from odoo import fields, release
 from odoo.exceptions import AccessError
 from odoo.tests import tagged
@@ -139,11 +140,11 @@ class TestQueue(TwilioTestCommon):
         for allowed, denied in [(self.queue, other), (mine, theirs)]:
             records = allowed | denied
             self.assertEqual(records.with_user(alice).search([('id', 'in', records.ids)]), allowed)
-            self.assertTrue(records.with_user(self.env.ref('base.user_admin')).has_access('write'))
+            self.assertTrue(has_access(records.with_user(self.env.ref('base.user_admin')), 'write'))
             with self.assertRaises(AccessError):
                 denied.with_user(alice).read()
             for op in ('write', 'create', 'unlink'):
-                self.assertFalse(allowed.with_user(alice).has_access(op))
+                self.assertFalse(has_access(allowed.with_user(alice), op))
         for name in ('connect.twilio.message.event', 'connect.twilio.whatsapp.permission'):
             with self.assertRaises(AccessError):
                 self.env[name].with_user(alice).search([])
@@ -153,11 +154,11 @@ class TestQueue(TwilioTestCommon):
         self.assertNotIn('channel_ids', row)
         self.assertEqual(row['caller_number'], self.data['From'])
         self.queue.agents = self.bob
-        self.assertFalse(mine.with_user(alice).has_access('read'))
-        self.assertFalse(self.queue.with_user(alice).has_access('read'))
+        self.assertFalse(has_access(mine.with_user(alice), 'read'))
+        self.assertFalse(has_access(self.queue.with_user(alice), 'read'))
         self.queue.agents = self.alice
-        self.assertTrue(mine.with_user(alice).has_access('read'))
-        self.assertTrue(self.queue.with_user(alice).has_access('read'))
+        self.assertTrue(has_access(mine.with_user(alice), 'read'))
+        self.assertTrue(has_access(self.queue.with_user(alice), 'read'))
 
     def test_sip_leg_status_before_rest_response_and_late_completion(self):
         agent = self._create_connect_user('queue_sip', username='sipq', domain=self.domain.id, sip_enabled=True)

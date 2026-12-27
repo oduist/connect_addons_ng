@@ -2,6 +2,7 @@
 import base64
 from unittest.mock import MagicMock, patch
 
+from odoo.addons.connect.compat import has_access
 from odoo import SUPERUSER_ID, api
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
@@ -1308,7 +1309,7 @@ class TestTelnyxAICompany(TelnyxAssistantCommon):
         ])
         own = self.env['connect.recording'].with_user(agent.user)
         self.assertEqual(own.search([('id', 'in', (regular.id, protected.id))]).ids, [regular.id])
-        self.assertFalse(own.browse(protected.id).has_access('read'))
+        self.assertFalse(has_access(own.browse(protected.id), 'read'))
 
     def test_installed_business_tools_respect_company_and_team(self):
         self.assistant.with_context(skip_telnyx_ai_sync=True).write({

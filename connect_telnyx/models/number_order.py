@@ -6,6 +6,7 @@ import re
 from urllib.parse import quote
 from uuid import uuid4
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 if release.version_info[0] >= 19:
@@ -260,7 +261,7 @@ class NumberOrder(models.Model):
     def _lock(self):
         self.ensure_one()
         self.env['connect.settings']._telnyx_require_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         self.flush_recordset()
         self.env.cr.execute('SELECT id FROM connect_telnyx_number_order WHERE id=%s FOR UPDATE', [self.id])
         self.invalidate_recordset()

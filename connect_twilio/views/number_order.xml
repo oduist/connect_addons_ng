@@ -4,7 +4,7 @@
         <field name="name">connect.twilio.number.order.list</field>
         <field name="model">connect.twilio.number.order</field>
         <field name="arch" type="xml">
-            <list duplicate="0">
+            <tree duplicate="0">
                 <field name="display_name" string="Resource"/>
                 <field name="address_sid" optional="hide"/>
                 <field name="country_id"/>
@@ -16,7 +16,7 @@
                 <field name="review_reviewer"/>
                 <field name="checked"/>
                 <field name="account_sid" optional="hide"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="number_order_form" model="ir.ui.view">
@@ -221,7 +221,7 @@
     <record id="number_order_action" model="ir.actions.act_window">
         <field name="name">Number orders</field>
         <field name="res_model">connect.twilio.number.order</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_number_orders" name="Number orders" parent="menu_connect_twilio"
               action="number_order_action" sequence="63" groups="connect.group_admin"/>

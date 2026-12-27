@@ -5,6 +5,7 @@
              their download may lag the webhook; the cron retries pending
              downloads and stores the audio as an attachment. -->
         <record id="eightx8_fetch_recordings" model="ir.cron">
+            <field name="numbercall">-1</field>
             <field name="name">Connect 8x8: Fetch Call Recordings</field>
             <field name="interval_number">2</field>
             <field name="interval_type">minutes</field>

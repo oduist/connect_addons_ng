@@ -2,6 +2,7 @@
 from collections import defaultdict
 import re
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models, release, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 if release.version_info[0] >= 19:
@@ -203,7 +204,7 @@ class Specialist(models.Model):
 
     def action_verify(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         return super().write({'version_id': self._remote_version(),
                               'verified_at': fields.Datetime.now(), 'verified_by': self.env.uid})
 

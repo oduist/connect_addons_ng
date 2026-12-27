@@ -59,12 +59,12 @@ def migrate(cr, version):
     if not version:
         return  # fresh install; nothing to migrate
     # Only needed on the provider-separation upgrade path: the legacy
-    # archive exists only when the connect 19.0.4.0.0 pre-migration ran.
+    # archive exists only when the connect 17.0.4.0.0 pre-migration ran.
     if not _table_exists(cr, '_connect_exten_legacy'):
         return
 
     _logger.info(
-        "connect_freeswitch pre-migration: from %s to 19.0.2.0.0", version)
+        "connect_freeswitch pre-migration: from %s to 17.0.2.0.0", version)
 
     if _table_exists(cr, 'connect_fs_fifo'):
         for column, stash in (

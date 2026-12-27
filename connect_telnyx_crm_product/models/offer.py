@@ -8,6 +8,7 @@ from typing import NamedTuple
 from datetime import timedelta
 
 from markupsafe import Markup
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models, tools
 from odoo.exceptions import ValidationError
 from odoo.tools.mimetypes import guess_mimetype
@@ -53,14 +54,14 @@ class Lead(models.Model):
 
     def _offer_phone(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         if (not self.active or self.company_id != self.env.company
                 or not E164.fullmatch(self.phone_normalized or '')):
             raise ValidationError('Use an active CRM record in this company with an international phone number.')
         return self.phone_normalized
 
     def action_telnyx_offer(self):
-        self.env['connect.telnyx.rcs_composer'].check_access('create')
+        check_access(self.env['connect.telnyx.rcs_composer'], 'create')
         phone = self._offer_phone()
         action = self.env['ir.actions.actions']._for_xml_id('connect_telnyx.action_telnyx_rcs_composer')
         action.update(name='Share products', context={
@@ -93,7 +94,7 @@ class Offer(models.TransientModel):
             raise ValidationError('Choose a first product and up to nine other distinct variants.')
         products = (self.product_id | extras).with_context(
             {}, allowed_company_ids=[self.env.company.id], lang=self.env.lang, display_default_code=False)
-        products.check_access('read')
+        check_access(products, 'read')
         items = []
         for product in products:
             if (not product.active or not product.product_tmpl_id.active or not product.sale_ok
@@ -154,7 +155,7 @@ class Offer(models.TransientModel):
             vals = dict(vals, offer_consent=False)
             reviewed = self.filtered('telnyx_offer').sudo().filtered('telnyx_offer_review')
             if reviewed:
-                self.check_access('write')
+                check_access(self, 'write')
                 super(Offer, reviewed).write({'telnyx_offer_review': False})
         return super().write(vals)
 
@@ -167,7 +168,7 @@ class Offer(models.TransientModel):
 
     def _lock_offer(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         self.env.cr.execute('SELECT id FROM connect_telnyx_rcs_composer WHERE id=%s FOR UPDATE', (self.id,))
         if not self.env.cr.fetchone() or self.telnyx_offer_sent:
             raise ValidationError('Open a new offer.')
@@ -285,7 +286,7 @@ class Offer(models.TransientModel):
     def _submit_offer(self, receipt):
         self._lock_submission(receipt)
         row = self.env['connect.message'].browse(receipt)
-        row.check_access('read')
+        check_access(row, 'read')
         details = self._offer_data()
         if (not self.telnyx_offer_sent or not self.offer_consent or self.create_uid != self.env.user
                 or details.review != self.sudo().telnyx_offer_review or row.sender_user != self.env.user
@@ -301,7 +302,7 @@ class Offer(models.TransientModel):
 
     def _lock_submission(self, receipt):
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         self.env.cr.execute('SELECT id FROM connect_message WHERE id=%s FOR UPDATE', (receipt,))
         if not self.env.cr.fetchone():
             raise ValidationError(RECHECK)

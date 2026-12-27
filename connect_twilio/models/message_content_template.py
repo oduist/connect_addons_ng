@@ -3,6 +3,7 @@ import json
 import re
 from datetime import timezone
 
+from odoo.addons.connect.compat import check_access
 from odoo import models, fields, api
 from odoo.exceptions import UserError, ValidationError
 
@@ -119,7 +120,7 @@ class ConnectMessageContentTemplate(models.Model):
 
     def _preview_body(self):
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         if self.body:
             return self.body
         # The operator needs the card title, never the complete action or payment data.

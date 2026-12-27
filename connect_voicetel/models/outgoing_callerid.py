@@ -157,7 +157,7 @@ class OutgoingCallerID(models.Model):
                 return {
                     'type': 'ir.actions.act_window',
                     'res_model': self._name,
-                    'view_mode': 'list',
+                    'view_mode': 'tree',
                     'name': 'Outgoing CallerIds',
                 }
             else:

@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Bird',
-    'version': '19.0.1.0.3',
+    'version': '17.0.1.0.3',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',

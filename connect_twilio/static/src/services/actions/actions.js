@@ -1,18 +1,18 @@
 /** @odoo-module **/
 
+import {session} from "@web/session"
 import {registry} from "@web/core/registry"
-import {routerBus} from "@web/core/browser/router"
-import {user} from "@web/core/user"
 
 const {markup} = owl
 
-var personal_channel = 'connect_actions_' + user.userId
+var personal_channel = 'connect_actions_' + session.uid
 var common_channel = 'connect_actions'
 
 export const pbxActionService = {
     dependencies: ["action", "notification", 'bus_service'],
 
     start(env, {action, notification, bus_service}) {
+        this.bus = env.bus
         this.action = action
         this.notification = notification
 
@@ -26,7 +26,7 @@ export const pbxActionService = {
         if (!this.action || !this.action.currentController) return
         const action = this.action.currentController.action
         if (action.res_model === message.model) {
-            routerBus.trigger("ROUTE_CHANGE")
+            this.bus.trigger("ROUTE_CHANGE")
         }
     },
 

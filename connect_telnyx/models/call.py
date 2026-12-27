@@ -193,7 +193,7 @@ class Call(models.Model):
         help='Telnyx TeXML CallSid for fetching cost information'
     )
     telnyx_price = fields.Float(
-        string='Telnyx Call Price', readonly=True, digits=(20, 12), aggregator=False,
+        string='Telnyx Call Price', readonly=True, digits=(20, 12), group_operator=False,
         groups='connect.group_admin', copy=False
     )
     telnyx_price_unit = fields.Char(

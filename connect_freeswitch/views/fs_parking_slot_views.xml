@@ -5,7 +5,7 @@
         <field name="name">connect.freeswitch.parking.slot.tree</field>
         <field name="model">connect.freeswitch.parking.slot</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="sequence" widget="handle"/>
                 <field name="exten"/>
                 <field name="name"/>
@@ -15,7 +15,7 @@
                 <field name="parked_by_user"/>
                 <field name="parked_at"/>
                 <field name="active"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -86,7 +86,7 @@
     <record id="action_fs_parking_slot" model="ir.actions.act_window">
         <field name="name">Parking Slots</field>
         <field name="res_model">connect.freeswitch.parking.slot</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Add a parking slot</p>
             <p>Parking slots let users put active calls on hold and retrieve them

@@ -3,7 +3,7 @@
         <field name="name">connect.telnyx.queue.list</field>
         <field name="model">connect.telnyx.queue</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="exten"/>
                 <field name="ring_group"/>
@@ -11,7 +11,7 @@
                 <field name="capacity"/>
                 <field name="timeout"/>
                 <field name="schedule_id"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="view_telnyx_queue_form" model="ir.ui.view">
@@ -92,7 +92,7 @@
     <record id="action_telnyx_queue" model="ir.actions.act_window">
         <field name="name">Queues</field>
         <field name="res_model">connect.telnyx.queue</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_telnyx_queues" name="Queues" parent="menu_connect_telnyx"
               action="action_telnyx_queue" sequence="32" groups="connect.group_user,connect.group_admin"/>

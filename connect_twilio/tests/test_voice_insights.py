@@ -1,6 +1,7 @@
 from datetime import timedelta
 from uuid import uuid4
 
+from odoo.addons.connect.compat import has_access
 from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
@@ -28,7 +29,7 @@ class TestVoiceInsights(AudioCommon):
         self.assertNotIn('192.0.2.77', card)
         self.assertNotIn(self.leg_sid, card)
         self.assertEqual(self.service.requests[-1][3]['ProcessingState'], 'all')
-        self.assertFalse(self.call.with_user(self.other).has_access('read'))
+        self.assertFalse(has_access(self.call.with_user(self.other), 'read'))
         with self.assertRaises(AccessError):
             self.leg.with_user(self.owner).read(['twilio_iv_quality'])
         self.http.reset_mock()
@@ -244,9 +245,9 @@ class TestVoiceInsights(AudioCommon):
         self.service.second_page = True
         self.settings.action_twilio_sync_conferences()
         self.assertIn('High jitter', self.call.twilio_iv_card)
-        self.assertFalse(room.with_user(self.owner).has_access('read'))
+        self.assertFalse(has_access(room.with_user(self.owner), 'read'))
         self.assertFalse(self.call.with_user(self.owner).twilio_iv_card)
-        self.assertFalse(room.with_user(self.other).has_access('read'))
+        self.assertFalse(has_access(room.with_user(self.other), 'read'))
         self.assertEqual(self.service.requests[-1][3]['PageToken'], 'second')
         with self.assertRaises(AccessError):
             room.with_user(self.owner).action_twilio_conference_quality()

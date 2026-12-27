@@ -4,6 +4,8 @@ import logging
 import re
 import secrets
 
+from odoo import _
+from odoo.addons.connect.compat import has_access
 from odoo import api, fields, models, tools
 from odoo.addons.connect_telnyx.models.ai_employee import ADMIN, DENIED, stamp
 from odoo.addons.connect_telnyx.models.flow_graph import E164
@@ -57,6 +59,7 @@ class QuotationAssistant(models.Model):
         return result
 
     def _employee_action(self, name, payload, env, employee, call, data):
+        context = env.context  # Translate using the employee language.
         if name not in (LIST, DETAIL, CALL, SEND):
             return super()._employee_action(name, payload, env, employee, call, data)
         if not self.employee_quotes or not env.user.has_group('sales_team.group_sale_salesman'):
@@ -111,7 +114,7 @@ class QuotationAssistant(models.Model):
                 return DENIED
             if payload.get('confirmation') in (None, ''):
                 extra.discard('confirmation')
-        elif name == SEND and self.employee_login == 'sms' and self.employee_quote_email and order.has_access('write'):
+        elif name == SEND and self.employee_login == 'sms' and self.employee_quote_email and has_access(order, 'write'):
             target = tools.email_normalize(order.partner_id.email or '')
             if not target or extra not in (set(), {'request_code'}, {'code'}):
                 return DENIED
@@ -159,7 +162,7 @@ class QuotationAssistant(models.Model):
             'email_to': target, 'email_cc': False, 'recipient_ids': [(5, 0, 0)],
         })
         order.with_context(mail_notify_force_send=False).message_post(
-            body=env._('Quotation queued by the employee voice assistant for %s.', target),
+            body=_('Quotation queued by the employee voice assistant for %s.', target),
             subtype_xmlid='mail.mt_note')
         call._employee_log(employee, 'Queued · ' + order.name)
         return {'ok': True, 'status': 'queued'}
@@ -189,4 +192,4 @@ class EmployeeCall(models.Model):
         for call in self:
             order_id = (call.sudo().telnyx_employee_session or {}).get('dial_order')
             order = self.env['sale.order'].browse(order_id).exists() if order_id else False
-            call.telnyx_dial_quotation_id = order if order and order.has_access('read') else False
+            call.telnyx_dial_quotation_id = order if order and has_access(order, 'read') else False

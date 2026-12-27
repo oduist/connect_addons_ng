@@ -1,4 +1,5 @@
 """Entry points for reviewed business actions. Opening a form never calls ElevenLabs."""
+from odoo.addons.connect.compat import check_access
 from odoo import api, models
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tools import email_normalize
@@ -14,7 +15,7 @@ class Settings(models.Model):
         self._check_elevenlabs_admin()
         if source is not None:
             source.ensure_one()
-            source.check_access('read')
+            check_access(source, 'read')
             if source.company_id and source.company_id != self.env.company:
                 raise AccessError('Switch to the company that owns this record.')
         spec = operations()[operation]
@@ -28,7 +29,7 @@ class Settings(models.Model):
         # Do not silently substitute the commercial partner's address.
         self._check_elevenlabs_admin()
         partner.ensure_one()
-        partner.check_access('read')
+        check_access(partner, 'read')
         if partner.company_id and partner.company_id != self.env.company:
             raise AccessError('Select a customer of the current company.')
         email = email_normalize(partner.email or '')

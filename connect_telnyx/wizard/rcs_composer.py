@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
@@ -51,7 +52,7 @@ class TelnyxRcsComposer(models.TransientModel):
 
     def action_check_device(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         mode = self._device_mode()
         super().write({'capability': mode, 'checked_at': fields.Datetime.now()})
         return {'type': 'ir.actions.act_window', 'name': 'Send RCS message',
@@ -91,7 +92,7 @@ class TelnyxRcsComposer(models.TransientModel):
 
     def action_send_rcs(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         if not self.phone:
             raise ValidationError('Recipient number is required')
         if not (self.body or '').strip():

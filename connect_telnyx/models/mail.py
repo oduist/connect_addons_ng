@@ -12,16 +12,15 @@ class MailMessage(models.Model):
         ondelete={'RCS': lambda recs: recs.write({'message_type': 'comment'})},
     )
 
-    def _to_store_defaults(self, target):
-        from odoo.addons.mail.tools.discuss import Store
-
-        names = super()._to_store_defaults(target)
-        if target.is_internal(self.env):
-            # Expose only reply availability, never the linked receipt or its phone numbers.
-            names.append(Store.Attr('telnyx_can_reply', value=lambda post: bool(
-                post.message_type in ('sms', 'WhatsApp', 'RCS')
-                and post.sudo().connect_message.direction == 'incoming')))
-        return names
+    def _message_format_extras(self, format_reply):
+        values = super()._message_format_extras(format_reply)
+        if self.env.user._is_internal():
+            # The mail formatter already reads each visible post in sudo.
+            # Expose only reply availability, never receipt IDs or numbers.
+            values['telnyx_can_reply'] = bool(
+                self.message_type in ('sms', 'WhatsApp', 'RCS')
+                and self.connect_message.direction == 'incoming')
+        return values
 
     @api.model
     def _telnyx_reply_sender_id(self, channel):

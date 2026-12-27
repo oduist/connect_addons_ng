@@ -4,7 +4,7 @@
         <field name="name">connect.hindsight.outbox.tree</field>
         <field name="model">connect.hindsight.outbox</field>
         <field name="arch" type="xml">
-            <list default_order="id desc" create="false">
+            <tree default_order="id desc" create="false">
                 <field name="id"/>
                 <field name="create_date"/>
                 <field name="domain"/>
@@ -16,7 +16,7 @@
                 <field name="state"
                        decoration-muted="state == 'sent'"
                        decoration-danger="state == 'failed'"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -79,7 +79,7 @@
     <record id="action_memory_outbox" model="ir.actions.act_window">
         <field name="name">Outbox</field>
         <field name="res_model">connect.hindsight.outbox</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="search_view_id" ref="view_memory_outbox_search"/>
     </record>
 </odoo>

@@ -2,6 +2,7 @@ from datetime import timedelta
 from unittest.mock import patch
 from uuid import uuid4
 
+from odoo.addons.connect.compat import has_access
 from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
@@ -100,7 +101,7 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
         both = reader.with_context(allowed_company_ids=[office.id, report_company])
         selected = reader.with_context(allowed_company_ids=[office.id])
         self.assertEqual(both.env.company, selected.env.company)
-        self.assertTrue(selected.has_access('read'))
+        self.assertTrue(has_access(selected, 'read'))
         self.assertIn('54 ms', both.telnyx_network_summary)
         self.assertFalse(selected.telnyx_network_summary)
         self.assertIn('54 ms', both.telnyx_network_summary)
@@ -390,5 +391,5 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
             recording = recordings.search([('telnyx_recording_id', '=', self.rid)])
             self.assertEqual(len(recording), 1)
             self.assertEqual(recording.called_user, self.actor.user)
-            self.assertFalse(recording.with_user(self.other.user).has_access('read'))
+            self.assertFalse(has_access(recording.with_user(self.other.user), 'read'))
             self.assertEqual(self.parent.recording_state, 'off')

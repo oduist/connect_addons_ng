@@ -3,7 +3,7 @@
         <field name="name">connect.telnyx.callback.list</field>
         <field name="model">connect.telnyx.callback</field>
         <field name="arch" type="xml">
-            <list create="0" decoration-muted="state == 'closed'" decoration-danger="queue_overdue or (deadline and deadline &lt; today)">
+            <tree create="0" decoration-muted="state == 'closed'" decoration-danger="queue_overdue or (deadline and deadline &lt; today)">
                 <field name="queue_overdue" column_invisible="True"/>
                 <field name="name" string="Request"/>
                 <field name="phone" widget="phone"/>
@@ -14,7 +14,7 @@
                 <field name="queue_id" optional="hide" groups="connect.group_admin"/>
                 <field name="company_id" groups="base.group_multi_company"/>
                 <field name="state" widget="badge" decoration-success="state == 'closed'" decoration-info="state == 'open'"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="view_telnyx_callback_form" model="ir.ui.view">
@@ -50,7 +50,11 @@
                         <field name="resolution" placeholder="How did the callback go?"/>
                     </group>
                 </sheet>
-                <chatter/>
+                <div class="oe_chatter">
+                    <field name="message_follower_ids"/>
+                    <field name="activity_ids"/>
+                    <field name="message_ids"/>
+                </div>
             </form>
         </field>
     </record>
@@ -75,7 +79,7 @@
     <record id="action_telnyx_callbacks" model="ir.actions.act_window">
         <field name="name">Callback Requests</field>
         <field name="res_model">connect.telnyx.callback</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="context">{'search_default_open': 1}</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">No pending callbacks</p>

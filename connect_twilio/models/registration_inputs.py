@@ -3,6 +3,7 @@
 import re
 from urllib.parse import urlsplit
 
+from odoo.addons.connect.compat import check_access
 from odoo import fields, models
 from odoo.exceptions import ValidationError
 
@@ -149,7 +150,7 @@ class RegistrationInputs(models.Model):
         number = self.twilio_reg_number
         if not number or number.twilio_account_sid != self.account_sid or number.is_ignored:
             raise ValidationError('Choose a linked toll-free number from this account.')
-        number.check_access('read')
+        check_access(number, 'read')
         return identifier(number.sid, 'PN')
 
     def _registration_urls(self):

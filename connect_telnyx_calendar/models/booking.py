@@ -5,6 +5,8 @@ import secrets
 from psycopg2.errors import ExclusionViolation, UniqueViolation
 import pytz
 
+from odoo import _
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models, release, SUPERUSER_ID
 from odoo.exceptions import AccessError, UserError, ValidationError
 if release.version_info[0] >= 19:
@@ -50,6 +52,7 @@ def clock_occurrence(instant, tz):
 
 
 def service_time(env, dt, tz):
+    context = env.context  # Odoo 17 translation lookup uses the caller context.
     if not dt or not tz:
         return False
     instant = local(dt, tz)
@@ -57,8 +60,8 @@ def service_time(env, dt, tz):
     label = '%s · %s (UTC%s)' % (instant.strftime('%Y-%m-%d %H:%M'), tz.zone, offset)
     occurrence = clock_occurrence(instant, tz)
     if occurrence:
-        label += ' · ' + (env._('Before the clock change') if occurrence == 'before'
-                          else env._('After the clock change'))
+        label += ' · ' + (_('Before the clock change') if occurrence == 'before'
+                          else _('After the clock change'))
     return label
 
 
@@ -172,7 +175,7 @@ class Booking(models.Model):
                                      groups=ADMIN, ondelete='set null')
     event_id = fields.Many2one('calendar.event', string='Calendar meeting', readonly=True,
                                copy=False, ondelete='restrict', index=True)
-    start_at = fields.Datetime(required=True, index=True)
+    start_at = fields.Datetime(required=True, index=True, readonly=True)
     stop_at = fields.Datetime(required=True, readonly=True)
     minutes = fields.Integer(required=True, readonly=True)
     proposed_at = fields.Datetime('New time', copy=False)
@@ -258,7 +261,7 @@ class Booking(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        self.check_access('create')
+        check_access(self, 'create')
         records = self.browse()
         for vals in vals_list:
             if set(vals) - {'name', 'assistant_id', 'phone', 'start_at', 'source_call_id', 'note'}:
@@ -311,13 +314,13 @@ class Booking(models.Model):
 
     def _lock_booking(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         self.flush_recordset()
         self.env.cr.execute('SELECT id FROM connect_telnyx_booking WHERE id=%s FOR UPDATE', [self.id])
         if not self.env.cr.fetchone():
             raise UserError('This appointment no longer exists.')
         self.invalidate_recordset()
-        self.check_access('write')
+        check_access(self, 'write')
         if self.state != 'booked':
             raise UserError('Only a confirmed appointment can be changed.')
         row = self.sudo()

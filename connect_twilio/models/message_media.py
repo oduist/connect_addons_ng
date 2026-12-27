@@ -9,6 +9,7 @@ from time import monotonic
 from urllib.parse import urlsplit
 
 import requests
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models, release
 from odoo.addons.connect.compat import binary_value
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -258,14 +259,14 @@ class TwilioMessageMedia(models.Model):
             raise ValidationError('Open the original composer to attach files.')
         model = 'connect.whatsapp_composer' if whatsapp else 'sms.composer'
         wizard = self.env[model].browse(wizard_id).exists()
-        wizard.check_access('write')
+        check_access(wizard, 'write')
         if not wizard or wizard.create_uid != self.env.user:
             raise AccessError('Use your own message composer.')
         files = wizard.twilio_upload_ids
         if not files or len(files) > (1 if whatsapp else MAX_FILES):
             raise ValidationError('Attach one file for WhatsApp or up to ten for MMS.')
-        files.check_access('read')
-        files.check_access('unlink')
+        check_access(files, 'read')
+        check_access(files, 'unlink')
         total = len((body or '').encode())
         for item in files:
             meta = item.sudo()

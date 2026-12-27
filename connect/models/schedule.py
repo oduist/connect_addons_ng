@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, time
 import pytz
 from markupsafe import Markup, escape
 
+from odoo import _
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
@@ -242,7 +243,7 @@ class Schedule(models.Model):
                         '{:%H:%M} – {:%H:%M}'.format(s, e)
                         for s, e in day['windows'])
                 else:
-                    hours = self.env._('Closed')
+                    hours = _('Closed')
                 label = ' ({})'.format(escape(day['label'])) if day['label'] else ''
                 rows.append(
                     '<tr><td class="pe-3">{:%A, %d.%m.%Y}</td>'
@@ -284,7 +285,7 @@ class Schedule(models.Model):
                         'schedule_id': rec.id,
                         'slot_type': 'available',
                         'name': '{}: {}'.format(
-                            rec.name, self.env._('Available')),
+                            rec.name, _('Available')),
                         'start': utc(start), 'stop': utc(stop),
                     })
                 for start, stop in day['attendances']:
@@ -292,7 +293,7 @@ class Schedule(models.Model):
                         'schedule_id': rec.id,
                         'slot_type': 'schedule',
                         'name': '{}: {}'.format(
-                            rec.name, self.env._('Working Schedule')),
+                            rec.name, _('Working Schedule')),
                         'start': utc(start), 'stop': utc(stop),
                     })
                 for start, stop, leave in day['leaves']:
@@ -302,7 +303,7 @@ class Schedule(models.Model):
                         'slot_type': 'holiday',
                         'name': '{}: {}'.format(
                             rec.name,
-                            leave.name or self.env._('Public Holiday')),
+                            leave.name or _('Public Holiday')),
                         'start': utc(start),
                         # All-day events ending exactly at next midnight
                         # would render on the next day too.
@@ -322,7 +323,7 @@ class Schedule(models.Model):
                         'schedule_id': rec.id,
                         'slot_type': 'closed',
                         'name': '{}: {}'.format(
-                            rec.name, self.env._('Closed')),
+                            rec.name, _('Closed')),
                         'start': utc(day_start),
                         'stop': utc(day_stop - timedelta(seconds=1)),
                         'allday': True,
@@ -352,7 +353,7 @@ class Schedule(models.Model):
         self.ensure_one()
         return {
             'type': 'ir.actions.act_window',
-            'name': self.env._('Availability'),
+            'name': _('Availability'),
             'res_model': 'connect.schedule.slot',
             'view_mode': 'calendar,list',
             'domain': [('schedule_id', '=', self.id)],
@@ -435,7 +436,7 @@ class ScheduleSlot(models.Model):
     schedule_id = fields.Many2one(
         'connect.schedule', required=True, ondelete='cascade', index=True)
     name = fields.Char(required=True)
-    start = fields.Datetime(required=True)
+    start = fields.Datetime(required=True, readonly=True)
     stop = fields.Datetime(required=True)
     slot_type = fields.Selection([
         ('available', 'Available'),

@@ -5,6 +5,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qs
 from xml.etree import ElementTree
 
+from odoo.addons.connect.compat import has_access
 from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
@@ -733,8 +734,8 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
             'call': self.call.id, 'called_user': self.owner.user.id, 'source': 'telnyx-ai',
         })
         owner = self.owner.user
-        self.assertTrue(self.call.with_user(owner).has_access('read'))
-        self.assertTrue(recording.with_user(owner).has_access('read'))
+        self.assertTrue(has_access(self.call.with_user(owner), 'read'))
+        self.assertTrue(has_access(recording.with_user(owner), 'read'))
         for record, field in ((self.call, 'caller'), (recording, 'source')):
             visible = record.with_user(owner)
             self.assertEqual(visible.search([('id', '=', record.id)]), visible)
@@ -744,16 +745,16 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
             'model_id': self.env['ir.model']._get_id('res.partner'),
             'domain_force': "[('id', '!=', %s)] if user.id == %s else []" % (self.partner.id, owner.id),
         })
-        self.assertFalse(self.partner.with_user(owner).has_access('read'))
-        self.assertFalse(self.call.with_user(owner).has_access('read'))
-        self.assertFalse(recording.with_user(owner).has_access('read'))
+        self.assertFalse(has_access(self.partner.with_user(owner), 'read'))
+        self.assertFalse(has_access(self.call.with_user(owner), 'read'))
+        self.assertFalse(has_access(recording.with_user(owner), 'read'))
         self.assertFalse(self.call.with_user(owner).search([('id', '=', self.call.id)]))
         self.assertFalse(recording.with_user(owner).search([('id', '=', recording.id)]))
         for record, field in ((self.call, 'caller'), (recording, 'source')):
             with self.assertRaises(AccessError):
                 record.with_user(owner).read([field])
         recording.call = False
-        self.assertFalse(recording.with_user(owner).has_access('read'))
+        self.assertFalse(has_access(recording.with_user(owner), 'read'))
 
 
 @tagged('post_install', '-at_install')

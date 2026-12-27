@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from odoo.addons.connect.compat import has_access
 from odoo.exceptions import ValidationError
 from odoo.tests import HttpCase, tagged
 
@@ -65,9 +66,9 @@ class TestTelnyxRecording(TelnyxTestCommon):
             skip_transcription=True).create({'sid': 'unlinked-recording'})
         domain = [('id', '=', recording.id)]
         admin = self.env.ref('base.user_admin')
-        self.assertTrue(recording.with_user(admin).has_access('read'))
+        self.assertTrue(has_access(recording.with_user(admin), 'read'))
         self.assertEqual(recording.with_user(admin).search(domain), recording)
-        self.assertFalse(recording.with_user(user).has_access('read'))
+        self.assertFalse(has_access(recording.with_user(user), 'read'))
         self.assertFalse(recording.with_user(user).search(domain))
 
     def test_debug_payload_redacts_recording_url_without_mutation(self):

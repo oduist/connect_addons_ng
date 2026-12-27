@@ -4,6 +4,7 @@ import math
 import re
 from datetime import timedelta
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools import SQL
@@ -98,7 +99,7 @@ class TypingIndicator(models.Model):
         self.ensure_one()
         if not self._twilio_same_region():
             raise ValidationError('Check the Messaging region on the original message.')
-        self.check_access('read')
+        check_access(self, 'read')
         settings = self.env['connect.settings']
         if (not self.env.su and not self.env.user.has_group('connect.group_user')
                 and not self.env.user.has_group(ADMIN)):

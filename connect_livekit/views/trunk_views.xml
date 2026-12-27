@@ -4,12 +4,12 @@
         <field name="name">connect.livekit.trunk.list</field>
         <field name="model">connect.livekit.trunk</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="outbound_address"/>
                 <field name="inbound_trunk_sid"/>
                 <field name="outbound_trunk_sid"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -46,7 +46,7 @@
     <record id="action_livekit_trunk" model="ir.actions.act_window">
         <field name="name">Trunks</field>
         <field name="res_model">connect.livekit.trunk</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_livekit_trunks"

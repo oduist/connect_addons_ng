@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Subscriptions',
-    'version': '19.0.1.0.1',
+    'version': '17.0.1.0.1',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',

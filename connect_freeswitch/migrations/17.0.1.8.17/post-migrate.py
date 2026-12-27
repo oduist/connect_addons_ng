@@ -1,6 +1,6 @@
 """Drop the freeswitch_agent portal user, partner and group on upgrade.
 
-In 19.0.1.8.17 the firewall service stops authenticating to Odoo as a
+In 17.0.1.8.17 the firewall service stops authenticating to Odoo as a
 portal user. It now hits dedicated /freeswitch/firewall/api/* HTTP
 controllers protected by the shared firewall_service_token. This
 migration removes the leftover Odoo objects that the previous schema

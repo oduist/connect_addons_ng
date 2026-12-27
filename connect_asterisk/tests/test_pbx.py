@@ -1,6 +1,7 @@
 from datetime import datetime
 import json
 
+from odoo.addons.connect.compat import has_access
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import new_test_user, tagged
 from odoo.addons.connect.compat import binary_value
@@ -193,12 +194,12 @@ class TestOduistPBX(AsteriskTestCommon):
             for user in [employee, self.odoo_user]])
         self.assertEqual(messages.with_user(employee).search(
             [('id', 'in', messages.ids)]).ids, messages[:1].ids)
-        self.assertTrue(messages[0].with_user(employee).has_access('read'))
-        self.assertTrue(public.with_user(employee).has_access('read'))
+        self.assertTrue(has_access(messages[0].with_user(employee), 'read'))
+        self.assertTrue(has_access(public.with_user(employee), 'read'))
         messages[0].owner_id = self.odoo_user
         public.listed = False
-        self.assertFalse(messages[0].with_user(employee).has_access('read'))
-        self.assertFalse(public.with_user(employee).has_access('read'))
+        self.assertFalse(has_access(messages[0].with_user(employee), 'read'))
+        self.assertFalse(has_access(public.with_user(employee), 'read'))
 
     def test_health_job_repairs_concurrent_uploads_after_final_event(self):
         self.settings.asterisk_managed = True

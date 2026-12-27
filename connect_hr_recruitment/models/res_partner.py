@@ -1,3 +1,4 @@
+from odoo import _
 from odoo import models
 
 
@@ -8,7 +9,7 @@ class Partner(models.Model):
         types = super()._connect_document_types()
         types['applicants'] = {
             'model': 'hr.applicant', 'sequence': 80,
-            'label': self.env._('Applications'), 'create': self.env._('New application'),
+            'label': _('Applications'), 'create': _('New application'),
             'context': {'default_partner_name': self.name},
         }
         return types

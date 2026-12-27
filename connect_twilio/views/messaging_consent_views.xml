@@ -4,7 +4,7 @@
         <field name="name">connect.twilio.messaging.consent.list</field>
         <field name="model">connect.twilio.messaging.consent</field>
         <field name="arch" type="xml">
-            <list string="Messaging consent" duplicate="0">
+            <tree string="Messaging consent" duplicate="0">
                 <header>
                     <button name="action_export_consent" type="object" string="Export consent"
                             confirm="Send the selected decisions to Twilio? An opt-in may lift an existing STOP. Review both sender and service before exporting."/>
@@ -23,7 +23,7 @@
                 <field name="sync_state" decoration-danger="sync_state == 'failed'"/>
                 <field name="contact_state" optional="hide"/>
                 <field name="account_sid" optional="hide"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -100,7 +100,7 @@
     <record id="action_twilio_messaging_consent" model="ir.actions.act_window">
         <field name="name">Messaging consent</field>
         <field name="res_model">connect.twilio.messaging.consent</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_twilio_messaging_consent" name="Messaging consent" parent="menu_twilio_messages"
               groups="connect.group_admin" action="action_twilio_messaging_consent" sequence="68"/>

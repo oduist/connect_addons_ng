@@ -2,6 +2,7 @@
 
 from markupsafe import Markup
 
+from odoo.addons.connect.compat import check_access, has_access
 from odoo import api, fields, models
 from odoo.addons.connect.compat import invalidate_read_access
 from odoo.exceptions import AccessError, MissingError, ValidationError
@@ -63,14 +64,14 @@ class MessageAccess(models.Model):
 
     def unlink(self):
         # A SQL cascade alone would leave the attachment payload in the filestore.
-        self.check_access('unlink')
+        check_access(self, 'unlink')
         self.sudo().twilio_media_ids.unlink()
         return super().unlink()
 
     def _twilio_can_read_files(self):
         self.ensure_one()
         try:
-            self.check_access('read')
+            check_access(self, 'read')
             if not self.account_sid or self.twilio_unmatched and not self.env.user.has_group(ADMIN):
                 return False
             if self.twilio_company_id and self.twilio_company_id not in self.env.companies:
@@ -79,7 +80,7 @@ class MessageAccess(models.Model):
                 if not self.res_model or self.res_model not in self.env or not self.res_id:
                     return False
                 target = self.env[self.res_model].browse(self.res_id).exists()
-                if not target or not target.has_access('read'):
+                if not target or not has_access(target, 'read'):
                     return False
                 if 'company_id' in target and target.company_id and target.company_id not in self.env.companies:
                     return False
@@ -120,7 +121,7 @@ class MessageAccess(models.Model):
         target = self.env[model].browse(res_id).exists()
         if not target:
             raise ValidationError('The linked document no longer exists.')
-        target.check_access('write')
+        check_access(target, 'write')
         if 'company_id' in target and target.company_id and target.company_id not in self.env.companies:
             raise AccessError('Use a document in an active company.')
         return target

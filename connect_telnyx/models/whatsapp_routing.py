@@ -2,6 +2,7 @@
 import re
 from urllib.parse import quote, urlsplit
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 from .utils import callback_url
@@ -118,7 +119,7 @@ class Sender(models.Model):
 
     def _byon_admin(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         self.env['connect.settings']._telnyx_require_admin()
         company = self.sudo().byon_flow_id.designer_company_id
         if not company or company != self.env.company:

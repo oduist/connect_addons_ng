@@ -3,6 +3,7 @@ from datetime import datetime
 import re
 from uuid import UUID
 
+from odoo.addons.connect.compat import check_access
 from odoo import fields, models
 from odoo.exceptions import AccessError, UserError
 
@@ -126,7 +127,7 @@ class Delivery(models.Model):
         self.ensure_one()
         if not (self.env.su or self.env.user.has_group(ADMIN)):
             raise AccessError('Only Connect administrators can check call delivery.')
-        self.check_access('write')
+        check_access(self, 'write')
         root = self.channels.filtered(lambda leg: not (leg.parent_channel or leg.parent_sid))
         if (not self.telnyx_result or self.telnyx_manual or len(root) != 1
                 or root.status not in CALL_END_STATUSES or not root.sid or root.sid != self.telnyx_call_sid):

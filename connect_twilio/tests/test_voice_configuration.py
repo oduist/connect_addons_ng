@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import has_access
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
@@ -11,7 +12,7 @@ class TestVoiceConfiguration(ProfileCommon):
         profile = self._profile('Recording')
         for user in (self.owner, self.env.ref('connect.user_connect_webhook')):
             for operation in ('read', 'create', 'write', 'unlink'):
-                self.assertFalse(self.profiles.with_user(user).has_access(operation))
+                self.assertFalse(has_access(self.profiles.with_user(user), operation))
             with self.assertRaises(AccessError):
                 profile.with_user(user).action_list()
         profile.change_note = 'Reviewed 87'

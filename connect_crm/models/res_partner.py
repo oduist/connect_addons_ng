@@ -1,3 +1,4 @@
+from odoo import _
 from odoo import models
 
 
@@ -8,7 +9,7 @@ class Partner(models.Model):
         types = super()._connect_document_types()
         types['crm'] = {
             'model': 'crm.lead', 'sequence': 10,
-            'label': self.env._('CRM'), 'create': self.env._('New opportunity'),
+            'label': _('CRM'), 'create': _('New opportunity'),
             'context': {'default_type': 'opportunity'},
         }
         return types

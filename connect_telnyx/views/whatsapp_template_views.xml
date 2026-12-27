@@ -4,12 +4,12 @@
         <field name="name">connect.telnyx.whatsapp_template.tree</field>
         <field name="model">connect.telnyx.whatsapp_template</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="language"/>
                 <field name="category"/>
                 <field name="display_status" string="Status"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -60,7 +60,7 @@
     <record id="action_telnyx_whatsapp_template" model="ir.actions.act_window">
         <field name="name">WhatsApp Templates</field>
         <field name="res_model">connect.telnyx.whatsapp_template</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_telnyx_whatsapp_templates"

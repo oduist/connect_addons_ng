@@ -4,13 +4,13 @@
         <field name="name">connect.twilio.voice.profile.list</field>
         <field name="model">connect.twilio.voice.profile</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="kind"/>
                 <field name="track"/>
                 <field name="company_id"/>
                 <field name="enabled"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -74,7 +74,7 @@
         <field name="name">connect.twilio.voice.session.list</field>
         <field name="model">connect.twilio.voice.session</field>
         <field name="arch" type="xml">
-            <list create="0" edit="0" import="0">
+            <tree create="0" edit="0" import="0">
                 <field name="create_date"/>
                 <field name="kind"/>
                 <field name="operator_id"/>
@@ -82,7 +82,7 @@
                 <field name="last_event"/>
                 <field name="state" widget="badge" decoration-success="state == 'active'"
                        decoration-warning="state in ('unknown', 'starting')" decoration-danger="state == 'failed'"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="live_session_form" model="ir.ui.view">
@@ -128,12 +128,12 @@
     <record id="live_profiles_action" model="ir.actions.act_window">
         <field name="name">Live voice profiles</field>
         <field name="res_model">connect.twilio.voice.profile</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <record id="live_sessions_action" model="ir.actions.act_window">
         <field name="name">Live voice sessions</field>
         <field name="res_model">connect.twilio.voice.session</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_live_voice" name="Live voice" parent="menu_connect_twilio"
               sequence="76" groups="connect.group_admin"/>

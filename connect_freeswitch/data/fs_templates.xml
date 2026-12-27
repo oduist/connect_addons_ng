@@ -923,20 +923,20 @@ Variables:
     gateway  - Gateway name</field>
         <field name="content"><![CDATA[<configuration name="acl.conf" description="Network Lists">
   <network-lists>
-    <list name="gateways" default="deny">
+    <tree name="gateways" default="deny">
       {% for entry in acl_entries %}
       <node type="allow" cidr="{{ entry.ip }}"/>
       {% endfor %}
-    </list>
+    </tree>
   </network-lists>
 </configuration>]]></field>
         <field name="default_content"><![CDATA[<configuration name="acl.conf" description="Network Lists">
   <network-lists>
-    <list name="gateways" default="deny">
+    <tree name="gateways" default="deny">
       {% for entry in acl_entries %}
       <node type="allow" cidr="{{ entry.ip }}"/>
       {% endfor %}
-    </list>
+    </tree>
   </network-lists>
 </configuration>]]></field>
     </record>

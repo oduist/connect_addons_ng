@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Sale',
-    'version': '19.0.1.0.4',
+    'version': '17.0.1.0.4',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',

@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
+from odoo.addons.connect.compat import has_access
 from odoo import fields
 from odoo.tests import tagged
 from odoo.addons.connect.models.call import Call as CoreCall
@@ -401,8 +402,8 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
                 send(dict(root, CallSid=sid + '-answer', ParentCallSid=sid,
                           To=self.address(first), CallStatus='completed'))
                 self.assertEqual(call.recording_ids.called_user, first.user)
-                self.assertTrue(call.recording_ids.with_user(first.user).has_access('read'))
-                self.assertFalse(call.recording_ids.with_user(second.user).has_access('read'))
+                self.assertTrue(has_access(call.recording_ids.with_user(first.user), 'read'))
+                self.assertFalse(has_access(call.recording_ids.with_user(second.user), 'read'))
                 self.assertEqual(call.recording_ids.call_sid, sid)
                 if call == calls[1]:
                     self.assertFalse(calls[0].recording_ids.called_user)

@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import check_access
 from odoo import models, release
 from odoo.exceptions import AccessError
 
@@ -21,7 +22,7 @@ def _readable(records, relation, domain=None):
             return (relation, 'in', records._search(domain or []))
         # 18's filtered_domain compares a Query to an ID instead of checking
         # membership. A nested domain works in both filtered_domain and SQL.
-        records.check_access('read')
+        check_access(records, 'read')
         rules = records.env['ir.rule']._compute_domain(records._name, 'read')
         return (relation, 'any', _intersect(rules, domain or []))
     except AccessError:

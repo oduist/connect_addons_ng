@@ -2,6 +2,7 @@
 
 from datetime import timedelta, timezone
 
+from odoo.addons.connect.compat import check_access
 from odoo import SUPERUSER_ID, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
@@ -164,7 +165,7 @@ class MessageApi(models.Model):
         self.ensure_one()
         if not self._twilio_can_read_files() or (own and not self.twilio_own_send):
             raise AccessError('Check your access to this message and its document.')
-        self.check_access('write')
+        check_access(self, 'write')
         msg = self.sudo()
         msg._twilio_lock()
         _, ref = msg._twilio_resource()

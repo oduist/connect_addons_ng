@@ -4,13 +4,13 @@
         <field name="name">connect.asterisk.exten.list</field>
         <field name="model">connect.asterisk.exten</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="number"/>
                 <field name="name"/>
                 <field name="kind" groups="connect.group_admin"/>
                 <field name="user_id" groups="connect.group_admin"/>
                 <field name="listed" groups="connect.group_admin"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="pbx_exten_form" model="ir.ui.view">
@@ -73,7 +73,7 @@
                         <field name="ivr_extensions"/>
                         <field name="ivr_attempts"/>
                         <field name="choice_ids" nolabel="1" colspan="2">
-                            <list editable="bottom"><field name="digit"/><field name="target_id"/></list>
+                            <tree editable="bottom"><field name="digit"/><field name="target_id"/></tree>
                         </field>
                     </group>
                     <group groups="connect.group_admin" invisible="kind != 'application'" string="Application steps">
@@ -82,7 +82,7 @@
                             Caller prefixes help route calls and do not verify identity.
                         </p>
                         <field name="app_step_ids" colspan="2" nolabel="1">
-                            <list editable="bottom" default_order="sequence,id">
+                            <tree editable="bottom" default_order="sequence,id">
                                 <field name="sequence" widget="handle"/>
                                 <field name="operation"/>
                                 <field name="sound_id" invisible="operation not in ('play','music')"
@@ -93,7 +93,7 @@
                                        required="operation in ('say','prefix')"/>
                                 <field name="target_id" invisible="operation not in ('goto','prefix')"
                                        required="operation in ('goto','prefix')" options="{'no_create':True}"/>
-                            </list>
+                            </tree>
                         </field>
                     </group>
                 </sheet>
@@ -103,7 +103,7 @@
     <record id="action_pbx_exten" model="ir.actions.act_window">
         <field name="name">Extensions</field>
         <field name="res_model">connect.asterisk.exten</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_pbx_exten" name="Extensions" parent="menu_pbx" action="action_pbx_exten"
               groups="connect.group_user" sequence="10"/>
@@ -111,14 +111,14 @@
         <field name="name">connect.asterisk.trunk.list</field>
         <field name="model">connect.asterisk.trunk</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="host"/>
                 <field name="transport"/>
                 <field name="port"/>
                 <field name="register"/>
                 <field name="login"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="pbx_trunk_form" model="ir.ui.view">
@@ -190,7 +190,7 @@
     <record id="action_pbx_trunk" model="ir.actions.act_window">
         <field name="name">Providers</field>
         <field name="res_model">connect.asterisk.trunk</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_pbx_trunk" name="Providers" parent="menu_pbx" action="action_pbx_trunk"
               groups="connect.group_admin" sequence="20"/>
@@ -198,7 +198,7 @@
         <field name="name">connect.asterisk.route.list</field>
         <field name="model">connect.asterisk.route</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="sequence" widget="handle"/>
                 <field name="name"/>
                 <field name="direction"/>
@@ -206,7 +206,7 @@
                 <field name="number_id"/>
                 <field name="target_id"/>
                 <field name="prefix"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="pbx_route_form" model="ir.ui.view">
@@ -247,7 +247,7 @@
     <record id="action_pbx_route" model="ir.actions.act_window">
         <field name="name">Call Routes</field>
         <field name="res_model">connect.asterisk.route</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_pbx_route" name="Call Routes" parent="menu_pbx" action="action_pbx_route"
               groups="connect.group_admin" sequence="30"/>
@@ -261,10 +261,10 @@
         <field name="name">connect.asterisk.sound.list</field>
         <field name="model">connect.asterisk.sound</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="audio"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="pbx_sound_form" model="ir.ui.view">
@@ -283,7 +283,7 @@
     <record id="action_pbx_sound" model="ir.actions.act_window">
         <field name="name">Sound Files</field>
         <field name="res_model">connect.asterisk.sound</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_pbx_sound" name="Sound Files" parent="menu_pbx" action="action_pbx_sound"
               groups="connect.group_admin" sequence="40"/>
@@ -291,12 +291,12 @@
         <field name="name">connect.asterisk.forwarding.list</field>
         <field name="model">connect.asterisk.forwarding</field>
         <field name="arch" type="xml">
-            <list create="0" delete="0">
+            <tree create="0" delete="0">
                 <field name="extension_id"/>
                 <field name="no_answer_id"/>
                 <field name="busy_id"/>
                 <field name="unavailable_id"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="pbx_forwarding_form" model="ir.ui.view">
@@ -316,7 +316,7 @@
     <record id="action_pbx_forwarding" model="ir.actions.act_window">
         <field name="name">My Forwarding</field>
         <field name="res_model">connect.asterisk.forwarding</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_pbx_forwarding" name="My Forwarding" parent="menu_pbx" action="action_pbx_forwarding"
               groups="connect.group_user" sequence="50"/>
@@ -324,12 +324,12 @@
         <field name="name">connect.asterisk.voicemail.list</field>
         <field name="model">connect.asterisk.voicemail</field>
         <field name="arch" type="xml">
-            <list create="0" edit="0" delete="0">
+            <tree create="0" edit="0" delete="0">
                 <field name="create_date"/>
                 <field name="filename"/>
                 <field name="owner_id"/>
                 <field name="call_id"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="pbx_voicemail_form" model="ir.ui.view">
@@ -345,7 +345,7 @@
     <record id="action_pbx_voicemail" model="ir.actions.act_window">
         <field name="name">Voicemail</field>
         <field name="res_model">connect.asterisk.voicemail</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_pbx_voicemail" name="Voicemail" parent="menu_pbx" action="action_pbx_voicemail"
               groups="connect.group_user" sequence="60"/>
@@ -353,12 +353,12 @@
         <field name="name">connect.asterisk.revision.list</field>
         <field name="model">connect.asterisk.revision</field>
         <field name="arch" type="xml">
-            <list create="0" edit="0" delete="0">
+            <tree create="0" edit="0" delete="0">
                 <field name="id"/>
                 <field name="name"/>
                 <field name="create_date"/>
                 <field name="create_uid"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="pbx_revision_form" model="ir.ui.view">
@@ -378,13 +378,14 @@
     <record id="action_pbx_revision" model="ir.actions.act_window">
         <field name="name">Configuration History</field>
         <field name="res_model">connect.asterisk.revision</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_pbx_revision" name="Configuration History" parent="menu_pbx" action="action_pbx_revision"
               groups="connect.group_admin" sequence="70"/>
     <menuitem id="menu_pbx_publish" name="Status and Publication" parent="menu_pbx"
               action="asterisk_settings_action" groups="connect.group_admin" sequence="80"/>
     <record id="cron_pbx_schedule" model="ir.cron">
+        <field name="numbercall">-1</field>
         <field name="name">Oduist PBX: Refresh calendar windows</field>
         <field name="model_id" ref="model_connect_asterisk_revision"/>
         <field name="state">code</field>

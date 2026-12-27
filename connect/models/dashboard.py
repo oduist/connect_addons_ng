@@ -4,6 +4,7 @@ from datetime import datetime, time, timedelta
 
 import pytz
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 
@@ -168,7 +169,7 @@ class CallDashboard(models.Model):
         if not (self.env.su or self.env.user.has_group('connect.group_user')
                 or self.env.user.has_group('connect.group_admin')):
             raise AccessError('Connect access is required.')
-        self.check_access('read')
+        check_access(self, 'read')
         supervisor = self.env.su or self.env.user.has_group('connect.group_reporting')
         if type(company_report) is not bool or company_report and not supervisor:
             raise AccessError('Company totals require Connect Supervisor access.')

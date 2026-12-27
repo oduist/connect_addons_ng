@@ -1,5 +1,6 @@
 from markupsafe import escape
 
+from odoo.addons.connect.compat import check_access, has_access
 from odoo import fields, models, release
 from odoo.exceptions import ValidationError
 from odoo.tools import html2plaintext
@@ -23,7 +24,7 @@ class Ticket(models.Model):
         settings = self.env['connect.settings']
         settings._check_elevenlabs_admin()
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         if self.elevenlabs_support_id:
             return settings._catalog_action('get_ticket', source=self, path={'ticket_id': self.elevenlabs_support_id})
         if not self.partner_id:
@@ -42,7 +43,7 @@ class Settings(models.Model):
                 or not result.get('id') or not result.get('subject')):
             return super()._catalog_local_action(operation, result)
         tickets = self.env['helpdesk.ticket'].with_context(active_test=False)
-        if not tickets.has_access('read'):
+        if not has_access(tickets, 'read'):
             return None
         # The user checks the team and customer before saving. Do not copy
         # messages, set followers or identify customers by an unverified email.
@@ -51,7 +52,7 @@ class Settings(models.Model):
         action = {'type': 'ir.actions.act_window', 'res_model': 'helpdesk.ticket', 'views': [[False, 'form']]}
         if ticket:
             return dict(action, name='Open Helpdesk ticket', res_id=ticket.id)
-        if operation != 'get_ticket' or not tickets.has_access('create'):
+        if operation != 'get_ticket' or not has_access(tickets, 'create'):
             return None
         priority = next((k for k, v in PRIORITIES.items() if v == result.get('priority')), '0')
         return dict(action, name='Prepare a Helpdesk ticket', context={

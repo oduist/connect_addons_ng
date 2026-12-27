@@ -4,6 +4,7 @@ from datetime import timedelta
 
 from psycopg2.extras import Json
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models, release
 from odoo.exceptions import AccessError, ValidationError
 
@@ -169,13 +170,13 @@ class Delivery(models.Model):
         self.ensure_one()
         if self.event_type != 'api' or self.state != 'unknown':
             raise ValidationError('Only an ambiguous API submission can be closed here.')
-        self.check_access('write')
+        check_access(self, 'write')
         self.sudo().write({'state': 'ignored', 'error': 'Reconciled by an administrator.'})
         return True
 
     def action_retry(self):
         self.env['connect.settings']._check_elevenlabs_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         pending = self.sudo().filtered(lambda event: event.payload and event.state in ('retry', 'error'))
         pending.write({'state': 'pending', 'due': fields.Datetime.now(), 'attempts': 0})
         return True

@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from odoo.addons.connect.compat import has_access
 from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
@@ -69,11 +70,11 @@ class TestTelnyxCallbacks(TelnyxAssistantCommon):
         self.call.sudo().write({'telnyx_quality_at': fields.Datetime.now(), 'telnyx_ai_task': 'success'})
         owner = self.call.with_user(self.owner)
         peer = self.call.with_user(self.peer.user)
-        self.assertFalse(owner.has_access('read'))
+        self.assertFalse(has_access(owner, 'read'))
         with self.assertRaises(AccessError):
             owner.action_telnyx_quality_callback()
         self.call.write({'answered_user': self.owner.id, 'called_users': [(4, self.peer.user.id)]})
-        self.assertTrue(peer.has_access('read'))
+        self.assertTrue(has_access(peer, 'read'))
         self.assertFalse(peer.telnyx_quality_callback)
         with self.assertRaises(AccessError):
             peer.action_telnyx_quality_callback()
@@ -114,13 +115,13 @@ class TestTelnyxCallbacks(TelnyxAssistantCommon):
         self.assertEqual(len(row), 1)
         self.assertEqual(len(row.activity_ids), 1)
         own = row.with_user(self.owner)
-        self.assertTrue(own.has_access('read'))
+        self.assertTrue(has_access(own, 'read'))
         self.assertNotIn('source_call_id', own.fields_get())
-        self.assertFalse(own.has_access('create'))
-        self.assertFalse(own.has_access('unlink'))
+        self.assertFalse(has_access(own, 'create'))
+        self.assertFalse(has_access(own, 'unlink'))
         other = row.with_user(self.peer.user)
-        self.assertFalse(other.has_access('read'))
-        self.assertFalse(other.has_access('write'))
+        self.assertFalse(has_access(other, 'read'))
+        self.assertFalse(has_access(other, 'write'))
         with self.assertRaises(AccessError):
             other.action_finish()
         for vals in [{'user_id': self.peer.user.id}, {'phone': '+12025550122'}, {'name': 'Altered'}]:
@@ -128,7 +129,7 @@ class TestTelnyxCallbacks(TelnyxAssistantCommon):
                 own.write(vals)
         row.write({'user_id': self.peer.user.id})
         self.assertEqual(row.activity_ids.user_id, self.peer.user)
-        self.assertFalse(own.has_access('read'))
+        self.assertFalse(has_access(own, 'read'))
 
     def test_callback_needs_strict_opt_in(self):
         self.assistant.callback_employee = False

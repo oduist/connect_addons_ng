@@ -1,8 +1,14 @@
-import { Interaction } from "@web/public/interaction";
-import { registry } from "@web/core/registry";
+/** @odoo-module **/
+import publicWidget from "@web/legacy/js/public/public_widget";
 
-export class ConnectPhoneOpeningHours extends Interaction {
-    static selector = ".s_connect_phone_opening_hours";
+publicWidget.registry.ConnectPhoneOpeningHours = publicWidget.Widget.extend({
+    selector: ".s_connect_phone_opening_hours",
+    disabledInEditableMode: true,
+
+    destroy() {
+        this.restoreContent?.();
+        this._super(...arguments);
+    },
 
     async willStart() {
         this.data = null;
@@ -12,16 +18,14 @@ export class ConnectPhoneOpeningHours extends Interaction {
         }
         const days = parseInt(this.el.dataset.days || "10", 10) || 10;
         try {
-            const response = await this.waitFor(
-                fetch(`/freeswitch/schedule/opening_hours/${numberId}?days=${days}`)
-            );
+            const response = await fetch(`/freeswitch/schedule/opening_hours/${numberId}?days=${days}`);
             if (response.ok) {
-                this.data = await this.waitFor(response.json());
+                this.data = await response.json();
             }
         } catch {
             // Leave the placeholder content on network errors.
         }
-    }
+    },
 
     start() {
         if (!this.data) {
@@ -55,15 +59,8 @@ export class ConnectPhoneOpeningHours extends Interaction {
 
         const previousChildren = [...this.el.childNodes];
         this.el.replaceChildren(tableEl);
-        this.registerCleanup(() => {
+        this.restoreContent = () => {
             this.el.replaceChildren(...previousChildren);
-        });
+        };
     }
-}
-
-registry
-    .category("public.interactions")
-    .add(
-        "connect_freeswitch_website.phone_opening_hours",
-        ConnectPhoneOpeningHours
-    );
+});

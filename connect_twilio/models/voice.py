@@ -6,6 +6,7 @@ from datetime import timedelta, timezone
 
 from psycopg2.errors import UniqueViolation
 
+from odoo.addons.connect.compat import check_access
 from odoo import SUPERUSER_ID, api, fields, models, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
@@ -363,7 +364,7 @@ class Call(models.Model):
 
     def _twilio_action_root(self):
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         root = self._twilio_root()
         if root.twilio_log_deleted_at:
             raise UserError('The Twilio log was deleted. Local call details are still available.')
@@ -431,7 +432,7 @@ class Settings(models.Model):
         root = self.env['connect.channel'].sudo()._twilio_recover(self.get_client(), sid)
         if not root.call:
             raise UserError('No matching Twilio call was found.')
-        root.call.with_env(self.env).check_access('read')
+        check_access(root.call.with_env(self.env), 'read')
         self.twilio_recover_sid = False
         return {'type': 'ir.actions.act_window', 'res_model': 'connect.call', 'res_id': root.call.id,
                 'view_mode': 'form', 'target': 'current'}

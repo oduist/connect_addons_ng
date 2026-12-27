@@ -4,7 +4,7 @@
         <field name="name">connect.twilio.conference.list</field>
         <field name="model">connect.twilio.conference</field>
         <field name="arch" type="xml">
-            <list create="0" edit="0" delete="0" decoration-muted="ended_at"
+            <tree create="0" edit="0" delete="0" decoration-muted="ended_at"
                   decoration-warning="state in ('held', 'dialing', 'consulting')">
                 <field name="call_id"/>
                 <field name="state"/>
@@ -15,7 +15,7 @@
                 <field name="ended_at"/>
                 <field name="recording_status" optional="show"/>
                 <field name="issue" optional="show"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -104,7 +104,7 @@
                         <page string="Participants">
                             <group><field name="sid"/></group>
                             <field name="leg_ids" readonly="1">
-                                <list create="0" delete="0">
+                                <tree create="0" delete="0">
                                     <field name="twilio_role"/>
                                     <field name="twilio_member_user"/>
                                     <field name="status"/>
@@ -113,7 +113,7 @@
                                     <field name="twilio_joined_at"/>
                                     <field name="twilio_left_at"/>
                                     <field name="sid" optional="hide"/>
-                                </list>
+                                </tree>
                             </field>
                         </page>
                         <page string="Voice Insights" invisible="not twilio_iv_available and not twilio_iv_room">
@@ -154,7 +154,7 @@
     <record id="action_twilio_conference" model="ir.actions.act_window">
         <field name="name">Conferences</field>
         <field name="res_model">connect.twilio.conference</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_twilio_conference" name="Conferences" parent="menu_connect_twilio"
               action="action_twilio_conference" sequence="46" groups="connect.group_user"/>

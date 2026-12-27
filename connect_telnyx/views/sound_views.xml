@@ -4,12 +4,12 @@
         <field name="name">connect.telnyx.sound.list</field>
         <field name="model">connect.telnyx.sound</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="source"/>
                 <field name="filename"/>
                 <field name="preview" widget="html"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="view_telnyx_sound_form" model="ir.ui.view">
@@ -42,7 +42,7 @@
         <field name="name">connect.telnyx.playlist.list</field>
         <field name="model">connect.telnyx.playlist</field>
         <field name="arch" type="xml">
-            <list><field name="name"/></list>
+            <tree><field name="name"/></tree>
         </field>
     </record>
     <record id="view_telnyx_playlist_form" model="ir.ui.view">
@@ -53,11 +53,11 @@
                 <sheet>
                     <group><field name="name"/></group>
                     <field name="lines">
-                        <list editable="bottom">
+                        <tree editable="bottom">
                             <field name="sequence" widget="handle"/>
                             <field name="sound" domain="[('checksum', '!=', False)]"/>
                             <field name="preview" widget="html" readonly="1"/>
-                        </list>
+                        </tree>
                     </field>
                 </sheet>
             </form>
@@ -66,12 +66,12 @@
     <record id="action_telnyx_sound" model="ir.actions.act_window">
         <field name="name">Sounds</field>
         <field name="res_model">connect.telnyx.sound</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <record id="action_telnyx_playlist" model="ir.actions.act_window">
         <field name="name">Playlists</field>
         <field name="res_model">connect.telnyx.playlist</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_telnyx_sounds" name="Sounds" parent="menu_connect_telnyx"
               action="action_telnyx_sound" sequence="51" groups="connect.group_user,connect.group_admin"/>

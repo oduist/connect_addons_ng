@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import phonenumbers
 
+from odoo.addons.connect.compat import check_access
 from odoo import Command, api, fields, models, release
 from odoo.exceptions import ValidationError
 
@@ -127,7 +128,7 @@ class Campaign(models.Model):
     def _lock(self):
         self.ensure_one()
         self.env['connect.settings']._check_elevenlabs_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         self.env.cr.execute('SELECT id FROM connect_elevenlabs_campaign WHERE id = %s FOR UPDATE', (self.id,))
 
     def _window(self, when):
