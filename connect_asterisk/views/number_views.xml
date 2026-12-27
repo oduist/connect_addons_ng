@@ -12,6 +12,19 @@
         </field>
     </record>
 
+    <record id="view_asterisk_number_search" model="ir.ui.view">
+        <field name="name">connect.asterisk.number.search</field>
+        <field name="model">connect.asterisk.number</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="phone_number"/>
+                <field name="friendly_name"/>
+                <field name="user"/>
+                <filter name="archived" string="Archived" domain="[('active', '=', False)]"/>
+            </search>
+        </field>
+    </record>
+
     <record id="action_asterisk_number" model="ir.actions.act_window">
         <field name="name">Numbers</field>
         <field name="res_model">connect.asterisk.number</field>

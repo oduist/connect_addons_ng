@@ -140,7 +140,9 @@
     overflow: auto;
   }
 
-  .o_csp_screen {
+  // OWL 1 lists need one root node. It passes the screen layout on.
+  .o_csp_screen,
+  .o_csp_list {
     flex: 1;
     min-height: 0;
     display: flex;

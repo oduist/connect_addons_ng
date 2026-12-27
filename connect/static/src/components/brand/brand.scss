@@ -38,6 +38,9 @@ $connect-mark: url("/connect/static/description/icon.png") center / contain no-r
     }
 }
 
+// The wrapper only satisfies the OWL 1 single root. Lay out its children directly.
+.o_connect_brand_host { display: contents; }
+
 button.o_connect_brand {
     display: inline-flex;
     align-items: center;

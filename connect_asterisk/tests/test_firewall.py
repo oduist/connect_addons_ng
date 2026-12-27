@@ -246,6 +246,14 @@ class TestFirewallManagement(TransactionCase):
         self.assertFalse(self.fw.ban_ids)
         self.assertIn('Ban removed', self.fw.log_ids.mapped('action'))
 
+    def test_release_beyond_the_reported_limit(self):
+        self.fw._sync(self.report)
+        self.fw.ban_ids.action_release()
+        rows = [{'ip': f'10.0.{i // 256}.{i % 256}', 'ttl': 180, 'reason': 'InvalidPassword'}
+                for i in range(512)]
+        response = self.fw._sync(dict(self.report, total=513, bans=rows))
+        self.assertEqual(response['release'], ['192.0.2.10'])
+
     def test_report_validation_and_renewal(self):
         self.fw._sync(self.report)
         self.fw.ban_ids.action_release()
@@ -256,3 +264,29 @@ class TestFirewallManagement(TransactionCase):
         with self.assertRaises(ValueError):
             self.fw._sync(self.report)
         self.assertEqual(len(self.fw.ban_ids), 1)
+
+    def test_worker_survives_damaged_cache_and_failed_ban(self):
+        async def events():
+            yield event()
+            yield event(ip='192.0.2.11')
+
+        policy = firewall.Policy({'SIP_MAX_FAILURES': '1'})
+        with patch.object(firewall, 'ipset', side_effect=[
+                firewall.subprocess.CalledProcessError(1, 'ipset'), '']):
+            asyncio.run(firewall.consume(MagicMock(events=events), policy))
+        self.assertEqual(list(policy.reasons), ['192.0.2.11'])
+
+        class Started(Exception):
+            pass
+
+        ami = MagicMock()
+        ami.AMIClient.side_effect = Started
+        with tempfile.TemporaryDirectory() as home, patch.object(
+                firewall, 'CACHE', Path(home) / 'policy.json'), patch.dict(
+                'sys.modules', ami=ami), patch.dict(
+                'os.environ', ODOO_URL='https://odoo.invalid', AGENT_TOKEN='test'), patch.object(
+                firewall, 'ConfigParser'):
+            for damaged in ('', '[]', '{}'):
+                firewall.CACHE.write_text(damaged)
+                with self.assertRaises(Started):
+                    asyncio.run(firewall.run())

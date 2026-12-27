@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Asterisk',
-    'version': '15.0.2.2.1',
+    'version': '15.0.2.2.9',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
@@ -52,6 +52,7 @@
             'connect_asterisk/static/src/components/phone/phone.dark.scss',
         ],
     },
+    'post_load': 'post_load',
     'post_init_hook': 'post_init_hook',
     'images': ['static/description/banner.png'],
     'installable': True,

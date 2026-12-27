@@ -254,7 +254,7 @@ class Firewall(models.Model):
 
     def action_refresh(self):
         require_admin(self.env)
-        return {'type': 'ir.actions.client', 'tag': 'reload'}
+        return {'type': 'ir.actions.act_window_close'}
 
     def _sync(self, data):
         """Validate one bounded report before mutating any record."""
@@ -288,6 +288,9 @@ class Firewall(models.Model):
                     releases.append(ban.address)
                 continue
             if not current and total > len(rows) and ban.expires > now:
+                # The report lists at most 512 bans. Still deliver a requested release.
+                if ban.pending:
+                    releases.append(ban.address)
                 continue
             self._log('Ban removed' if ban.expires > now else 'Ban expired', ban.address)
             ban.unlink()
@@ -323,7 +326,7 @@ class FirewallBan(models.Model):
         if not self.pending:
             self.sudo().write({'pending': True})
             self.firewall_id._log('Release requested', self.address, self.env.uid)
-        return {'type': 'ir.actions.client', 'tag': 'reload'}
+        return {'type': 'ir.actions.act_window_close'}
 
 
 class FirewallLog(models.Model):

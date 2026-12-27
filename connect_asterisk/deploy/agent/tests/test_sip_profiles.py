@@ -105,3 +105,13 @@ async def test_first_boot_without_revision(monkeypatch, tmp_path):
     client.get.assert_not_called()
     report = client.post.call_args.args[1]
     assert report['revision'] == 0 and not report['sip_tls']
+
+
+@pytest.mark.parametrize('header,label', [('network', 'caller-done'), ('from', 'bad-number')])
+def test_withheld_caller_survives_default_rewriting(tmp_path, header, label):
+    data = profile()
+    data['trunks'][0].update(caller_source=header, caller_strip=0)
+    generate(Snapshot(**data), tmp_path)
+    plan = (tmp_path / 'extensions.conf').read_text()
+    rewrite = plan.split('Set(PBX_CALLER=)')[1].split('Set(CALLERID(num)=')[0]
+    assert rewrite.count(']?' + label + ')') == 4

@@ -6,7 +6,6 @@ const { Component } = owl;
 const { useState } = owl.hooks;
 const { onMounted } = owl.hooks;
 const { onWillStart } = owl.hooks;
-const { markup } = owl;
 
 export class PhoneSysTray extends Component {
     static template = 'connect_asterisk.menu'
@@ -93,14 +92,14 @@ export class PhoneSysTray extends Component {
         this.message += this.sound ? '' : '<br/>&emsp; - Sound'
         this.message += this.microphone ? '' : '<br/>&emsp; - Microphone'
         this.message += 'Sound devices permissions error!</a>'
-        this.notification.add(markup(this.message), {title: 'Connect', sticky: true, type: 'warning'})
+        this.notification.add(this.message, {messageIsHtml: true, title: 'Connect', sticky: true, type: 'warning'})
     }
 
     _onClick() {
         if (this.state.exception === 'AccessTokenInvalid') {
             this.notification.add('Please reload the page to refresh the Phone!', {title: 'Connect', type: 'warning'})
         } else if (this.state.exception) {
-            this.notification.add(markup(this.state.exception), {title: 'Connect', type: 'warning'})
+            this.notification.add(this.state.exception, {messageIsHtml: true, title: 'Connect', type: 'warning'})
         } else {
             this.bus.trigger('busPhoneToggleDisplay')
         }
