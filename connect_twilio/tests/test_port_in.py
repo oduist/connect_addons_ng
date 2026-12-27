@@ -9,6 +9,7 @@ from odoo.tests import HttpCase, tagged
 from .common import TwilioTestCommon
 from .port_http import KW, OTHER, PORT, PU, PortHTTP, setup_transfer, timestamp
 from ..models import number_order
+from ..models.number_inventory import moment
 from ..models.number_order import ORDER
 from ..models.twilio_api import TwilioTransport
 
@@ -218,6 +219,14 @@ class TestPortIn(TwilioTestCommon):
         self.assertEqual(order.port_status, 'canceled')
         self.assertFalse(order.reservation)
 
+    def test_expired_request_with_a_canceled_number_ends_the_cancellation(self):
+        order = self._cancel('port_cancel')
+        self.api.child.update(port_in_phone_number_status='Canceled')
+        self.api.transfer['port_in_request_status'] = 'Expired'
+        order.action_reconcile()
+        self.assertEqual((order.state, order.port_status), ('done', 'canceled'))
+        self.assertFalse(order.reservation)
+
     def test_expired_request_is_closed_and_does_not_block_the_directory(self):
         order = self._submit(self._order())
         self.api.transfer['port_in_request_status'] = 'Expired'
@@ -280,6 +289,9 @@ class TestPortIn(TwilioTestCommon):
                 patch.object(type(order), '_approved', lambda rec: number_order.PortPlan(rec._inventory())):
             order._send(('carrier-private', ''))
         self.assertEqual((order.state, order.receipt_sid), ('uncertain', KW))
+        for fraction, micros in (('1', 100000), ('123', 123000), ('1234567', 123456)):
+            self.assertEqual(moment('2026-01-05T10:00:00.%sZ' % fraction),
+                             datetime(2026, 1, 5, 10, 0, 0, micros, tzinfo=timezone.utc))
 
     def test_later_transfer_does_not_block_closing_a_lost_one(self):
         self.api.timeout = True
