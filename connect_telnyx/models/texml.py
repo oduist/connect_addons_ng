@@ -261,7 +261,9 @@ class TeXMLApp(models.Model):
         request = dict(request or {})
         params = dict(params or {})
         try:
-            exec(self.texpy, {}, {
+            # One namespace, as in a module. With separate locals a function
+            # defined in the script cannot see its imports or the request.
+            exec(self.texpy, {
                 'logger': logger,
                 'request': request,
                 'params': params,

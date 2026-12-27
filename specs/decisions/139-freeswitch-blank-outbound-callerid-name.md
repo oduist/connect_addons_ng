@@ -69,6 +69,13 @@ Blanking the name (`effective_caller_id_name` empty) makes Sofia emit a
 nameless `From: <sip:NUMBER@host>` (and likewise for Remote-Party-ID /
 P-Asserted-Identity), so nothing beyond the outbound number is disclosed.
 
+**Amendment.** In FreeSWITCH 1.10.12 an empty value only removes the variable:
+the trunk leg then takes the name from the caller's own profile, which is the
+display name set in the phone, or from the user directory for click-to-call.
+Both paths now set `origination_caller_id_name=_undef_` on the trunk leg, the
+value for which Sofia sends no display name. For a dialed call this is part of
+`bridge_data`, so customised route templates get it too.
+
 Internal extension-to-extension calls are unaffected — they use
 `dialplan_user_bridge` (which never touches caller-id) and the directory's
 `effective_caller_id_*`, so a colleague still sees the caller's extension

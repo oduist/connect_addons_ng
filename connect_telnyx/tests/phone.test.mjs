@@ -1534,3 +1534,17 @@ test('favorites show the own name of a contact, including names with a comma', a
     assert.deepEqual(favorites.state.favorites.map(row => row.partnerName),
         ['Acme, Inc.', 'Bob', 'Acme, Inc., Invoice', undefined])
 })
+
+test('choosing a contact during a call explains how to add a second person', async () => {
+    for (const remote of [false, true]) {
+        const p = phone()
+        const notices = []
+        p.notification = {add: message => notices.push(message)}
+        p.makeCall = () => assert.fail('a second call must not start')
+        if (remote) p.state.remote = {id: 'other-tab'}
+        else p.lines.active = {accepted: true}
+        await p.prepareCall({phone: '501'})
+        assert.equal(notices.length, 1)
+        assert.match(notices[0], /Add/)
+    }
+})

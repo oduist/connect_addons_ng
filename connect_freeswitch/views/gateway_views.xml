@@ -27,8 +27,8 @@
                     <group>
                         <group string="Connection">
                             <field name="proxy"/>
-                            <field name="username"/>
-                            <field name="password" password="True"/>
+                            <field name="username" required="register"/>
+                            <field name="password" password="True" required="register"/>
                             <field name="realm"/>
                             <field name="from_domain"/>
                         </group>
