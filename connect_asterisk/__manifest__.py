@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Asterisk',
-    'version': '18.0.2.2.1',
+    'version': '18.0.2.2.2',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
