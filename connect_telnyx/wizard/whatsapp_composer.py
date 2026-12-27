@@ -27,6 +27,15 @@ class TelnyxWhatsappComposer(models.TransientModel):
                                   domain="[('status', '=', 'APPROVED')]")
     template_variables = fields.Text(string='Template Variables (JSON)')
     body = fields.Text(string='Message')
+    choose_sender = fields.Boolean(readonly=True, copy=False)
+    document_issue = fields.Char(compute='_compute_document_issue')
+
+    @api.depends_context('uid')
+    @api.depends('res_model', 'res_id')
+    def _compute_document_issue(self):
+        for wizard in self:
+            wizard.document_issue = self.env['connect.message']._telnyx_document_issue(
+                wizard.res_model, wizard.res_id)
 
     @api.model
     def default_get(self, fields_list):
@@ -38,7 +47,7 @@ class TelnyxWhatsappComposer(models.TransientModel):
         if not vals.get('ai_profile_id'):
             sender_id = self.env['mail.message']._telnyx_reply_sender_id('WhatsApp')
             if sender_id is not None:
-                vals['whatsapp_sender_id'] = sender_id
+                vals.update(whatsapp_sender_id=sender_id, choose_sender=not sender_id)
             else:
                 sender = self.env['connect.telnyx.whatsapp_sender'].get_default_sender(self.env.user)
                 if sender:

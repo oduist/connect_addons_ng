@@ -395,7 +395,7 @@ class Domain(models.Model):
                         odoo_domain.friendly_name, old_sid, odoo_domain.sid))
                 except Exception as e:
                     raise ValidationError("Error creating domain {} in Telnyx: {}".format(
-                        odoo_domain.friendly_name, format_connect_response(str(e))))
+                        odoo_domain.friendly_name, format_connect_response(e)))
 
         for sid in common_recs:
             odoo_domain = self.search([("sid", "=", sid)])

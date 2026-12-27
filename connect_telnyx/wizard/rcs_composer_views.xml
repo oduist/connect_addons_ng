@@ -5,8 +5,17 @@
         <field name="model">connect.telnyx.rcs_composer</field>
         <field name="arch" type="xml">
             <form string="Send RCS Message">
+                <field name="document_issue" invisible="1"/>
+                <field name="choose_sender" invisible="1" force_save="1"/>
+                <div class="alert alert-danger" role="alert" invisible="not document_issue">
+                    <field name="document_issue" nolabel="1" readonly="1"/>
+                </div>
+                <div class="alert alert-warning" role="alert" invisible="not choose_sender or rcs_agent_id">
+                    The RCS agent that received this message is unavailable or reserved for an AI assistant. Choose
+                    another sender, or ask a Connect administrator to take over the conversation.
+                </div>
                 <group>
-                    <field name="rcs_agent_id"/>
+                    <field name="rcs_agent_id" options="{'no_create': True}"/>
                     <field name="phone"/>
                     <field name="capability" invisible="not capability"/>
                     <field name="checked_at" invisible="not capability"/>
@@ -17,7 +26,8 @@
                     <field name="res_id" invisible="1"/>
                 </group>
                 <footer>
-                    <button name="action_send_rcs" string="Send" type="object" class="btn-primary"/>
+                    <button name="action_send_rcs" string="Send" type="object" class="btn-primary"
+                            invisible="document_issue"/>
                     <button name="action_check_device" string="Check Device" type="object"
                             confirm="Check RCS support for this number with Telnyx?"/>
                     <button string="Cancel" class="btn-secondary" special="cancel"/>

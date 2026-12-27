@@ -5,7 +5,7 @@ from unittest.mock import patch
 from odoo.tests import TransactionCase, tagged
 from odoo.exceptions import ValidationError
 
-from odoo.addons.connect_telnyx.models.settings import Settings
+from odoo.addons.connect_telnyx.models.settings import Settings, carrier_detail, format_connect_response
 
 
 def _telnyx_error(text, status=None):
@@ -149,3 +149,25 @@ class TestTelnyxSyncErrors(TransactionCase):
             if call.kwargs.get('title') == 'Sync Warning'
         )
         self.assertTrue(warning_call.kwargs.get('sticky'))
+
+    def test_carrier_errors_are_readable_and_private(self):
+        body = {'errors': [
+            {'code': '10015', 'title': 'Invalid value', 'detail': 'The number +12025550199 is not yours.',
+             'source': {'pointer': '/from'}},
+            {'code': '10009', 'title': 'Authentication failed for KEYtest and KEY0199ABCDEFGH_secret'}]}
+        self.assertEqual(
+            carrier_detail(body['errors'], 'KEYtest'),
+            'Invalid value: The number *** is not yours. (10015, /from); Authentication failed for *** and *** (10009)')
+        self.assertEqual(carrier_detail([{'loc': ['body', 'voice'], 'msg': 'field required'}]),
+                         'field required (body.voice)')
+        self.assertEqual(carrier_detail([{'code': '10005', 'title': 'Not found', 'source': {'pointer': '/'}}]),
+                         'Not found (10005)')
+        self.assertEqual(carrier_detail({'provider': ['is invalid']}), 'provider: is invalid')
+        self.assertEqual(carrier_detail('Connection 1293384261075731499 not found'),
+                         'Connection 1293384261075731499 not found')
+        self.assertEqual(carrier_detail(None), '')
+        error = _telnyx_error('Error code: 422 - %s' % body, 422)
+        error.body = body
+        message = format_connect_response(error)
+        self.assertTrue(message.startswith('Telnyx API returned HTTP 422: Invalid value: The number ***'))
+        self.assertNotIn('{', message)
