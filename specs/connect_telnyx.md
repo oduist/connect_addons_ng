@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Telnyx
 - **Technical:** `connect_telnyx`
-- **Version:** 17.0.1.6.30
+- **Version:** 17.0.1.6.31
 - **Depends:** `connect`
 - **Python deps:** `telnyx`, `PyNaCl` (imports as `nacl`)
 - **Application:** False
@@ -562,7 +562,9 @@ message ID of at most 255 characters. The private nullable field
 by `_create_telnyx_inbound()` in the same savepoint as the ORM create.
 Only the winner can create or post to a contact or CRM record. A masked
 copy uses the same claim without retaining the text. A failure rolling
-back the request releases the key. Neither a data rewrite nor a global
+back the request releases the key. Contact creation and chatter posts use
+their own savepoints, so a database error there keeps the received or
+accepted message in the ledger. Neither a data rewrite nor a global
 unique constraint on `message_sid` is required (ADR-032).
 
 Normalize native WhatsApp `to`, `body.from` and nested text before checking
@@ -948,7 +950,8 @@ Meta-approved templates synced from `GET whatsapp/message_templates`
 `_as_message_template()` / `_ordered_variable_values()` build the
 send-time payload from a JSON object in numeric `{{n}}` order. Sync can
 adopt a local draft only when exactly one matches the business account,
-name and language.
+name and language. Carrier states without a local equivalent are stored
+as Disabled, and an appeal as Pending, so neither can be sent.
 
 ### rcs_agent.py - `connect.telnyx.rcs_agent` (ADR-033)
 
@@ -965,7 +968,11 @@ Adds `RCS` to `mail.message.message_type` and
 
 ### texml.py - `connect.telnyx.texml`
 
-TeXML templates render in Jinja2's sandbox. Authoring `texpy` or
+TeXML templates and user voicemail prompts render in Jinja2's sandbox. Voicemail
+prompts can read record fields, but not call ORM methods or reach the
+environment.
+Templates XML-escape webhook values. Local template edits do not update the
+remote application. Authoring `texpy` or
 `model_method` applications requires `base.group_system` or superuser mode.
 TeXPy executes trusted Python with the TeXML builder and Odoo environment.
 CRUD synchronizes with `texml_applications` (`sid` = app id).
@@ -973,7 +980,10 @@ CRUD synchronizes with `texml_applications` (`sid` = app id).
 ### domain.py - `connect.telnyx.domain`
 
 Each domain retains its selected application. A constraint prevents two
-domains sharing that application's single SIP subdomain. Disable linked
+domains sharing that application's single SIP subdomain. Telnyx keeps a
+subdomain unique across applications, so moving a domain to another
+application first releases it from our previous, now unused one and returns
+it there if the move fails. Disable linked
 Telnyx phones before deleting a domain, including those of archived users.
 Shared PBX users survive deletion. Only a 404 from the credential connection
 update triggers replacement. A missing TeXML application neither triggers
@@ -1115,7 +1125,7 @@ Later events preserve the original choice.
 
 Access matrix mirrors connect_twilio (ADR-032 §13): PBX config models —
 user read / admin full / webhook read; `user_callflow(_call)` — user
-read / admin full; `message_configuration` — admin only;
+reads only their own records / admin full; `message_configuration` — admin only;
 `outgoing_callerid` webhook has **no write** row (no validation
 callback); WhatsApp senders — user R / admin CRUD / webhook R;
 WhatsApp templates and RCS agents — user R / admin CRUD; the WhatsApp
@@ -2832,7 +2842,9 @@ A signed per-file GET under `/telnyx/media/mms/` expires in 900 seconds.
 An authenticated download under `/telnyx/mms/` enforces ledger access and
 masking. The one-minute job clears temporary data and fetches ordinary
 inbound MMS using bounded authenticated requests to the Telnyx media host.
-It exposes no partial collection. Assistant photo routing retains priority.
+It exposes no partial collection. Connection errors, HTTP 429 and 5xx are
+retried for one hour after receipt. Other fetch errors are final.
+Assistant photo routing retains priority.
 
 Ordinary MMS receipts use `message_type=mms` and share SMS reply threading.
 Use Odoo's SMS notification type in chatter. The single-recipient composer

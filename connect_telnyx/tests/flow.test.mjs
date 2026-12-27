@@ -114,7 +114,8 @@ test("preview sends only current fields and the selected mode", () => {
 function designer() {
     const source = readFileSync(new URL("../static/src/components/flow/designer.js", import.meta.url), "utf8")
     const Designer = runInNewContext(source.replace(/^import .*$/gm, "").replace("export class", "class") +
-        "\nFlowDesigner", {Component: class {}, _t: text => text, registry: {category: () => ({add() {}})}, removeNode})
+        "\nFlowDesigner", {Component: class {}, _t: text => text, registry: {category: () => ({add() {}})}, removeNode,
+            SelectCreateDialog: {}, FormViewDialog: {}})
     return Object.assign(Object.create(Designer.prototype), {
         state: {editable: true, selectedId: "menu", graph: graph(), labels: {}, layout: {}, serial: 0},
         undoStack: [], notify: {add() {}},
@@ -130,6 +131,23 @@ test("removing a node is blocked until the pending save finishes", () => {
     editor.state.pending = false
     editor.remove()
     assert.equal(editor.node("menu"), undefined)
+})
+
+test("a resource chosen during undo is saved on the current node", async () => {
+    const editor = designer()
+    let finish, dialog
+    editor.state.models = {menu: "sound"}
+    editor.title = () => "Menu"
+    editor.snapshot = () => ({})
+    editor.orm = {read: () => new Promise(resolve => {finish = resolve})}
+    editor.dialog = {add: (component, props) => {dialog = props}}
+    editor.resource()
+    const saving = dialog.onSelected([7])
+    editor.state.graph = JSON.parse(JSON.stringify(editor.state.graph))
+    finish([{display_name: "Welcome"}])
+    await saving
+    assert.equal(editor.node("menu").ref, 7)
+    assert.equal(editor.state.labels.menu, "Welcome")
 })
 
 test("a failed version switch resets the selector to the displayed graph", async () => {

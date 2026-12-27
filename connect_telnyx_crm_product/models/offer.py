@@ -50,7 +50,7 @@ class Lead(models.Model):
             ('telnyx_offer_company', '=', self.env.company.id), ('telnyx_offer_mode', '!=', False)])
         for lead in self:
             lead.telnyx_offers = rows.filtered(
-                lambda row: row.res_id == lead.id and row.sudo()._current_offer_lead())
+                lambda row: row.res_id == lead._origin.id and row.sudo()._current_offer_lead())
 
     def _offer_phone(self):
         self.ensure_one()

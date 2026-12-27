@@ -1673,3 +1673,12 @@ class TestTelnyxAcceptance(TelnyxAssistantCommon):
                 with self.subTest(action=action.__name__), self.assertRaises(AccessError):
                     action()
             request.assert_not_called()
+
+    def test_duplicate_does_not_share_the_extension(self):
+        exten = self.env['connect.telnyx.exten'].create({
+            'number': '7391', 'dst': '%s,%s' % (self.assistant._name, self.assistant.id)})
+        self.assertEqual(self.assistant.exten, exten)
+        duplicate = self.assistant.copy()
+        self.assertFalse(duplicate.exten)
+        self.assertFalse(duplicate.exten_number)
+        self.assertEqual(exten.dst, self.assistant)

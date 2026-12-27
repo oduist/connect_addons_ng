@@ -29,7 +29,8 @@
             <!-- Telnyx extension stat button -->
             <xpath expr="//header" position="inside">
                 <button name="create_telnyx_extension" type="object"
-                        string="Telnyx Extension" class="btn btn-primary"/>
+                        string="Telnyx Extension" class="btn btn-primary"
+                        groups="connect.group_admin"/>
             </xpath>
 
             <xpath expr="//field[@name='active']" position="after">

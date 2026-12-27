@@ -46,6 +46,24 @@ class TestTelnyxDevice(TelnyxTestCommon):
         self.assertTrue(profile)
         return profile
 
+    def test_ringing_steps_and_attempts_stay_with_their_employee(self):
+        steps = self.env['connect.telnyx.user_callflow']
+        attempts = self.env['connect.telnyx.user_callflow_call']
+        call = self.env['connect.call'].create({'caller': '+12025550123', 'called': '101'})
+        for person in (self.first, self.second):
+            step = steps.search([('user', '=', person.id), ('callflow_type', '=', 'client')], limit=1)
+            self.assertTrue(step)
+            attempts |= attempts.create({
+                'call': call.id, 'callflow': step.id, 'sip_phones': [person.telnyx_client_username]})
+        own, other = attempts
+        employee, manager = self.first.user, self.manager.user
+        self.assertEqual(steps.with_user(employee).search([]).mapped('user').ids, self.first.ids)
+        self.assertEqual(attempts.with_user(employee).search([('call', '=', call.id)]).ids, own.ids)
+        with self.assertRaises(AccessError):
+            other.with_user(employee).read(['sip_phones'])
+        self.assertEqual(
+            set(attempts.with_user(manager).search([('call', '=', call.id)]).ids), set(attempts.ids))
+
     def test_device_access_and_actions(self):
         personal = self.phone.with_user(self.first.user)
         self.assertEqual(personal.search([]), personal)

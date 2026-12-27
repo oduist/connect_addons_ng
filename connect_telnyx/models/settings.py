@@ -428,6 +428,8 @@ class Settings(models.Model):
         return normalized
 
     def telnyx_sync_tts_voices(self):
+        # Model ACLs do not protect a public method that uses sudo().
+        self._telnyx_require_admin()
         self._sync_telnyx_tts_voices()
         action = self.env.ref("connect_telnyx.telnyx_settings_action")
         cache_key = fields.Datetime.now().strftime("%Y%m%d%H%M%S%f")
@@ -951,7 +953,7 @@ class Settings(models.Model):
         return profile.data.id
 
     def compute_telnyx_sip_uri(self, user):
-        return "sip:{}".format(self.env.user.connect_user.telnyx_uri)
+        return "sip:{}".format(user.connect_user.telnyx_uri)
 
     @api.private
     def get_telnyx_external_call_route(self, number, callerId, status_url):

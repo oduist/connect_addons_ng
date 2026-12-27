@@ -148,6 +148,8 @@ connection, independently of any AI conversation assessment.
 
 **Ready** indicates a registered web phone. **Offline** indicates a network
 problem. Wait for reconnection or select **Reconnect** when idle.
+After a network loss during a call, the phone checks its registration again
+a few seconds after you hang up.
 Use **Test microphone** and speak for three seconds. The browser releases
 the microphone when the check ends or the dialog closes. **Play test sound**
 checks your speakers independently.

@@ -104,7 +104,7 @@ class RingGroup(models.Model):
         step = dict(step)
         caller = self.env['connect.user']._telnyx_caller(request)
         origin = self.env['connect.user'].get_user_by_telnyx_uri(caller)
-        if '@' in caller:
+        if not caller or '@' in caller:
             caller = self.env['connect.telnyx.outgoing_callerid'].sudo().search(
                 [('is_default', '=', True)], limit=1).number
         adapter = self.env['connect.telnyx.callflow']
