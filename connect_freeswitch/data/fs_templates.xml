@@ -141,10 +141,12 @@ Variables:
 
 Variables:
   number          - Extension number (escaped for regex)
+  bridge_number   - Extension number as stored, used in the bridge address
   user_id         - connect.user record ID
   exten_id        - connect.freeswitch.exten record ID (may be empty)
   record_calls    - Boolean, whether to record the call
   recording_url   - URL for recording webhook (if record_calls)
+  record_now      - Boolean, start recording now because the caller is already answered
   fs_domain       - FreeSWITCH SIP domain
   voicemail_enabled       - Boolean, whether to record voicemail after bridge failure
   voicemail_prompt        - XML-escaped prompt to speak before recording
@@ -158,8 +160,14 @@ Variables:
     {% endif %}
     {% if record_calls and recording_url %}
     <action application="set" data="RECORD_STEREO=true"/>
+    {% if record_now|default(false) %}
+    <action application="set" data="odoo_recording_path={{ recording_url }}/${uuid}.wav"/>
+    <action application="record_session" data="${odoo_recording_path}"/>
+    <action application="set" data="odoo_recording_state=on"/>
+    {% else %}
     <action application="set" data="media_bug_answer_req=true"/>
     <action application="set" data="execute_on_answer=record_session {{ recording_url }}/${uuid}.wav"/>
+    {% endif %}
     {% endif %}
     <action application="export" data="nolocal:odoo_parent_uuid=${uuid}"/>
     <action application="export" data="odoo_chain_id=${uuid}"/>
@@ -168,8 +176,13 @@ Variables:
     <action application="set" data="continue_on_fail=true"/>
     <action application="set" data="ringback=${us-ring}"/>
     <action application="set" data="transfer_ringback=${us-ring}"/>
-    <action application="bridge" data="user/{{ number }}@{{ fs_domain }}"/>
+    <action application="bridge" data="user/{{ bridge_number|default(number) }}@{{ fs_domain }}"/>
     {% if voicemail_enabled and voicemail_recording_url %}
+    <action application="unset" data="execute_on_answer"/>
+    {% if record_calls and recording_url and record_now|default(false) %}
+    <action application="stop_record_session" data="${odoo_recording_path}"/>
+    <action application="set" data="odoo_recording_state=off"/>
+    {% endif %}
     <action application="answer"/>
     <action application="sleep" data="500"/>
     {% if voicemail_prompt %}
@@ -189,8 +202,14 @@ Variables:
     {% endif %}
     {% if record_calls and recording_url %}
     <action application="set" data="RECORD_STEREO=true"/>
+    {% if record_now|default(false) %}
+    <action application="set" data="odoo_recording_path={{ recording_url }}/${uuid}.wav"/>
+    <action application="record_session" data="${odoo_recording_path}"/>
+    <action application="set" data="odoo_recording_state=on"/>
+    {% else %}
     <action application="set" data="media_bug_answer_req=true"/>
     <action application="set" data="execute_on_answer=record_session {{ recording_url }}/${uuid}.wav"/>
+    {% endif %}
     {% endif %}
     <action application="export" data="nolocal:odoo_parent_uuid=${uuid}"/>
     <action application="export" data="odoo_chain_id=${uuid}"/>
@@ -199,8 +218,13 @@ Variables:
     <action application="set" data="continue_on_fail=true"/>
     <action application="set" data="ringback=${us-ring}"/>
     <action application="set" data="transfer_ringback=${us-ring}"/>
-    <action application="bridge" data="user/{{ number }}@{{ fs_domain }}"/>
+    <action application="bridge" data="user/{{ bridge_number|default(number) }}@{{ fs_domain }}"/>
     {% if voicemail_enabled and voicemail_recording_url %}
+    <action application="unset" data="execute_on_answer"/>
+    {% if record_calls and recording_url and record_now|default(false) %}
+    <action application="stop_record_session" data="${odoo_recording_path}"/>
+    <action application="set" data="odoo_recording_state=off"/>
+    {% endif %}
     <action application="answer"/>
     <action application="sleep" data="500"/>
     {% if voicemail_prompt %}
@@ -427,6 +451,7 @@ Variables:
   exten_id               - connect.freeswitch.exten record ID (may be empty)
   record_calls           - Boolean, whether to record the call
   recording_url          - URL for recording webhook (if record_calls)
+  record_now             - Boolean, start recording now because the caller is already answered
   bridge_string          - Comma-separated bridge endpoints
   fifo_number            - FS Queue extension number for failover (optional)
   voicemail_enabled      - Boolean, whether to record callflow voicemail
@@ -441,8 +466,14 @@ Variables:
     {% endif %}
     {% if record_calls and recording_url %}
     <action application="set" data="RECORD_STEREO=true"/>
+    {% if record_now|default(false) %}
+    <action application="set" data="odoo_recording_path={{ recording_url }}/${uuid}.wav"/>
+    <action application="record_session" data="${odoo_recording_path}"/>
+    <action application="set" data="odoo_recording_state=on"/>
+    {% else %}
     <action application="set" data="media_bug_answer_req=true"/>
     <action application="set" data="execute_on_answer=record_session {{ recording_url }}/${uuid}.wav"/>
+    {% endif %}
     {% endif %}
     <action application="export" data="nolocal:odoo_parent_uuid=${uuid}"/>
     <action application="export" data="odoo_chain_id=${uuid}"/>
@@ -457,6 +488,11 @@ Variables:
     {% if fifo_number %}
     <action application="transfer" data="{{ fifo_number }} XML default"/>
     {% elif voicemail_enabled and voicemail_prompt and voicemail_url %}
+    <action application="unset" data="execute_on_answer"/>
+    {% if record_calls and recording_url and record_now|default(false) %}
+    <action application="stop_record_session" data="${odoo_recording_path}"/>
+    <action application="set" data="odoo_recording_state=off"/>
+    {% endif %}
     <action application="answer"/>
     <action application="sleep" data="500"/>
     <action application="speak" data="piper|{{ lang }}|{{ voicemail_prompt }}"/>
@@ -472,8 +508,14 @@ Variables:
     {% endif %}
     {% if record_calls and recording_url %}
     <action application="set" data="RECORD_STEREO=true"/>
+    {% if record_now|default(false) %}
+    <action application="set" data="odoo_recording_path={{ recording_url }}/${uuid}.wav"/>
+    <action application="record_session" data="${odoo_recording_path}"/>
+    <action application="set" data="odoo_recording_state=on"/>
+    {% else %}
     <action application="set" data="media_bug_answer_req=true"/>
     <action application="set" data="execute_on_answer=record_session {{ recording_url }}/${uuid}.wav"/>
+    {% endif %}
     {% endif %}
     <action application="export" data="nolocal:odoo_parent_uuid=${uuid}"/>
     <action application="export" data="odoo_chain_id=${uuid}"/>
@@ -488,6 +530,11 @@ Variables:
     {% if fifo_number %}
     <action application="transfer" data="{{ fifo_number }} XML default"/>
     {% elif voicemail_enabled and voicemail_prompt and voicemail_url %}
+    <action application="unset" data="execute_on_answer"/>
+    {% if record_calls and recording_url and record_now|default(false) %}
+    <action application="stop_record_session" data="${odoo_recording_path}"/>
+    <action application="set" data="odoo_recording_state=off"/>
+    {% endif %}
     <action application="answer"/>
     <action application="sleep" data="500"/>
     <action application="speak" data="piper|{{ lang }}|{{ voicemail_prompt }}"/>
@@ -722,7 +769,10 @@ Variables:
   slot          - Slot extension number (e.g. "701")
   lot_name      - Valet parking lot name (usually "default")
   webhook_url   - Odoo base URL (https://...) for parking event callbacks
-  webhook_token - Shared secret authenticating the callbacks (ADR-025)</field>
+  webhook_token - Shared secret authenticating the callbacks (ADR-025)
+  caller_number - URL-encoded number of the arriving caller
+  caller_name   - URL-encoded name of the arriving caller. Never use
+                  ${caller_id_name} here: FreeSWITCH expands its value again</field>
         <field name="content"><![CDATA[<extension name="connect_valet_parking_{{ slot }}">
   <condition field="destination_number" expression="^{{ slot }}$">
     <action application="answer"/>
@@ -730,7 +780,7 @@ Variables:
     <action application="set" data="presence_id={{ slot }}@${domain_name}"/>
     <action application="set" data="execute_on_hangup=event Event-Name=PRESENCE_IN,proto=sip,login=${presence_id},from=${presence_id},event_type=presence,alt_event_type=dialog,status=Idle,rpid=away,answer-state=terminated"/>
     <action application="set" data="api_hangup_hook=bgapi curl {{ webhook_url }}/freeswitch/webhook/parking?event=released&amp;slot={{ slot }}&amp;uuid=${uuid}&amp;token={{ webhook_token }}"/>
-    <action application="curl" data="{{ webhook_url }}/freeswitch/webhook/parking?event=entered&amp;slot={{ slot }}&amp;uuid=${uuid}&amp;caller_number=${caller_id_number}&amp;caller_name=${caller_id_name}&amp;token={{ webhook_token }} background"/>
+    <action application="curl" data="{{ webhook_url }}/freeswitch/webhook/parking?event=entered&amp;slot={{ slot }}&amp;uuid=${uuid}&amp;token={{ webhook_token }}&amp;caller_number={{ caller_number|default('') }}&amp;caller_name={{ caller_name|default('') }} background"/>
     <action application="event" data="Event-Name=PRESENCE_IN,proto=sip,login=${presence_id},from=${presence_id},event_type=presence,alt_event_type=dialog,status=Parked,rpid=active,answer-state=confirmed"/>
     <action application="valet_park" data="{{ lot_name }} {{ slot }}"/>
   </condition>
@@ -742,7 +792,7 @@ Variables:
     <action application="set" data="presence_id={{ slot }}@${domain_name}"/>
     <action application="set" data="execute_on_hangup=event Event-Name=PRESENCE_IN,proto=sip,login=${presence_id},from=${presence_id},event_type=presence,alt_event_type=dialog,status=Idle,rpid=away,answer-state=terminated"/>
     <action application="set" data="api_hangup_hook=bgapi curl {{ webhook_url }}/freeswitch/webhook/parking?event=released&amp;slot={{ slot }}&amp;uuid=${uuid}&amp;token={{ webhook_token }}"/>
-    <action application="curl" data="{{ webhook_url }}/freeswitch/webhook/parking?event=entered&amp;slot={{ slot }}&amp;uuid=${uuid}&amp;caller_number=${caller_id_number}&amp;caller_name=${caller_id_name}&amp;token={{ webhook_token }} background"/>
+    <action application="curl" data="{{ webhook_url }}/freeswitch/webhook/parking?event=entered&amp;slot={{ slot }}&amp;uuid=${uuid}&amp;token={{ webhook_token }}&amp;caller_number={{ caller_number|default('') }}&amp;caller_name={{ caller_name|default('') }} background"/>
     <action application="event" data="Event-Name=PRESENCE_IN,proto=sip,login=${presence_id},from=${presence_id},event_type=presence,alt_event_type=dialog,status=Parked,rpid=active,answer-state=confirmed"/>
     <action application="valet_park" data="{{ lot_name }} {{ slot }}"/>
   </condition>

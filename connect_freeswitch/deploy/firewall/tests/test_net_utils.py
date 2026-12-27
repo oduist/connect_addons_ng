@@ -34,7 +34,7 @@ def test_normalize_entry(value, expected):
 
 @pytest.mark.parametrize("value", [
     "not-an-ip", "999.0.0.1", "", "1.2.3.4:5060", "example.com",
-    "1.2.3", "2001:db8::zz", None,
+    "1.2.3", "2001:db8::zz", None, "0.0.0.0/0", "::/0", "fe80::1%eth0",
 ])
 def test_normalize_entry_rejects_garbage(value):
     with pytest.raises((ValueError, TypeError)):
