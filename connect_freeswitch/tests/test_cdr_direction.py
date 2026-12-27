@@ -7,7 +7,9 @@ though it left the system outbound. The dialplan stamps the business-logic
 direction on the channel via ``odoo_call_direction``; the CDR handler must
 honour it instead of FreeSWITCH's transport-level ``<channel_data><direction>``.
 """
-from odoo.tests import tagged
+from unittest.mock import patch
+
+from odoo.tests import new_test_user, tagged
 from odoo.tests.common import TransactionCase
 
 from odoo.addons.connect_freeswitch.controllers.freeswitch_cdr import (
@@ -147,3 +149,43 @@ class TestCdrTechnicalDirection(TransactionCase):
 
     def test_fallback_empty_defaults_inbound(self):
         self.assertEqual(self.Call._cdr_technical_direction({}), "inbound")
+
+
+@tagged("post_install", "-at_install", "connect_freeswitch")
+class TestCdrLegs(TransactionCase):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.Call = cls.env["connect.call"].sudo()
+        cls.cdr = {"caller": "9801", "called": "+15552223344", "duration": 5,
+                   "hangup_cause": "NORMAL_CLEARING",
+                   "odoo_call_direction": "outgoing"}
+
+    def test_replayed_cdr_does_not_register_the_call_again(self):
+        data = dict(self.cdr, uuid="fs-replay")
+        with patch.object(type(self.Call), "register_call", autospec=True) as register:
+            call_id = self.Call._process_cdr_locked(data)
+            self.assertEqual(self.Call._process_cdr_locked(data), call_id)
+            register.assert_called_once()
+
+    def test_click_to_call_from_an_extension_pattern(self):
+        user = new_test_user(self.env, login="fs_cid_pattern")
+        caller = self.env["connect.user"].with_context(no_clear_cache=True).create({
+            "user": user.id, "webrtc_enabled": True})
+        self.env["connect.freeswitch.exten"].create({
+            "number": "98(02|03)", "model": "connect.user", "res_id": caller.id})
+        self.env["connect.freeswitch.outgoing_callerid"].search([]).write(
+            {"is_default": False})
+        gateway = self.env["connect.freeswitch.gateway"].create(
+            {"name": "fs_pattern_cid", "proxy": "sip.example"})
+        self.env["connect.freeswitch.outgoing_route"].create({
+            "name": "Pattern", "pattern": r"^\+997\d+$",
+            "gateway": gateway.id, "priority": -1})
+        settings = self.env["connect.settings"].sudo()
+        settings.set_param("freeswitch_domain", "pbx.example")
+        with patch.object(type(settings), "freeswitch_api", return_value="+OK") as api:
+            self.env["connect.call"].with_user(user).originate_call("+9971234")
+        command = api.call_args[0][1]
+        self.assertNotIn("98(02|03)", command)
+        self.assertIn(":origination_caller_id_number=anonymous:", command)
