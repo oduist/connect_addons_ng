@@ -318,7 +318,8 @@ message mutations. Require a second admin-only setting for irreversible
 actions. Scheduling uses a fixed UTC instant with a pre-existing service.
 `message_delivery.py` accepts immediate uploads from the sender's private
 composer. It commits the receipt with status unconfirmed before the paid
-POST. The normal receipt inbox reconciles an early callback. Never retry
+POST. The normal receipt inbox reconciles an early callback. Receipts find
+their message through an index on `message_sid`. Never retry
 an unconfirmed send automatically. Admin-only action_twilio_match_send can
 bind a previously unused SID after checking the account, direction, time,
 addresses, text and file count. Reserve a matched SID in the event table
@@ -592,7 +593,7 @@ Extends core user with Twilio SIP credentials, client tokens, and TwiML renderin
 | `render_sip()` | Generate TwiML `<Dial><Sip>` |
 | `render_voicemail()` | Generate TwiML `<Record>` for voicemail. Its action continues the walk, otherwise Twilio posts the finishing key to the current document, such as an IVR gather |
 | `get_greeting_message()` / `get_voicemail_prompt()` | `<Say>` the user prompts with `language`/`voice` from `connect.user` (fallbacks `en-US` / `Woman`, [ADR-037](decisions/037-user-prompt-language-voice.md)) |
-| `get_client_token()` | Generate JWT for Twilio Voice SDK. Returns `record_calls` alongside the token so the widget can paint the expected recording state at answer with no extra round trip (see *Runtime recording control* below), plus `exten` (the user's own extension, shown in the softphone header) and `outgoing_callerid` (the number the far end sees, shown under the favourites grid); returns `{'token': False}` for a user outside the Connect groups or if the account SID or API key pair is missing |
+| `get_client_token()` | Generate JWT for Twilio Voice SDK. Returns `record_calls` alongside the token so the widget can paint the expected recording state at answer with no extra round trip (see *Runtime recording control* below), plus `exten` (the user's own extension, shown in the softphone header) and `outgoing_callerid` (the number the far end sees, shown under the favourites grid); `outgoing` is false while the selected application has no SID, and the phone then explains why it cannot dial; returns `{'token': False}` for a user outside the Connect groups or if the account SID or API key pair is missing |
 | `get_client_identity()` | Return SIP identity string |
 | `twilio_caller_id()` | Caller ID for calls this user places: the extension, else `twilio_outgoing_callerid`, else the default outgoing caller ID, else the client identity `client:<username>@<domain>` — an empty caller ID makes Twilio substitute an arbitrary number ([ADR-058](decisions/058-caller-id-fallback.md)) |
 | `_get_sip_uri()` | Compute SIP URI |
@@ -1834,7 +1835,7 @@ active companies and verify number ownership before new applications.
 comparison. The action maps named inputs to one SDK mutation for a brand,
 OTP, vetting, managed or external campaign or Toll-Free application.
 A mismatched or uncertain response blocks new submissions until explicit
-reconciliation. Clear the draft after submission and when changing account
+reconciliation. A definite 4xx refusal (`twilio_api.rejection`) keeps the draft. Clear the draft after submission and when changing account
 or region. No routing, consent or operator access changes.
 
 ### Recording lifecycle (ADR-117)
@@ -1876,6 +1877,7 @@ verified profiles. `_twilio_capture_options` sends explicit parameters, a named
 RecordingConfigurationId or no overrides. A 15-minute digest, row lock, remote
 check and reviewer binding gate writes. Redaction additionally uses If-Match.
 The Client beta, publishing, automatic processing and S3 transfer are opt-in.
+A definite 4xx refusal raises and keeps the reviewed draft.
 After an ambiguous delete, only a 404 with code 20404 on the original resource
 allows a refresh to mark it removed. Other failures leave it pending.
 
@@ -1991,7 +1993,9 @@ members of a policy. `ByocAPI` validates account and parent SIDs and reads
 the two parents for mappings. `ByocPlan` binds the requested change and
 remote dependencies to the administrator review. `action_apply` requires
 verified callbacks and the routing and BYOC switches. Publication writes
-one resource or one target and reads it back. Activation separately
+one resource or one target and reads it back. A definite 4xx refusal raises
+and leaves the record linked, because an uncertain active trunk stops
+outbound calls. Activation separately
 sets `twilio_byoc_route_id` on settings. Scope changes reset selection.
 A From domain contributes an outbound identity, preserving its inbound
 trunk. The reviewed return to the default is local only. It also works
@@ -2016,7 +2020,8 @@ preserving local labels, non-default caller ID behavior and route ownership.
 `action_confirm` locks a reviewed record. Remote changes reserve a unique
 account/phone pair. A postcommit callback commits the transition from
 queued to submitted in a fresh cursor before revalidating and executing
-one SDK change. Ambiguity retains the reservation. `action_reconcile`
+one SDK change. Ambiguity retains the reservation. A definite 4xx refusal closes the order
+and frees it. `action_reconcile`
 only reads inventory and the exact PN resource. Release needs a confirmed
 absence on both. Only queued orders are cancellable. Never retry a paid
 request in a transaction retry loop or use area code provisioning. `action_close_rejected` requires
@@ -2180,8 +2185,10 @@ A partial unique reservation serializes concurrent starts. A committed
 claim precedes the single SDK create. Re-read eligibility and fetch the
 live provider leg before starting Transcriptions, Streams or Siprec.
 Validate response account, leg, resource prefix, name and state. A lost
-response retains the reservation. Stop via the known provider SID or
-unique generated name. Failure of an auxiliary resource never updates
+response retains the reservation. A definite 4xx refusal fails the session
+and frees it. Stop via the known provider SID or
+unique generated name. A 404 with code 20404 also ends the session,
+two minutes after an unconfirmed start at the earliest. Failure of an auxiliary resource never updates
 the call route or its ledger status.
 
 `POST /twilio/webhook/live/<session_id>` rejects unchecked requests,

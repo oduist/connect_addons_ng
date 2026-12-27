@@ -6,7 +6,7 @@ from ast import literal_eval
 from lxml import etree
 
 from odoo import Command
-from odoo.tests import tagged
+from odoo.tests import Form, tagged
 
 from .common import TwilioTestCommon
 
@@ -105,6 +105,16 @@ class TestTwilioCallflow(TwilioTestCommon):
         self.assertNotIn('<Record', str(response))
         self.assertIn('Sorry, I could not connect your call', str(response))
 
+    def test_voicemail_needs_a_prompt_in_the_form(self):
+        """Without a prompt the caller hears an error instead of voicemail."""
+        form = Form(self.callflow)
+        form.voicemail_enabled = True
+        with self.assertRaises(AssertionError):
+            form.save()
+        form.voicemail_prompt = 'Leave a message.'
+        form.save()
+        self.assertTrue(self.callflow.voicemail_enabled)
+
     def test_ring_group_voicemail_enabled_records(self):
         self.env['connect.settings'].set_param('api_url', 'https://odoo.test/')
         self.callflow.write({
@@ -174,6 +184,21 @@ class TestTwilioCallflow(TwilioTestCommon):
         response = str(self.callflow.render(request={'Caller': 'client:colleague@example.com'}))
         self.assertNotIn('+15550100', response)
         self.assertIn('default number for caller ID', response)
+
+    def test_ring_group_shows_the_extension_of_a_colleague(self):
+        domain = self.env['connect.twilio.domain'].with_context(no_twilio_create=True).create({
+            'friendly_name': 'Ring extension', 'subdomain': 'ringgroupexten'})
+        agent = self._create_connect_user(
+            'tw_ringexten', username='twringexten', domain=domain.id, client_enabled=True)
+        self.env['connect.twilio.exten'].create({'number': '8403'})
+        self.callflow.ring_users = agent
+        for caller in ('8403', '+8403'):
+            with self.subTest(caller=caller):
+                dial = etree.fromstring(str(self.callflow.render(request={'Caller': caller})).encode()).find('Dial')
+                self.assertEqual(dial.get('callerId'), '8403')
+                self.assertEqual(dial.xpath("Client/Parameter[@name='From']/@value"), ['8403'])
+        response = str(self.callflow.render(request={'Caller': '+15550100'}))
+        self.assertNotIn('name="From"', response)
 
     def test_blank_invalid_message_is_skipped(self):
         self.callflow.write({'gather_input': True, 'invalid_input_message': False})
