@@ -27,7 +27,7 @@ class Employee(models.Model):
     @api.model
     def _desk_digest(self, pin):
         # The PIN is the lookup key as well as a secret. Use a per-database salt.
-        salt = tools.hmac(self.env, 'connect.telnyx.website.pin', 'v1').encode()
+        salt = tools.hmac(self.sudo().env, 'connect.telnyx.website.pin', 'v1').encode()
         return hashlib.scrypt(pin.encode('ascii'), salt=salt, n=2**15, r=8, p=3,
                               maxmem=64 * 1024 * 1024, dklen=32).hex()
 

@@ -4,6 +4,7 @@ from unittest.mock import Mock, call, patch
 
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests import tagged
+from odoo.tools import mute_logger
 
 from .common import TelnyxTestCommon
 
@@ -203,6 +204,18 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
         with self.assertRaises(ValidationError), self.env.cr.savepoint():
             self.domain.subdomain = 'taken'
         self.apps.update.assert_called_once()
+
+    @mute_logger('odoo.addons.connect_telnyx.models.domain')
+    def test_failed_domain_creation_removes_the_new_connection(self):
+        self.apps.list.return_value = []
+        self.apps.update.side_effect = RuntimeError('has already been taken')
+        for cleanup in (None, RuntimeError('unavailable')):
+            self.connections.delete.reset_mock()
+            self.connections.delete.side_effect = cleanup
+            with self.assertRaisesRegex(ValidationError, 'already been taken'), self.env.cr.savepoint():
+                self.domain.create_domain(self.client)
+            self.connections.delete.assert_called_once_with('replacement')
+        self.assertEqual(self.domain.sid, 'connection-test')
 
     def test_delete_protection_and_live_phones_precede_remote_detach(self):
         user = self._create_web_phone_user('keep_domain')

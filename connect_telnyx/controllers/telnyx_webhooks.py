@@ -321,8 +321,10 @@ class ConnectTelnyxController(Controller):
                 '<Response><Say>Invalid Telnyx request!</Say></Response>')
         texml = self._domain_model('connect.telnyx.texml')
         app = texml.browse(texml_id).exists()
-        if not app or (app.code_type == 'model_method' and app.method == 'route_call'
-                       and app.model in ('connect.telnyx.domain', 'connect.telnyx.number')
+        # The webhook user cannot read the handler behind an application.
+        handler = app.sudo()
+        if not app or (handler.code_type == 'model_method' and handler.method == 'route_call'
+                       and handler.model in ('connect.telnyx.domain', 'connect.telnyx.number')
                        and not self._valid_leg_form()):
             return self._texml_response('<Response><Hangup/></Response>')
         res = app.render(request.httprequest.form.to_dict())

@@ -23,6 +23,14 @@ def language_subtag(code):
     return re.split('[_@]', code or 'en')[0]
 
 
+def approval_updates(whatsapp):
+    """Twilio reports no category before submission. Keep the local choice."""
+    values = approval_values(whatsapp)
+    if not values['category']:
+        del values['category']
+    return values
+
+
 def approval_values(whatsapp):
     if not isinstance(whatsapp, dict):
         raise ValidationError('Invalid WhatsApp approval response.')
@@ -332,5 +340,5 @@ class ConnectMessageContentTemplate(models.Model):
         row = request('WhatsApp approval status', self._content().approval_fetch().fetch)
         if row.account_sid != account_sid(self.env) or row.sid != self.sid:
             raise UserError('Twilio returned an unexpected Content approval.')
-        self.with_context(skip_check=True).write(approval_values(row.whatsapp or {}))
+        self.with_context(skip_check=True).write(approval_updates(row.whatsapp or {}))
         return True

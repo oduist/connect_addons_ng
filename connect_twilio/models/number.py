@@ -2,6 +2,7 @@
 from urllib.parse import urljoin
 
 from odoo import fields, models, api
+from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import debug
 
@@ -88,6 +89,9 @@ class Number(models.Model):
     def write(self, vals):
         # The local dial plan is resolved at call time. Publishing a webhook
         # or changing a region requires a separate routing review.
+        if 'phone_number' in vals and any(rec.sid and rec.phone_number != vals['phone_number'] for rec in self):
+            # The SID identifies this exact number. Calls to it would no longer find their route.
+            raise ValidationError('Create a separate record for another phone number.')
         if 'destination' in vals:
             vals = dict(vals)
             for field in ('user', 'callflow', 'twiml', 'queue'):

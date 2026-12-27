@@ -39,12 +39,16 @@ class Call(models.Model):
 
     def _get_voicemail_widget(self):
         super()._get_voicemail_widget()
-        for call in self.filtered('voicemail_url'):
+        calls = self.filtered('voicemail_url')
+        # Do not read call.recording_ids with sudo. Its cache is shared with the
+        # user, who may not have access to every recording of the call.
+        clips = self.env['connect.recording'].sudo().search(
+            [('call', 'in', calls.ids), ('twilio_voicemail', '=', True)]) if calls else ()
+        for call in calls:
             # The voicemail SID is restricted to administrators. Only the
             # expiry of this call's own clip is used.
-            source = call.sudo()
-            clip = source.recording_ids.filtered(
-                lambda row: row.twilio_voicemail and row.sid == source.twilio_voicemail_sid)
+            sid = call.sudo().twilio_voicemail_sid
+            clip = [row for row in clips if row.call.id == call.id and row.sid == sid]
             if any(row.recording_expired for row in clip):
                 call.voicemail_widget = '<i>Recording expired</i>'
 
@@ -55,14 +59,18 @@ class Recording(models.Model):
     recording_expired = fields.Boolean(compute='_compute_recording_expired')
 
     def _compute_recording_expired(self):
-        days = self.env['connect.settings'].sudo().get_param('s3_retention_days')
+        settings = self.env['connect.settings'].sudo()
+        days = settings.get_param('s3_retention_days')
+        folder = (settings.get_param('aws_s3_prefix') or '').strip('/')
         now = fields.Datetime.now()
         for rec in self:
             # Only audio that actually lives in our bucket is subject to the
             # lifecycle rule. A provider-hosted recording (pre-switch Twilio, or
             # another provider's attachment) never had one applied, so retention
             # being configured must not mark it expired and hide a working player.
-            if not rec._s3_object():
+            # The same applies to objects outside the folder the rule covers.
+            target = rec._s3_object()
+            if not target or folder and not target[1].startswith(folder + '/'):
                 rec.recording_expired = False
                 continue
             rec.recording_expired = s3_utils.is_recording_expired(
