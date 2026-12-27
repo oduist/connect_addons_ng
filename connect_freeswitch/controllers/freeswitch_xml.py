@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 import logging
 import re
+from urllib.parse import quote
+
 from markupsafe import Markup, escape
 
 from odoo import http
@@ -77,7 +79,7 @@ class FreeSwitchXMLController(http.Controller):
         1. SIP endpoint by auth_user (SIP registration)
         2. WebRTC user by res.users login (Verto registration)
         3. User by exten_number (bridge to user)
-        4. Standalone endpoint by exten_number (bridge to endpoint)
+        4. Endpoint by exten_number (bridge to endpoint)
         """
         Endpoint = request.env['connect.freeswitch.endpoint'].sudo()
         ConnectUser = request.env['connect.user'].sudo()
@@ -133,10 +135,10 @@ class FreeSwitchXMLController(http.Controller):
         if connect_user:
             return self._directory_for_user_bridge(connect_user, user, actual_domain)
 
-        # 4. Search standalone endpoint by exten_number (bridge to endpoint)
+        # 4. Search endpoint by exten_number (bridge to endpoint). An endpoint
+        # with an owner can carry its own extension too.
         endpoint = Endpoint.search([
             ('exten_number', '=', user),
-            ('connect_user_id', '=', False),
             ('active', '=', True),
         ], limit=1)
         if endpoint:
@@ -394,8 +396,12 @@ class FreeSwitchXMLController(http.Controller):
             parts.append(Template.render('dialplan_valet_parking', {
                 'slot': parking_slot.exten,
                 'lot_name': 'default',
-                'webhook_url': webhook_url,
+                'webhook_url': webhook_url.rstrip('/'),
                 'webhook_token': webhook_token,
+                # FreeSWITCH expands variable values recursively, so a caller
+                # name of ${system(...)} would run. Encoded text is inert.
+                'caller_number': quote(params.get('Caller-Caller-ID-Number') or '', safe=''),
+                'caller_name': quote(params.get('Caller-Caller-ID-Name') or '', safe=''),
             }))
             return ''.join(parts)
 

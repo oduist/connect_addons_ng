@@ -168,7 +168,12 @@ With service version 1.2.2 or newer, saving the settings refreshes port
 lists and timeouts without a restart. Supply up to 15 comma-separated
 port numbers per protocol. Clear a list to stop filtering that protocol.
 Timeouts apply when entries are added or renewed. Existing entries keep
-their remaining lifetime.
+their remaining lifetime. Use values from 1 to 2147483 seconds (about 24
+days): service version 1.2.3 and newer ignores zero and negative values and
+caps larger ones at that limit.
+
+If a host tool such as `iptables -F` removes the rules, service version 1.2.3
+and newer restores them at the next sync, within five minutes.
 
 Turning **Firewall Enabled** off detaches the service's rules and stops
 processing registration events. The dashboard and heartbeat stay online.
