@@ -362,6 +362,21 @@ class TestMessageMedia(TwilioTestCommon):
         with self.assertRaises(ValidationError):
             msg.action_twilio_refresh()
 
+    def test_files_are_locked_before_the_remote_copy_is_removed(self):
+        msg = self._receive()
+        self.settings.set_param('twilio_allow_message_removal', True)
+        locked = []
+
+        def lock(files):
+            self.assertFalse([call for call in self.api.requests if call[0] == 'DELETE'][len(locked):])
+            locked.append(files)
+
+        item = msg.twilio_media_ids[0]
+        with patch.object(type(self.registry_files), '_lock_files', autospec=True, side_effect=lock):
+            item.action_delete_remote()
+            msg.action_twilio_delete()
+        self.assertEqual(locked, [item, msg.twilio_media_ids])
+
     def test_no_send_without_document_write_access(self):
         with self.assertRaises(AccessError):
             self.messages.with_user(self.bob).send(CUSTOMER, 'Test', res_model='res.partner',

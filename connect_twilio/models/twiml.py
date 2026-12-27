@@ -281,6 +281,7 @@ class TwiML(models.Model):
         ):
             if compat.search_count(self.env[model].sudo().with_context(active_test=False), [(field, '=', self.id)], limit=1):
                 raise UserError('This application is still used by %s.' % self.env[model]._description)
+        # Record rules must not hide a trunk that still routes calls here.
         if compat.search_count(self.env['connect.twilio.byoc.route'].sudo(), [
                 ('application_id', '=', self.id), ('state', '!=', 'removed')], limit=1):
             raise UserError('This application is still used by a BYOC trunk.')

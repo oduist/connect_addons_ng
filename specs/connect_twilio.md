@@ -234,7 +234,7 @@ softphone recording and forwarding. For channel metadata see ADR-106 above.
 |--------|-------------|
 | `on_call_status()` | Twilio webhook: map the params via `_map_twilio_params()` and delegate to the core `process_channel_event()` |
 | `_map_twilio_params()` | Map Twilio webhook params to the generic channel event dict (SIDs, caller/called, direction, status, duration, `call_type` phone/whatsapp) |
-| `_strip_exten_plus()` | Twilio E.164-prefixes a bare extension used as caller ID (`100` comes back as `+100`); map it back when a `connect.twilio.exten` matches |
+| `_twilio_strip_exten_plus()` | Twilio E.164-prefixes a bare extension used as caller ID (`100` comes back as `+100`); map it back when a `connect.twilio.exten` matches |
 | `_twilio_recording_call_sids()` / `_twilio_active_recording()` | Resolve which leg (this one or its parent chain) carries a live recording — see *Runtime softphone recording control* below |
 | `_softphone_recording_state_twilio()` / `_softphone_recording_start_twilio()` / `_softphone_recording_stop_twilio()` | Twilio handlers for the core softphone recording RPCs |
 | `connect_notify()` | Desktop notification for incoming SIP/Client calls |
@@ -433,7 +433,8 @@ through to core, including a provider's UTC `started_at` when supplied.
 A new leg inside a room keeps the existing call and its original timestamp.
 
 `twilio_conferences` and a direct user number's `twilio_conference` flag
-enable inbound routing. Changing this flag alone does not publish number
+enable inbound routing. If validation refuses the room, the call uses the
+user's ordinary route. Changing this flag alone does not publish number
 settings to Twilio. Outbound external click-to-call additionally
 requires `twilio_conference_outbound`. Only a signed first join starts
 the next reserved invitation. Post-commit invitations are never retried
@@ -603,7 +604,7 @@ Extends core user with Twilio SIP credentials, client tokens, and TwiML renderin
 | `create()` | Store a masked password. Managed SIP provisioning requires a username, bound domain and explicit password. Extension creation is separate |
 | `create_twilio_extension()` | Manual action (the **Twilio Extension** button on the user form): create/edit this user's `connect.twilio.exten` |
 | `render_voicemail_prompt()` | Render the user's `voicemail_prompt` in a sandboxed Jinja2 environment (`{'user': self}` context). Prompts can read record fields but not call ORM methods |
-| `get_user_by_uri()` | Lookup `connect.user` by a `sip:`/`client:` URI's username; falls through to `super()` when nothing matches |
+| `get_user_by_uri()` | Lookup `connect.user` by the username of a `sip:`/`client:` URI on a Twilio host; addresses of other providers and unknown names fall through to `super()` |
 | `_twilio_is_only_provider()` | True when no other telephony module (`connect_freeswitch`/`connect_asterisk`) is installed — drives the `client_enabled` default |
 | `_get_caller_id()` | Caller ID for a rendered dialplan: `twilio_caller_id()` of the calling user, or the raw `Caller` when it maps to no PBX user |
 | `_get_caller_name()` | Caller name for the web-phone `<Client>` parameter: the calling PBX user's name, else the `CallerName` param |
@@ -1340,7 +1341,7 @@ The query is inserted **before** the URL fragment: voice URLs end in
 `#e=<edge>`, so a naively appended `?forward_to=` would be swallowed by the
 fragment and never reach Twilio.
 
-Which leg moves is decided by `_forward_target_sid()`: the sibling channel from
+Which leg moves is decided by `_twilio_forward_target_sid()`: the sibling channel from
 the ledger when there is exactly one live, otherwise Twilio is asked for our
 parent (inbound) or our live child (outbound). The ledger path costs no API
 round-trip mid-call; the fallback keeps a transfer working when a channel row
@@ -1882,7 +1883,8 @@ allows a refresh to mark it removed. Other failures leave it pending.
 external media fingerprint, optional conversation and the review reference.
 `action_twilio_start_batch` submits once with an idempotency key. A definite
 4xx rejection leaves the recording untouched. A timeout, 408, 409 or 17534
-requires `action_twilio_refresh_batch`. Core recognition is bypassed for an
+requires `action_twilio_refresh_batch`. A single job is read from the
+`transcription` object of the status envelope, a list returns bare jobs. Core recognition is bypassed for an
 expected or existing job. `POST /twilio/webhook/batch_transcription` validates
 signed JSON and account, region, job, configuration, call and recording before
 using sentences. A missing recording initially returns 503. Replays cannot

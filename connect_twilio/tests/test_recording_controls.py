@@ -141,6 +141,7 @@ class TestTwilioRecordingControls(TransactionCase):
         user = self.env['connect.channel'].with_user(self.owner_user)
         payload = {'provider': 'twilio', 'channel_sid': channel.sid}
         for ref, reply, method in ((done['sid'], response(done), 'GET'),
+                                   (done['sid'], response({'code': 20404, 'message': 'Not found'}, 404), 'GET'),
                                    (False, response({'code': 20404, 'message': 'Not found'}, 404), 'POST')):
             channel.write({'recording_state': 'on', 'recording_control_ref': ref})
             with self.subTest(ref=ref), patch.object(type(self.Settings), 'get_client', return_value=client), \
