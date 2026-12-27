@@ -747,6 +747,9 @@ class User(models.Model):
             token.add_grant(voice_grant)
             return {
                 'token': token.to_jwt(),
+                # A fresh install has no published application. The phone then
+                # registers and rings, but Twilio has no route for its own calls.
+                'outgoing': bool(application.sid),
                 'browser_whatsapp': region(self.env) == 'us1' and bool(
                     self.env['connect.settings'].sudo().get_param('twilio_browser_whatsapp')),
                 'voice_messages': region(self.env) != 'au1' and bool(
@@ -787,7 +790,8 @@ class User(models.Model):
         if caller_user:
             callerId = caller_user.twilio_caller_id()
         else:
-            callerId = request.get('Caller')
+            # A later step of the same click-to-call reports extension 101 as +101.
+            callerId = self.env['connect.channel']._twilio_strip_exten_plus(request.get('Caller'))
         return callerId
 
     def _get_caller_name(self, request, params):

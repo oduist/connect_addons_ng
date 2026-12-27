@@ -7,7 +7,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .catalog import check_review, review_values
 from .recording_access import TRACKS
-from .twilio_api import account_sid, callback_url, paid_request, region, reload_form, require_admin, revision
+from .twilio_api import account_sid, callback_url, paid_request, region, rejection, reload_form, require_admin, revision
 from .voice_configuration_api import (
     ADMIN, KINDS, MODEL, Resource, catalog, change_client_default, client_default, fingerprint, voice_client,
 )
@@ -291,7 +291,10 @@ class VoiceProfile(models.Model):
 
         try:
             receipt = paid_request(self.env, 'VoiceConfiguration', (self.id, digest), body, submit)
-        except UserError:
+        except UserError as exc:
+            if rejection(exc):
+                raise UserError('Twilio rejected the change (%s). Nothing was changed. Correct it and review it again.'
+                                % rejection(exc)) from None
             self._save(dict(review_values(self, 'review', False, False), state='uncertain'))
             return reload_form()
         if op in ('assign', 'clear'):
