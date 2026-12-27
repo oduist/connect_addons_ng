@@ -40,7 +40,7 @@ export class Favorites extends Component {
             "phone_number",
         ]
 
-        const records = await this.orm.searchRead("connect.favorite", [], fields, {limit: 30})
+        const records = await this.orm.searchRead("connect.favorite", [], fields)
         const partners = records.filter(record => record.partner).map(record => record.partner[0])
         if (partners.length) {
             // The display name also holds the parent company, and any name can contain a comma.

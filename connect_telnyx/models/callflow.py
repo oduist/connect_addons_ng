@@ -393,7 +393,7 @@ class CallFlow(models.Model):
                 default = self.env['connect.telnyx.outgoing_callerid'].sudo().search(
                     [('is_default', '=', True)], limit=1).number
                 if caller_id and not default:
-                    response = VoiceResponse()
+                    # Keep the menu or message already queued for this caller.
                     response.say('You must configure a default number for caller ID!')
                     return response
                 caller_id = default or None
