@@ -57,6 +57,7 @@ Sync button on the list views):
 - **WhatsApp Templates** are synced with their Meta approval status.
   New templates (body text with `{{1}}`-style variables) can be created
   in Odoo and submitted for approval with one click.
+  Enter a sample value for every variable before submitting.
   Match the template's **Business Account ID** to the sender before use.
   Sync links a draft only if its business account, name and language
   identify exactly one draft. Review duplicates before syncing.

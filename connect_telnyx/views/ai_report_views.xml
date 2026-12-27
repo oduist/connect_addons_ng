@@ -7,7 +7,7 @@
             <xpath expr="//group[field[@name='telnyx_ai_assistant']]" position="after">
                 <button type="object" name="action_telnyx_load_quality" string="Fetch AI quality"
                         groups="connect.group_admin" class="btn btn-secondary" icon="download"
-                        invisible="telnyx_quality_at or not telnyx_ai_conversation_id or status != 'completed'"
+                        invisible="telnyx_quality_at or not telnyx_ai_conversation_id or status not in ('completed', 'busy', 'failed', 'no-answer', 'canceled')"
                         confirm="Fetch metrics for this completed call from Telnyx? Call readers will see the report even if the original assistant was removed. No audio or messages will be imported."/>
                 <group name="telnyx_quality_report" invisible="not telnyx_quality_at">
                     <group string="AI voice quality">
