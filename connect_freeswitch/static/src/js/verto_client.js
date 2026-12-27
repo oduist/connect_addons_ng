@@ -369,7 +369,9 @@ export class VertoClient {
             setTimeout(() => {
                 if (this.pendingRequests.has(id)) {
                     this.pendingRequests.delete(id);
-                    reject(new Error('Request timeout'));
+                    const error = new Error('Request timeout');
+                    error.timeout = true;
+                    reject(error);
                 }
             }, 30000);
         });
@@ -406,6 +408,12 @@ export class VertoClient {
         } catch (error) {
             // A closed socket is already being reconnected.
             if (!this._isSocketOpen()) throw error;
+            // No answer means a dead socket, and the heartbeat that would
+            // detect it starts only after a login. Closing it reconnects.
+            if (error.timeout) {
+                this.ws.close();
+                throw error;
+            }
             // Another tab rotated the password while this login was pending.
             if (this.password !== password) return this._login();
             console.error('[Verto] Login failed:', error);
@@ -533,6 +541,8 @@ export class VertoClient {
         try {
             await this._answerOffer(call, params.sdp, muted, 'verto.attach');
         } catch (error) {
+            // The connection dropped again. The next login offers the call anew.
+            if (!this._isSocketOpen()) return;
             if (this.currentCall === call) {
                 this.onError('Call recovery failed');
                 await this.hangup();

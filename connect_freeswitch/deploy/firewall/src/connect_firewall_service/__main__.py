@@ -14,7 +14,7 @@ import asyncio
 import logging
 import signal
 import time
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 
 import click
 import uvicorn
@@ -156,7 +156,7 @@ async def run(settings: ServiceSettings) -> None:
     # We install our own SIGTERM/SIGINT handlers below; keep uvicorn from
     # replacing them with its own (its handler would trap the signal and
     # race our stop-event, breaking the coordinated shutdown).
-    http_server.install_signal_handlers = lambda: None
+    http_server.capture_signals = nullcontext
 
     def _log_task_exception(task: asyncio.Task) -> None:
         if task.cancelled():
