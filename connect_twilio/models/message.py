@@ -21,7 +21,8 @@ _logger = logging.getLogger(__name__)
 class ConnectMessage(models.Model):
     _inherit = 'connect.message'
 
-    message_sid = fields.Char('Message SID')
+    # Every delivery callback looks its message up by SID.
+    message_sid = fields.Char('Message SID', index=True)
     account_sid = fields.Char('Account SID', readonly=True)
     twilio_message_region = fields.Selection(
         [('us1', 'US1'), ('ie1', 'IE1'), ('au1', 'AU1')], 'Messaging region', readonly=True, copy=False)

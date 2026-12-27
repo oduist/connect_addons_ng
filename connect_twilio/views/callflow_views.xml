@@ -37,7 +37,8 @@
                         </group>
                         <group string="Voicemail">
                             <field name="voicemail_enabled"/>
-                            <field name="voicemail_prompt" invisible="not voicemail_enabled"/>
+                            <field name="voicemail_prompt" invisible="not voicemail_enabled"
+                                   required="voicemail_enabled"/>
                         </group>
                     </group>
                     <group invisible="not gather_input">
