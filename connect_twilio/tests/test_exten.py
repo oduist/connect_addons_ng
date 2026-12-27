@@ -106,6 +106,11 @@ class TestTwilioExten(TwilioTestCommon):
         self.assertFalse(any(copies.mapped('model')))
         self.assertFalse(self.exten.copy().dst)
 
+    def test_copy_keeps_the_requested_number_and_leading_zeros(self):
+        source = self.env['connect.twilio.exten'].create({'number': '0830'})
+        self.assertEqual(source.copy().number, '0831')
+        self.assertEqual(source.copy({'number': '8350'}).number, '8350')
+
     def test_copy_refuses_a_dial_pattern(self):
         pattern = self.env['connect.twilio.exten'].create({'number': '83..'})
         with self.assertRaises(ValidationError):

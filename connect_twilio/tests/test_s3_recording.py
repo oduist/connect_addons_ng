@@ -4,6 +4,7 @@ from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from odoo.addons.connect import compat
 from odoo.addons.connect.compat import binary_value
 from odoo.addons.connect_twilio.controllers import s3_media
 from odoo.tests import tagged
@@ -118,6 +119,20 @@ class TestS3Recording(TransactionCase):
             "start_time": datetime.now() - timedelta(days=40),
         })
         self.assertEqual(rec.recording_widget, "<i>Recording expired</i>")
+
+    def test_expired_voicemail_widget_says_so(self):
+        self.settings.write({"s3_retention_days": 30})
+        call = self.env["connect.call"].create({
+            "voicemail_url": self.S3_URL, "twilio_voicemail_sid": "RE1"})
+        clip = self.env["connect.recording"].create({
+            "call": call.id, "sid": "RE1", "twilio_voicemail": True, "media_url": self.S3_URL,
+            "start_time": datetime.now() - timedelta(days=1),
+        })
+        self.assertIn("<audio", call.voicemail_widget)
+        clip.start_time = datetime.now() - timedelta(days=40)
+        compat.invalidate_recordset(clip, ["recording_expired"])
+        compat.invalidate_recordset(call, ["voicemail_widget"])
+        self.assertEqual(call.voicemail_widget, "<i>Recording expired</i>")
 
     def test_media_src_is_presigned_for_s3(self):
         rec = self.env["connect.recording"].create({"media_url": self.S3_URL})

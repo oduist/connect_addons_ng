@@ -40,6 +40,9 @@ export class Contacts extends Component {
         this.action = useService('action')
         this.notification = useService('notification')
         this.contactInput = useRef('contact-input')
+        // The query each result list currently answers.
+        this.usersQuery = ''
+        this.partnersQuery = ''
         this.state = useState({
             isContactMode: false,
             partners: [],
@@ -141,13 +144,18 @@ export class Contacts extends Component {
         // Enter dials a single match, so never leave the previous query's rows.
         this.state.partners = []
         this.state.users = []
+        this.usersQuery = this.contactSearch === searching.partners ? searchQuery : ''
+        this.partnersQuery = this.contactSearch === searching.extensions ? searchQuery : ''
         this.searchUser()
         this.searchPartner()
     }
 
     _contactCall() {
         let phoneNumber
-        if (this.state.partners.length + this.state.users.length === 1) {
+        // One row is a single match only once both searches have answered.
+        const query = this.state.searchQuery
+        const settled = this.usersQuery === query && this.partnersQuery === query
+        if (settled && this.state.partners.length + this.state.users.length === 1) {
             if (this.state.partners.length) {
                 phoneNumber = this.partnerNumber(this.state.partners[0])
             } else {
@@ -203,6 +211,7 @@ export class Contacts extends Component {
                 // A slower answer to an earlier query must not replace this one.
                 if (self.state.searchQuery !== query) return
                 self.state.partners = records
+                self.partnersQuery = query
             })
         } else {
             self.state.partners = []
@@ -221,6 +230,7 @@ export class Contacts extends Component {
             self.orm.call("connect.user", "search_directory", [query, 10]).then((records) => {
                 if (self.state.searchQuery !== query) return
                 self.state.users = records
+                self.usersQuery = query
             })
         } else {
             self.state.users = []

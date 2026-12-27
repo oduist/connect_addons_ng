@@ -3,6 +3,7 @@
 const { Component } = owl;
 const { useState } = owl.hooks;
 const { xml } = owl.tags;
+import { useEffect } from "@web/core/utils/hooks"
 import { registry } from "@web/core/registry"
 import { useService } from "@web/core/utils/hooks"
 import { standardFieldProps, registerField } from "@connect/utils/fields"
@@ -22,6 +23,11 @@ class VoiceNote extends Component {
         this.orm = useService("orm")
         this.notifications = useService("notification")
         this.state = useState({ note: "", busy: false })
+        // The pager reuses this component. A draft belongs to one call only.
+        useEffect(() => {
+            this.requestId = null
+            this.state.note = ""
+        }, () => [this.props.record.resId])
     }
 
     onInput() {
