@@ -27,8 +27,8 @@
                     <group>
                         <group string="Connection">
                             <field name="proxy"/>
-                            <field name="username"/>
-                            <field name="password" password="True"/>
+                            <field name="username" attrs="{'required': [('register', '=', True)]}"/>
+                            <field name="password" password="True" attrs="{'required': [('register', '=', True)]}"/>
                             <field name="realm"/>
                             <field name="from_domain"/>
                         </group>
