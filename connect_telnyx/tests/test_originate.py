@@ -41,7 +41,7 @@ class TestTelnyxOriginate(TelnyxTestCommon):
             captured.update(payload or {})
             sid = 'call-sid-test'
             if _self.env['connect.channel'].sudo().search_count([('sid', '=', sid)]):
-                sid += '-' + str(_self.env.cr.postcommit.data['connect_telnyx.accepted_calls'])
+                sid += '-' + str(_self.env.cr.postcommit.data['connect_telnyx.accepted_calls']['position'])
             if captured.get('early'):
                 self.env['connect.call']._on_telnyx_call_status({
                     'CallSid': sid, 'Direction': 'outbound-api', 'From': payload['From'],

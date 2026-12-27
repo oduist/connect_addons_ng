@@ -1180,19 +1180,20 @@ class Settings(models.Model):
         cr = self.env.cr
         key = 'connect_telnyx.accepted_calls'
         # Every rollback clears this queue, so a retry starts from position zero.
-        position = cr.postcommit.data.get(key, 0)
-        cr.postcommit.data[key] = position + 1
-        # Odoo 20 rolls back again after running postrollback hooks, so a hook
-        # that re-arms itself never ends. Keep the receipts on the cursor and
-        # drop them on commit, including when the last attempt places no call.
-        accepted = cr.__dict__.setdefault(key, {})
+        state = cr.postcommit.data.get(key)
+        if state is None:
+            state = {'position': 0, 'accepted': vars(cr).pop(key, {})}
+            cr.postcommit.data[key] = state
 
-        def drop():
-            cr.__dict__.pop(key, None)
-
-        if not position:
-            cr.postcommit.add(drop)
-            cr.prerollback.add(lambda: cr.postcommit.add(drop))
+            # Odoo 20 rolls back again after running postrollback hooks, so a
+            # hook that re-arms itself never ends. Leave the receipts on the
+            # cursor for the next attempt. Drop them if it commits unused.
+            @cr.prerollback.add
+            def keep():
+                vars(cr)[key] = state['accepted']
+                cr.postcommit.add(lambda: vars(cr).pop(key, None))
+        position, accepted = state['position'], state['accepted']
+        state['position'] += 1
         intent = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).digest()
         if position in accepted:
             previous, sid = accepted[position]
