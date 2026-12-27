@@ -11,7 +11,7 @@ import wave
 
 from odoo import api, fields, models, release
 from odoo.exceptions import AccessError, ValidationError
-from odoo.addons.connect.compat import binary_base64, binary_content, invalidate_read_access, invalidate_recordset
+from odoo.addons.connect.compat import binary_base64, binary_content, invalidate_read_access
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
@@ -42,10 +42,10 @@ class Sound(models.Model):
     @api.constrains('audio')
     def _check_audio(self):
         for rec in self:
-            # Odoo 15 caches binaries per bin_size value and a write renews only one.
-            invalidate_recordset(rec, ['audio'], flush=False)
+            # Odoo 15 caches a binary per bin_size value and a write renews only the
+            # written one. None is the value a plain write uses.
             try:
-                data = binary_content(rec.with_context(bin_size=False).audio, validate=True)
+                data = binary_content(rec.with_context(bin_size=None).audio, validate=True)
                 if not 44 < len(data) <= 10 * 1024 * 1024:
                     raise ValueError()
                 # Compressed media is fully decoded only in the PBX staging worker.
@@ -685,7 +685,7 @@ class Settings(models.Model):
                     music=self.asterisk_pbx_music_id.id or None,
                     destinations=list(destinations.values()), trunks=[t._export() for t in trunks],
                     routes=[r._export() for r in routes],
-                    media={str(a.id): binary_base64(a.with_context(bin_size=False).audio) for a in audio}
+                    media={str(a.id): binary_base64(a.with_context(bin_size=None).audio) for a in audio}
                     if include_media else {})
         calendars = {str(i): r.schedule_id.id for i, r in enumerate(routes)
                      if r.direction == 'in' and r.schedule_id}

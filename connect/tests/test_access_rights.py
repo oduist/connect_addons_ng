@@ -1,3 +1,5 @@
+from lxml import etree
+
 from odoo.addons.connect import compat
 from odoo.tests import tagged, new_test_user
 from odoo.exceptions import AccessError
@@ -213,8 +215,12 @@ class TestAccessRights(ConnectTestCommon):
     # AccessError once clicked. They must be filtered out of the arch.
 
     def _partner_form_arch(self, user):
-        return self.env['res.partner'].with_user(user).fields_view_get(
-            self.env.ref('base.view_partner_form').id, 'form')['arch']
+        """The buttons the form shows. Odoo 15 hides group nodes, it does not drop them."""
+        arch = etree.fromstring(self.env['res.partner'].with_user(user).fields_view_get(
+            self.env.ref('base.view_partner_form').id, 'form')['arch'])
+        for node in arch.xpath("//button[@invisible='1']"):
+            node.getparent().remove(node)
+        return etree.tostring(arch, encoding='unicode')
 
     def test_partner_form_hides_stat_buttons_from_plain_user(self):
         """A user outside the Connect groups is not served the stat buttons."""

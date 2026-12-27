@@ -189,7 +189,7 @@ class Announcement(models.Model):
             raise ValidationError('Check that the upgraded PBX is online and the publication has been applied.')
         spec = json.loads(revision.snapshot)
         rule = next((r for r in spec['routes'] if r.get('announcement', {}).get('route') == self.route_id.id), None)
-        sound = self.sound_id.with_context(bin_size=False)
+        sound = self.sound_id.with_context(bin_size=None)
         if not (rule and sound and rule == self.route_id._export()
                 and spec['media'].get(str(sound.id)) == binary_base64(sound.audio)):
             raise ValidationError('Publish this outbound route and its current announcement prompt first.')
