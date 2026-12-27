@@ -96,8 +96,13 @@ def clean_photo(data, content_type):
         # Discard metadata, including original GPS coordinates and camera serial number.
         clean = ImageOps.exif_transpose(image).convert('RGB')
         clean.info.clear()
-        result = BytesIO()
-        clean.save(result, format='JPEG', quality=89)
+        # A higher quality than the source inflates a photo past the storage limit.
+        limit = len(data) if content_type == 'image/jpeg' else MAX_BYTES
+        for quality in (89, 80, 70, 60, 50):
+            result = BytesIO()
+            clean.save(result, format='JPEG', quality=quality)
+            if result.tell() <= limit:
+                break
         return result.getvalue()
 
 
