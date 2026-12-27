@@ -1,0 +1,55 @@
+# -*- coding: utf-8 -*-
+"""Access of ordinary users to the web phone and the PBX configuration."""
+import json
+
+from odoo.exceptions import AccessError
+from odoo.tests import HttpCase, new_test_user, tagged
+
+
+@tagged('post_install', '-at_install', 'connect_freeswitch')
+class TestClientAccess(HttpCase):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.user = new_test_user(
+            cls.env, login='fs_client_user', password='fs_client_user',
+            groups='base.group_user,connect.group_user')
+        cls.connect_user = cls.env['connect.user'].create({
+            'user': cls.user.id, 'webrtc_enabled': True})
+        cls.gateway = cls.env['connect.freeswitch.gateway'].create({
+            'name': 'client-access-gw', 'proxy': 'sip.example.com'})
+        cls.route = cls.env['connect.freeswitch.outgoing_route'].create({
+            'name': 'Client access', 'pattern': r'^\+999\d+$',
+            'gateway': cls.gateway.id, 'priority': -100})
+        settings = cls.env['connect.settings'].sudo()
+        settings.set_param('freeswitch_socket_url', 'wss://fs.example.com:8082')
+        settings.set_param('freeswitch_domain', 'fs.example.com')
+        settings.set_param('freeswitch_ice_servers', 'stun:stun.example.com:3478')
+
+    def test_infrastructure_is_hidden_from_users(self):
+        for model in ('gateway', 'outgoing_route', 'template'):
+            records = self.env['connect.freeswitch.%s' % model]
+            with self.assertRaises(AccessError):
+                records.with_user(self.user).search([], limit=1).read(['name'])
+
+    def test_routing_works_without_model_access(self):
+        route = self.env['connect.freeswitch.outgoing_route'].with_user(
+            self.user)._matching_route('+99912345')
+        self.assertEqual(route.id, self.route.id)
+        self.assertEqual(route.gateway.name, 'client-access-gw')
+
+    def test_legacy_config_route_matches_the_phone_config(self):
+        self.authenticate('fs_client_user', 'fs_client_user')
+        config = self.url_open(
+            '/connect/webrtc/config',
+            data=json.dumps({'jsonrpc': '2.0', 'method': 'call', 'params': {}}),
+            headers={'Content-Type': 'application/json'}).json()['result']
+        expected = self.env['connect.settings'].with_user(
+            self.user).get_webrtc_config()
+        self.assertTrue(config['enabled'])
+        self.assertTrue(config.pop('password'))
+        expected.pop('password')
+        self.assertEqual(config, expected)
+        self.assertEqual(
+            config['iceServers'], [{'urls': 'stun:stun.example.com:3478'}])

@@ -25,6 +25,13 @@ Use **Mute** and **Unmute** to control your microphone. Each new call
 starts unmuted. **Record** starts a recording segment and **Stop recording**
 finishes it. If stopping fails, the button stays available so you can retry.
 
+You can keep Odoo open in several browser tabs. Each tab has its own phone,
+so an incoming call rings in all of them until you answer in one. Declining
+stops the ringing in that tab only. Click-to-call opens in the tab you are
+using. If the
+connection drops during a call, the phone reconnects and resumes it.
+Reloading the page ends the call.
+
 The minus button hides either tab without ending your call. The phone
 follows the Odoo colour scheme.
 

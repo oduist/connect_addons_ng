@@ -1,5 +1,6 @@
 import logging
 import re
+from markupsafe import escape
 from odoo import fields, models, api, release
 from odoo.exceptions import ValidationError
 if release.version_info[0] >= 19:
@@ -190,6 +191,18 @@ class Exten(models.Model):
                         rec.dst.display_name if rec.dst else rec.model,
                         other.number))
 
+    @api.constrains('number', 'model', 'res_id')
+    def _check_endpoint_login(self):
+        """Refuse a number that is the SIP login of someone else's handset."""
+        for rec in self:
+            endpoint = self.env['connect.freeswitch.endpoint'].sudo().search(
+                [('auth_user', '=', rec.number)], limit=1)
+            if endpoint and endpoint._captured_extension() == rec:
+                raise ValidationError(
+                    'Extension {} is the SIP login of endpoint {}, which would '
+                    'receive its calls. Change that login first.'.format(
+                        rec.number, endpoint.display_name))
+
     def unlink(self):
         for rec in self:
             if rec.dst:
@@ -199,16 +212,19 @@ class Exten(models.Model):
     def copy_data(self, default=None):
         default = dict(default or {})
         data_list = super().copy_data(default)
-        extensions = self.search([('model', '=', data_list[0]['model'])])
-        last_number = extensions[-1].number
-        new_number = int(last_number) + 1
-        data_list[0]['number'] = str(new_number)
+        taken = set(self.search([]).mapped('number'))
         # The copy is a spare number, not a second way to reach the same
         # place: a destination has exactly one extension
         # (_check_destination_available), so carrying the original's over
         # would make every duplicate fail.
-        data_list[0]['model'] = False
-        data_list[0]['res_id'] = False
+        for source, vals in zip(self, data_list):
+            if not source.number.isdecimal():
+                raise ValidationError('Create a new extension to assign a different dial pattern.')
+            number = int(source.number) + 1
+            while str(number) in taken:
+                number += 1
+            taken.add(str(number))
+            vals.update(number=str(number), model=False, res_id=False)
         return data_list
 
     @api.depends('model', 'res_id')
@@ -255,13 +271,42 @@ class Exten(models.Model):
             }
         }
 
+    def _dialed_number(self, params):
+        """Number the rendered condition has to match.
+
+        The controller also accepts an extension number as a pattern. The
+        condition is rendered escaped, so it needs the number actually dialed.
+        """
+        self.ensure_one()
+        dialed = (params or {}).get('Hunt-Destination-Number') or (
+            params or {}).get('Caller-Destination-Number')
+        if dialed and dialed != self.number:
+            try:
+                if re.match('^{}$'.format(self.number), dialed):
+                    return dialed
+            except re.error:
+                pass
+        return self.number
+
+    @api.model
+    def _record_now(self, params):
+        """Whether automatic recording must start without waiting for answer.
+
+        execute_on_answer never fires for a caller an IVR, a queue or a
+        schedule prompt has already answered.
+        """
+        params = params or {}
+        return (params.get('Answer-State') == 'answered'
+                and params.get('variable_odoo_recording_state') != 'on')
+
     def _generate_dialplan(self, params):
         """Generate FreeSWITCH dialplan XML for this extension."""
         self.ensure_one()
         if not self.dst:
+            number = escape(re.escape(self._dialed_number(params)))
             return ('<extension name="ext_{number}">'
                     '<condition field="destination_number" expression="^{number}$">'
                     '<action application="respond" data="404"/>'
-                    '</condition></extension>').format(number=re.escape(self.number))
+                    '</condition></extension>').format(number=number)
 
         return self.dst._generate_dialplan(params, exten=self)

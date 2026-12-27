@@ -3,7 +3,7 @@ import re
 import secrets
 from xml.sax.saxutils import escape as xml_escape
 
-import jinja2
+from jinja2.sandbox import SandboxedEnvironment
 from markupsafe import Markup
 from odoo import models, fields, api
 
@@ -67,12 +67,11 @@ class User(models.Model):
         return super().create(vals_list)
 
     def write(self, vals):
-        if vals.get('webrtc_enabled'):
-            for rec in self:
-                if not rec.webrtc_password and not vals.get('webrtc_password'):
-                    vals['webrtc_password'] = secrets.token_urlsafe(16)
-                    break
         result = super().write(vals)
+        if vals.get('webrtc_enabled'):
+            # One secret per user, without replacing an existing one.
+            for rec in self.filtered(lambda user: not user.webrtc_password):
+                super(User, rec).write({'webrtc_password': secrets.token_urlsafe(16)})
         if 'freeswitch_exten' in vals or 'active' in vals:
             self.env['connect.fs_fifo']._refresh_consumers(self)
         return result
@@ -153,9 +152,10 @@ class User(models.Model):
     def _generate_dialplan(self, params, exten=None):
         """Generate FreeSWITCH dialplan to bridge to this user's endpoints."""
         self.ensure_one()
-        number = exten.number if exten else self.freeswitch_exten_number
-        if not number:
+        bridge_number = exten.number if exten else self.freeswitch_exten_number
+        if not bridge_number:
             return ''
+        number = exten._dialed_number(params) if exten else bridge_number
 
         recording_url = ''
         if self.record_calls:
@@ -172,10 +172,12 @@ class User(models.Model):
 
         return self.env['connect.freeswitch.template']._render('dialplan_user_bridge', {
             'number': re.escape(number),
+            'bridge_number': bridge_number,
             'user_id': self.id,
             'exten_id': exten.id if exten else None,
             'record_calls': self.record_calls,
             'recording_url': recording_url,
+            'record_now': self.env['connect.freeswitch.exten']._record_now(params),
             'fs_domain': fs_domain,
             'voicemail_enabled': bool(voicemail_recording_url),
             'voicemail_prompt': voicemail_prompt,
@@ -186,7 +188,7 @@ class User(models.Model):
     def _render_freeswitch_voicemail_prompt(self):
         """Render and XML-escape the prompt for use in a dialplan attribute."""
         self.ensure_one()
-        environment = jinja2.Environment(autoescape=False)
+        environment = SandboxedEnvironment(autoescape=False)
         template = environment.from_string(self.voicemail_prompt or '')
         prompt = template.render({'user': self})
         return Markup(xml_escape(prompt, {'"': '&quot;', "'": '&apos;'}))

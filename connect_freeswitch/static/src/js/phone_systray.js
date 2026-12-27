@@ -93,10 +93,12 @@ export class PhoneDialpad extends Component {
     }
 
     async onCall() {
-        if (!this.canCall) return;
+        // Match the formatting accepted by click-to-call for pasted numbers.
+        const destination = this.state.number.replace(/[\s()-]/g, "");
+        if (!this.canCall || !destination) return;
 
         try {
-            await this.props.vertoClient.call(this.state.number);
+            await this.props.vertoClient.call(destination);
         } catch (error) {
             console.error("Call failed:", error);
         }

@@ -103,13 +103,15 @@ class CallFlow(models.Model):
         For ring groups (ring_users without gather): generates bridge to all users.
         """
         self.ensure_one()
-        number = exten.number if exten else self._dialplan_target()
+        number = exten._dialed_number(params) if exten else self._dialplan_target()
 
         if self.gather_input and self.prompt_message and self.choices:
             return self._generate_ivr_dialplan(
                 number, already_recording=params.get('variable_odoo_recording_state') == 'on')
         elif self.ring_users:
-            return self._generate_ring_group_dialplan(number, exten)
+            return self._generate_ring_group_dialplan(
+                number, exten, record_now=self.env[
+                    'connect.freeswitch.exten']._record_now(params))
         elif self.fs_fifo_id:
             return self._generate_fifo_fallback_dialplan(number)
         elif self._get_voicemail_context()['voicemail_enabled']:
@@ -184,11 +186,14 @@ class CallFlow(models.Model):
                 used_chars.update(choice['digits'])
             allowed = [c for c in '0123456789*#' if c not in used_chars]
             if allowed:
-                quant = '' if gather_digits == 1 else '{{1,{}}}'.format(gather_digits)
                 # FreeSWITCH digit parser treats `~` as a regex pattern.
                 # Match digits that are NOT among the bound choices, so exact
                 # bindings (1, 2, ...) win for valid input.
-                invalid_regex = '~^[{}]{}$'.format(''.join(allowed), quant)
+                # bind_digit_action splits its arguments on commas, so spell
+                # out the optional digits instead of using a {1,n} quantifier.
+                digit = '[{}]'.format(''.join(allowed))
+                invalid_regex = '~^{}{}$'.format(
+                    digit, (digit + '?') * (gather_digits - 1))
 
         return self.env['connect.freeswitch.template']._render('dialplan_ivr', {
             'callflow_id': self.id,
@@ -248,7 +253,7 @@ class CallFlow(models.Model):
                     })
         return ''
 
-    def _generate_ring_group_dialplan(self, number, exten=None):
+    def _generate_ring_group_dialplan(self, number, exten=None, record_now=False):
         """Generate ring group dialplan bridging to multiple users."""
         recording_url = ''
         if self.record_calls:
@@ -276,6 +281,7 @@ class CallFlow(models.Model):
             'exten_id': exten.id if exten else None,
             'record_calls': self.record_calls,
             'recording_url': recording_url,
+            'record_now': record_now,
             'bridge_string': ','.join(bridge_parts),
             'fifo_number': fifo_number,
             'voicemail_enabled': voicemail_context['voicemail_enabled'],
