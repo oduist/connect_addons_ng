@@ -7,7 +7,7 @@ from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import Form, new_test_user, tagged
 
-from ..models.ai_keypad import SPOKEN_CODES, TOOL, invitation_reply
+from ..models.ai_keypad import REFUSED, SPOKEN_CODES, TOOL, invitation_reply
 from ..models.queue_agent import SIGNED_DOMAIN
 from .test_ai_assistant import TelnyxAssistantCommon
 
@@ -508,6 +508,38 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.call._expire_telnyx_keypad()
         self.assertEqual(self.call.telnyx_keypad_state, 'unknown')
         self.assertFalse(has_access(self.call.with_user(self.employee.user), 'read'))
+        self.assertEqual(len(self.commands), 2)
+
+    def _failed_join(self, message):
+        self.accepted()
+
+        def request(method, path, **kw):
+            result = self._request(method, path, **kw)
+            if path == 'texml/Accounts/account/Calls/v3%3Acaller':
+                raise ValidationError(message)
+            return result
+        self.api.side_effect = request
+        self.conference()
+
+    def test_refused_join_returns_the_caller_to_the_assistant(self):
+        self._failed_join('Telnyx API returned HTTP 422: invalid instruction')
+        self.assertEqual(self.call.telnyx_keypad_state, 'unavailable')
+        self.assertFalse(self.call.telnyx_ai_ended_at)
+        self.assertTrue(self.agent._voice_tool_call(self.leg.sid))
+        self.assertEqual(self.commands[-2][1], {'Status': 'completed'})
+        self.assertTrue(self.commands[-1][0].endswith('/ai_assistant_add_messages'))
+        # The employee leaving afterwards must not end the caller's conversation.
+        count = len(self.commands)
+        self.conference(StatusCallbackEvent='participant-leave')
+        self.callback('status', CallStatus='completed')
+        self.assertEqual(len(self.commands), count)
+
+    def test_uncertain_join_error_keeps_waiting_for_confirmation(self):
+        for message in ('Telnyx API request failed: ReadTimeout', 'Telnyx API returned HTTP 409: in progress',
+                        'Telnyx API returned HTTP 500'):
+            self.assertFalse(REFUSED.search(message))
+        self._failed_join('Telnyx API request failed: ReadTimeout')
+        self.assertEqual(self.call.telnyx_keypad_state, 'joining')
         self.assertEqual(len(self.commands), 2)
 
     def test_lost_join_never_ends_an_ambiguous_pair(self):
