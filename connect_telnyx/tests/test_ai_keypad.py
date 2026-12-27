@@ -4,7 +4,7 @@ from xml.etree import ElementTree
 
 from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
-from odoo.tests import tagged
+from odoo.tests import Form, new_test_user, tagged
 
 from ..models.ai_keypad import SPOKEN_CODES, TOOL, invitation_reply
 from ..models.queue_agent import SIGNED_DOMAIN
@@ -408,6 +408,18 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.call._expire_telnyx_keypad()
         self.assertEqual(self.call.telnyx_keypad_state, 'unknown')
         self.assertEqual([req.args[0] for req in self.api.call_args_list], ['GET'])
+
+    def test_form_saves_acceptance_options_enabled_together(self):
+        admin = new_test_user(self.env, login='keypad_admin', groups='base.group_user,connect.group_admin')
+        assistant = self.Assistant.create({
+            'name': 'Keypad draft', 'manager': self.employee.id, 'transfer_enabled': True})
+        with Form(assistant.with_user(admin)) as form:
+            form.require_transfer_acceptance = True
+            form.keypad_acceptance = True
+            form.keypad_voice_reply = True
+        self.assertTrue(assistant.require_transfer_acceptance)
+        self.assertTrue(assistant.keypad_acceptance)
+        self.assertTrue(assistant.keypad_voice_reply)
 
     def test_malformed_participant_keeps_bridge_unconfirmed(self):
         self.accepted()

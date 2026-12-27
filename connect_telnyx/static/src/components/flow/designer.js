@@ -65,7 +65,11 @@ export class FlowDesigner extends Component {
             silence: _t("Silence"), timeout: _t("Timeout"), overflow: _t("Overflow"),
         }
         onWillStart(() => this.reload())
-        onMounted(() => this.fit(false))
+        onMounted(() => {
+            // Odoo restores a reloaded client action from its URL state only.
+            this.props.updateActionState?.({flow_id: this.flowId})
+            this.fit(false)
+        })
         useLayoutEffect(() => {
             if (this.state.path.length) this.trace()?.scrollIntoView({block: "start"})
         }, () => [this.state.path])
@@ -427,10 +431,12 @@ export class FlowDesigner extends Component {
         if (!this.editing || !resModel) return
         const select = async id => {
             const [rec] = await this.orm.read(resModel, [id], ["display_name"])
-            if (!rec || !this.node(node.id)) return
+            // Undo can replace the graph objects while the name is loading.
+            const target = this.node(node.id)
+            if (!rec || !target || !this.editing || this.state.pending) return
             this.change()
-            node.ref = id
-            this.state.labels[node.id] = rec.display_name
+            target.ref = id
+            this.state.labels[target.id] = rec.display_name
         }
         const add = () => this.dialog.add(FormViewDialog, {
             resModel, title: _t("Create %s", this.title(node)), onRecordSaved: rec => select(rec.resId),

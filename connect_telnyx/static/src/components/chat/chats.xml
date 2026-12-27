@@ -63,7 +63,7 @@
                                     <t t-if="current.assignee">Reassign</t><t t-else="">Assign chat</t>
                                 </button>
                                 <button t-if="current.assignee" class="btn btn-sm btn-link text-danger"
-                                        t-on-click="() => this.assign(current, false)" t-att-disabled="this.state.pending">
+                                        t-on-click="() => this.assign(current, false)" t-att-disabled="this.state.pending or this.state.stale">
                                     Remove assignment
                                 </button>
                             </div>
