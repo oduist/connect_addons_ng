@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Asterisk
 - **Technical:** `connect_asterisk`
-- **Version:** 19.0.2.2.9
+- **Version:** 15.0.2.2.10
 
 The PBX image installs credential-free static configuration readable by
 the unprivileged PBX process regardless of the build host's umask. The
@@ -537,7 +537,10 @@ aligned with the `connect_twilio` phone widget (already core-wired):
   The registry keys and the tab channel are prefixed with `connect_asterisk`,
   because Odoo stops loading when two providers add the same key;
 - `components/{contacts,favorites,tray}/` — core-model-wired
-  (`connect.favorite`, `res.partner.api_get_partner`, `connect.user`);
+  (`connect.favorite`, `res.partner.api_get_partner`, `connect.user`).
+  During a call with the panel hidden, the tray shows a hang-up button below
+  the phone icon. Its styles are scoped to `.o_ast_tray`, because other
+  providers ship `.connect-tray`;
 - `components/recents/` — searchable history grouped by day, backed by
   `connect.call.get_widget_calls`, with redial, call details and favourites;
 - `widgets/phone_field/` — web phone for users selecting Asterisk,
