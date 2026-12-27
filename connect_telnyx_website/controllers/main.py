@@ -4,6 +4,7 @@ from psycopg2 import Error as DatabaseError
 
 from odoo import http, tools
 from odoo.http import request
+from odoo.http.session import STORED_SESSION_BYTES
 
 from odoo.addons.connect_telnyx.controllers.telnyx_webhooks import ConnectTelnyxController
 
@@ -40,7 +41,8 @@ class WebsiteCalls(http.Controller):
             return request.make_json_response({'error': 'invalid'}, status=400, headers=headers)
         sessions = request.env[SESSION].sudo().with_context({})
         site = request.env.website.with_env(sessions.env)
-        browser = tools.hmac(sessions.env, SESSION + '.browser', request.session.sid)
+        # Odoo periodically rotates the rest of a signed-in visitor's session ID.
+        browser = tools.hmac(sessions.env, SESSION + '.browser', request.session.sid[:STORED_SESSION_BYTES])
         try:
             if action in ('session', 'desk'):
                 address = tools.hmac(sessions.env, SESSION + '.address', req.remote_addr or '')

@@ -36,7 +36,7 @@ class TeXMLApp(models.Model):
     voice_url = fields.Char(compute='_get_telnyx_urls', compute_sudo=True)
     voice_fallback_url = fields.Char(compute='_get_telnyx_urls', compute_sudo=True)
     voice_status_url = fields.Char(compute='_get_telnyx_urls', compute_sudo=True)
-    exten = fields.Many2one('connect.telnyx.exten', ondelete='set null', readonly=True)
+    exten = fields.Many2one('connect.telnyx.exten', ondelete='set null', readonly=True, copy=False)
     exten_number = fields.Char(related='exten.number')
 
     @api.constrains('sid')
@@ -121,6 +121,10 @@ class TeXMLApp(models.Model):
     def write(self, vals):
         self._check_executable_author(vals)
         res = super().write(vals)
+        # Telnyx stores only the callback URLs. TeXPy rewrites `texml` on every
+        # rendered call, which must not wait for a carrier update.
+        if not set(vals) - {'texml', 'texpy', 'description'}:
+            return res
         if not self.env["connect.settings"].get_param("telnyx_auto_sync"):
             return res
         if self.env.context.get('skip_telnyx_sync'):
@@ -235,7 +239,8 @@ class TeXMLApp(models.Model):
 
     @api.private
     def render_texml(self, request=None, params=None):
-        environment = SandboxedEnvironment()
+        # Webhook values such as the caller name are untrusted XML text.
+        environment = SandboxedEnvironment(autoescape=True)
         template = environment.from_string(self.texml)
         # Merge into a local dict instead of mutating the caller's request.
         ctx = dict(request or {})

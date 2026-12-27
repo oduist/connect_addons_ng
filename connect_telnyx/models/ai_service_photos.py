@@ -19,6 +19,8 @@ from .utils import has_errors
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_FILES = 10
+# Common 12-megapixel cameras produce 4032 x 3024 = 12,192,768 pixels.
+MAX_PIXELS = 12500000
 IMAGE_FORMATS = {'image/jpeg': 'JPEG', 'image/png': 'PNG', 'image/webp': 'WEBP'}
 PHONE = re.compile(r'\+[1-9][0-9]{7,14}')
 TEMP = 'base.group_no_one'
@@ -78,7 +80,9 @@ def fetch_photo(item):
         if len(data) != item['size']:
             raise ValueError('Incomplete media response.')
     with Image.open(BytesIO(data), formats=[IMAGE_FORMATS[item['content_type']]]) as image:
-        if image.width * image.height > 12000000 or getattr(image, 'n_frames', 1) != 1:
+        # A phone JPEG may embed a preview or depth map as an extra frame.
+        if (image.width * image.height > MAX_PIXELS
+                or (item['content_type'] != 'image/jpeg' and getattr(image, 'n_frames', 1) != 1)):
             raise ValueError('Expected a single service photo.')
         # Discard metadata, including original GPS coordinates and camera serial number.
         clean = ImageOps.exif_transpose(image).convert('RGB')
