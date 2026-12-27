@@ -6,7 +6,7 @@ import phonenumbers
 from odoo import _
 from odoo.addons.connect.compat import has_access
 from odoo import api, fields, models
-from odoo.exceptions import AccessError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 
 
 _T9 = {letter: str(key) for key, letters in enumerate((
@@ -285,6 +285,14 @@ class Directory(models.Model):
                 variants.append(digits)
             elif len(number) >= 9:
                 variants.append('+' + number)
+        sms = bool(not practice and partner and has_access(self.env['sms.composer'], 'create'))
+        if sms:
+            try:
+                provider = self.env['connect.settings']._get_message_provider()
+            except UserError:
+                provider = False
+            # Other providers decide in their own send path whether contact access is needed.
+            sms = provider != 'telnyx' or not self.env['connect.message']._telnyx_sms_issue(partner._name, partner.id)
         recent = calls.search([
             ('is_call_attempt', '=', False), '|', ('caller', 'in', variants), ('called', 'in', variants),
         ], order='create_date desc, id desc', limit=12)
@@ -296,8 +304,9 @@ class Directory(models.Model):
             'verifyDocuments': verify,
             'verifyChannels': settings._verification_channels() if verify else [],
             'mail': bool(not practice and partner and partner.email
+                         and has_access(partner, partner._mail_post_access)
                          and has_access(self.env['mail.compose.message'], 'create')),
-            'sms': bool(not practice and partner and has_access(self.env['sms.composer'], 'create')),
+            'sms': sms,
             'documents': [
                 {key: doc[key] for key in ('key', 'count', 'create', 'label')}
                 for doc in partner._connect_contact_documents()

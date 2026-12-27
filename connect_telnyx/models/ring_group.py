@@ -105,6 +105,7 @@ class RingGroup(models.Model):
         step = dict(step)
         caller = self.env['connect.user']._telnyx_caller(request)
         origin = self.env['connect.user'].get_user_by_telnyx_uri(caller)
+        extension = self.env['connect.user']._telnyx_caller_extension(request)
         if not caller or '@' in caller:
             caller = self.env['connect.telnyx.outgoing_callerid'].sudo().search(
                 [('is_default', '=', True)], limit=1).number
@@ -118,7 +119,7 @@ class RingGroup(models.Model):
             selected = [members[key] for key in batch if key in members]
             users = self.env['connect.user'].browse([line.employee.id for line in selected])
             users = (users - origin)._queue_recipients(call)
-            uris = adapter._get_ring_uris(users, caller, company=call._telnyx_route_company())
+            uris = adapter._get_ring_uris(users, caller, company=call._telnyx_route_company(), extension=extension)
             if uris:
                 timeout = remaining if step['parallel'] else min(remaining, selected[0].timeout)
                 if not replay:
@@ -129,7 +130,8 @@ class RingGroup(models.Model):
                 response.append(adapter._build_dial(
                     api_url, caller, uris,
                     f'telnyx/webhook/{self._name}/call_action/{self.id}?step={index}',
-                    timeout=timeout, record_calls=self.record_calls, capture_policy=step.get('capture_policy'),
+                    timeout=timeout, extension=extension,
+                    record_calls=self.record_calls, capture_policy=step.get('capture_policy'),
                     parent=call._telnyx_prepare_offer(
                         request.get('CallSid'), uris, sequential=not step['parallel'] and len(ordered) > 1)))
                 return response
