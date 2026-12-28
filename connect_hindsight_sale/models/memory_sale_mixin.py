@@ -46,6 +46,16 @@ class MemorySaleMixin(models.AbstractModel):
         return "%.*f %s" % (currency.decimal_places, amount, currency.name)
 
     @api.model
+    def _memory_sale_format_both(self, amount, company_currency, document_amount, currency):
+        """Company currency amount, with the document's own when it differs. The
+        rate moves between invoice and payment, so company amounts alone make
+        a fully paid foreign currency invoice look paid in part."""
+        text = self._memory_sale_format_amount(amount, company_currency)
+        if currency != company_currency:
+            text += " (%s)" % self._memory_sale_format_amount(document_amount, currency)
+        return text
+
+    @api.model
     def _memory_sale_format_qty(self, qty):
         return ("%.6f" % qty).rstrip("0").rstrip(".")
 

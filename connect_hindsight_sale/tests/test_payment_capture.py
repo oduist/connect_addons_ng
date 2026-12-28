@@ -143,6 +143,34 @@ class TestPaymentCapture(TestSaleCommon):
         self.assertAlmostEqual(event["data"]["amount"], 300.0)
         self.assertNotIn("write-off", event["text"])
 
+    def test_foreign_currency_invoice_names_its_own_amount(self):
+        """Paid in full after a rate change, the company amounts differ."""
+        foreign = self.setup_multi_currency_data(
+            {"name": "XFC", "rounding": 0.01}, rate2016=2.0, rate2017=3.0)["currency"]
+        company_currency = self.env.company.currency_id
+        self.assertNotEqual(foreign, company_currency)
+        invoice = self._post_document(
+            "out_invoice", currency_id=foreign.id, invoice_date="2016-06-01",
+            invoice_line_ids=[Command.create({
+                "name": "Service", "price_unit": 300.0, "quantity": 1.0,
+                "tax_ids": [Command.clear()]})])
+        posted = self.env["connect.memory.outbox"].sudo().search(
+            [("dedup_key", "=", "account.move-%s@posted" % invoice.id)])
+        self.assertIn("150.00 %s (300.00 XFC) due" % company_currency.name,
+                      json.loads(posted.payload)["text"])
+        event = self._register_payment(
+            invoice, payment_date="2017-06-01", currency_id=foreign.id, amount=294.0,
+            payment_difference_handling="reconcile",
+            writeoff_account_id=self.company_data["default_account_expense"].id)
+        self.assertTrue(foreign.is_zero(invoice.amount_residual))
+        self.assertIn("received payment 98.00 %s (294.00 XFC) on" % company_currency.name,
+                      event["text"])
+        self.assertIn("another 2.00 %s (6.00 XFC) was a discount" % company_currency.name,
+                      event["text"])
+        self.assertEqual(event["data"]["amount"], 98.0)
+        self.assertEqual(event["data"]["invoice_amount"], 294.0)
+        self.assertEqual(event["data"]["invoice_currency"], "XFC")
+
     def test_sql_error_in_capture_keeps_the_payment(self):
         def broken_enqueue(outbox, envelope):
             outbox.env.cr.execute("SELECT * FROM memory_sale_missing_table")

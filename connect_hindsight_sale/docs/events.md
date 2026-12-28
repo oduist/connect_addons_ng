@@ -76,8 +76,10 @@ type `out_invoice`, `out_refund`, `in_invoice`, or `in_refund`. Other move types
 - **role** — `vendor` for `in_*` move types, otherwise `customer`
 - **text** — e.g. `Invoice INV/2026/0007 posted for Acme Corp: 1100.00 EUR due 2026-09-10.`
   (the other types are labelled `Credit note`, `Vendor bill` and `Vendor credit
-  note`; the amount is always positive)
-- **data** — `move_type`, `amount_total`, `amount_total_signed`,
+  note`; the amount is always positive). The amount is in the company currency.
+  A document in another currency also names its own amount, e.g.
+  `110.00 USD (100.00 EUR)`
+- **data** — `move_type`, `amount_total`, `currency`, `amount_total_signed`,
   `company_currency`, `invoice_date_due`, `payment_state`
 - **tags** — base tags + `move_type:<type>`, `via:account.move`,
   `res:account.move-<id>`
@@ -100,8 +102,11 @@ payment entry versus the invoice's `invoice_date_due`; when the payment lands af
   (`was paid` for vendor bills, `was refunded` for refunds). A discount
   or write-off registered with the payment is named separately, e.g.
   `received payment 980.00 EUR on 2026-09-05; another 20.00 EUR was a discount or write-off.`
-  A payment of several invoices shares it between them in proportion
-- **data** — `amount` (without the discount or write-off), `company_currency`, `payment_date`, `days_late`,
+  A payment of several invoices shares it between them in proportion.
+  For an invoice in another currency each amount is followed by the one in the
+  invoice currency: the company amount depends on the rate of the day
+- **data** — `amount` (without the discount or write-off), `company_currency`,
+  `invoice_amount` (the same in the invoice currency), `invoice_currency`, `payment_date`, `days_late`,
   `invoice_ref`, `invoice_id`
 - **tags** — base tags + `kind:payment`, `via:account.partial.reconcile`,
   `res:account.partial.reconcile-<id>` (+ `signal:late_payment` when late)
