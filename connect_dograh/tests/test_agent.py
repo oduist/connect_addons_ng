@@ -3,6 +3,8 @@
 generation against a mocked Dograh inbound-run webhook (ADR-041)."""
 from unittest.mock import patch
 
+from lxml import etree
+
 from odoo.tests import new_test_user, tagged
 
 from .common import DograhTestCommon, TEST_TOKEN, make_response
@@ -116,7 +118,9 @@ class TestDograhAgent(DograhTestCommon):
                 user = new_test_user(self.env, login=group, groups='base.group_user,' + group)
                 arch = self.env['connect.dograh.agent'].with_user(user).fields_view_get(
                     view_id=view.id)['arch']
-                self.assertEqual('create_extension' in arch, visible)
+                button = etree.fromstring(arch).find('.//button[@name="create_extension"]')
+                # Odoo 15 keeps the node of a missing group and hides it.
+                self.assertEqual(button.get('invisible') != '1', visible)
 
     def test_dialplan_recording_enabled(self):
         self.env['ir.config_parameter'].sudo().set_param(
