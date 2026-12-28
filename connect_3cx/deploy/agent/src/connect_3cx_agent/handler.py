@@ -22,7 +22,7 @@ import re
 import time
 
 from .odoo_client import OdooClient
-from .state import ParticipantInfo, ParticipantRegistry
+from .state import ParticipantInfo, ParticipantRegistry, same_call
 from .tcx_api import ThreeCXClient
 
 logger = logging.getLogger(__name__)
@@ -93,29 +93,37 @@ class CallControlHandler:
                 self.dropped_count += 1
                 return
             state = info.state
+        known = self.registry.get(entity)
+        if known is not None and not same_call(known.state, state):
+            # The Remove of the previous call was missed.
+            self.emit_synthetic_remove(entity)
         info = self.registry.on_upsert(entity, dn, pid, state)
         self._emit("upsert", info)
 
-    def _on_remove(self, entity: str, dn: str, pid: str) -> None:
+    def _on_remove(self, entity: str, dn: str, pid: str,
+                   synthetic: bool = False) -> None:
         info = self.registry.pop(entity)
         if info is None:
             info = ParticipantInfo(entity=entity, dn=dn,
                                    participant_id=pid)
-        self._emit("remove", info)
+        # A call that ended while the agent was down ended after it was last
+        # seen; the time of the restart would inflate its duration.
+        self._emit("remove", info, ts=info.last_seen if synthetic else None)
 
     def emit_synthetic_remove(self, entity: str) -> None:
         """Reconciler path: the PBX no longer lists this participant."""
         parsed = parse_participant_entity(entity)
         dn, pid = parsed if parsed else ("", "")
-        self._on_remove(entity, dn, pid)
+        self._on_remove(entity, dn, pid, synthetic=True)
 
-    def _emit(self, kind: str, info: ParticipantInfo) -> None:
+    def _emit(self, kind: str, info: ParticipantInfo,
+              ts: float | None = None) -> None:
         self.odoo.enqueue_event({
             "event": kind,
             "entity": info.entity,
             "dn": info.dn,
             "participant_id": info.participant_id,
-            "ts": time.time(),
+            "ts": ts or time.time(),
             "answered_at": info.answered_at,
             "state": info.state or {},
         })

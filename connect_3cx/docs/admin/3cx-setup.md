@@ -120,7 +120,8 @@ transcription applies).
    ```
 
    The agent pulls the PBX URL and the 3CX credentials from Odoo
-   automatically.
+   automatically. Keep the volume when you replace the container: it lets
+   the agent close calls that ended while it was stopped.
 4. Press **PING AGENT** in the settings form — the status should show
    *Call Control WS connected*.
 
