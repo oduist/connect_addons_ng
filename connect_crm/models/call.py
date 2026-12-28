@@ -35,10 +35,33 @@ class CrmCall(models.Model):
             else:
                 super(CrmCall, rec)._get_ref()
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        calls = super().create(vals_list)
+        # The lead can also come from a context default.
+        calls._check_lead_access(calls.sudo().lead)
+        return calls
+
     def write(self, vals):
         if 'lead' in vals:
+            lead = self.env['crm.lead'].browse(vals['lead'] or [])
+            if any(call.lead != lead for call in self.sudo()):
+                self._check_lead_access(lead)
             vals = dict(vals, lead_unlinked=not vals['lead'])
         return super().write(vals)
+
+    def _check_lead_access(self, leads):
+        # Not a constraint: Odoo 19 runs constraints as superuser. Call events
+        # also run as superuser, and their lookup already scopes the lead.
+        if leads and not self.env.su:
+            leads.with_env(self.env).check_access('read')
+
+    def _mail_track(self, tracked_fields, initial_values):
+        # Odoo names the old lead with the rights of the user who removed it.
+        # A Connect user may unlink a lead they cannot read.
+        if initial_values.get('lead'):
+            initial_values = dict(initial_values, lead=initial_values['lead'].sudo())
+        return super()._mail_track(tracked_fields, initial_values)
 
     def _match_call_records(self):
         super()._match_call_records()
