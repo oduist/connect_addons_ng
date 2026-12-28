@@ -21,6 +21,8 @@ const QUIET_HANGUPS = ['NO_ERROR', 'NORMAL_HANGUP', 'ANSWERED_ELSEWHERE', 'CANCE
 
 function dialNumber(value) {
     return value
+        // Invisible direction marks come along with numbers copied from other apps.
+        .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
         // The zero of +44 (0)20 is dialed only inside the country. Italy keeps it.
         .replace(/^(\s*(?:\+|00)(?!\s*39)[\d\s.-]*)\(0\)/, '$1')
         .replace(/[().\s-]/g, '')
