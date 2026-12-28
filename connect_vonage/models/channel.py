@@ -5,6 +5,7 @@ import re
 
 from odoo import fields, models, api
 
+from odoo.addons.connect import compat
 from odoo.addons.connect.models.settings import debug
 from .settings import to_e164
 
@@ -42,7 +43,7 @@ class Channel(models.Model):
     conversation_uuid = fields.Char(index=True, readonly=True)
 
     @api.model
-    def vonage_on_voice_event(self, params):
+    def _vonage_on_voice_event(self, params):
         """Vonage webhook adapter: map event params and delegate to core."""
         debug(self, 'On voice event: %s' % json.dumps(params, indent=2))
         generic = self._map_vonage_params(params)
@@ -73,7 +74,13 @@ class Channel(models.Model):
             return value.get('number') or value.get('user') or ''
         if not isinstance(value, str) or not value:
             return ''
-        if re.match(r'^\d+$', value):
+        if re.match(r'^\+?\d+$', value):
+            # A Client SDK user name can consist of digits only. A longer
+            # value is a phone number, even if a user name looks the same.
+            if len(value) < 8 and compat.search_count(
+                    self.env['connect.user'].sudo(), [('vonage_username', '=', value)],
+                    limit=1):
+                return 'client:{}@vonage'.format(value)
             return to_e164(value)
         if value.startswith('sip:') or value.startswith('client:'):
             return value
@@ -90,14 +97,20 @@ class Channel(models.Model):
         raw_status = params.get('status')
         if not uuid or not raw_status:
             return None
-        status = VONAGE_STATUS_MAP.get(raw_status, raw_status)
+        status = VONAGE_STATUS_MAP.get(raw_status)
+        if not status:
+            # Reconnecting, transfer, input and similar events do not change
+            # the state of a leg.
+            return None
         caller = self._vonage_endpoint_to_uri(params.get('from'))
         called = self._vonage_endpoint_to_uri(params.get('to'))
         generic = {
             'sid': uuid,
             'status': status,
-            'duration': int(params.get('duration') or 0),
         }
+        if params.get('duration') not in (None, ''):
+            # A sparse event must not reset a duration reported earlier.
+            generic['duration'] = int(float(params['duration']))
         existing = self.sudo().search([('sid', '=', uuid)], limit=1)
         if existing:
             # Do not let sparse event payloads wipe values set at

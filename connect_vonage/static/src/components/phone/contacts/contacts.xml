@@ -17,10 +17,10 @@
                             </td>
                             <td class="o_contact_info">
                                 <div>
-                                    <span><t t-out="user.name"/></span>
+                                    <span><t t-esc="user.name"/></span>
                                 </div>
                                 <div>
-                                    <span class="icon-dialer_sip o_contact_phone"><t t-out="user.exten_number"/></span>
+                                    <span class="icon-dialer_sip o_contact_phone"><t t-esc="user.exten_number"/></span>
                                 </div>
                             </td>
                             <td class="o_contact_call_button">
@@ -48,9 +48,9 @@
                             </td>
                             <td class="o_contact_info" t-on-click="() => this._openPartner(partner.id)">
                                 <div>
-                                    <span><t t-out="partner.name"/></span>
+                                    <span><t t-esc="partner.name"/></span>
                                     <div t-if="partner.phone_sanitized">
-                                        <span class="icon-phone o_contact_phone"><t t-out="partner.phone_sanitized"/></span>
+                                        <span class="icon-phone o_contact_phone"><t t-esc="partner.phone_sanitized"/></span>
                                     </div>
                                 </div>
                             </td>

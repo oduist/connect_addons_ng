@@ -23,3 +23,23 @@ def ensure_vonage_usernames(env):
             vonage_username = '{}{}'.format(base, suffix)
         user.with_context(skip_sync=True).write({'vonage_username': vonage_username})
         used.add(vonage_username.casefold())
+
+
+def post_load():
+    from functools import wraps
+    from odoo import http
+
+    # Odoo 15 treats every JSON body as JSON-RPC and rejects it on HTTP routes.
+    # Vonage posts plain JSON to our webhooks.
+    original = http.Root.get_request
+
+    @wraps(original)
+    def get_request(root, httprequest):
+        if (httprequest.method == 'POST'
+                and httprequest.path.startswith('/vonage/webhook/')
+                and httprequest.mimetype == 'application/json'):
+            httprequest.get_data(cache=True)
+            return http.HttpRequest(httprequest)
+        return original(root, httprequest)
+
+    http.Root.get_request = get_request

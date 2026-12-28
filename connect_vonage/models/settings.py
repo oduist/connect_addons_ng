@@ -3,7 +3,7 @@ import logging
 import re
 from urllib.parse import urljoin
 
-from odoo import fields, models, api, release
+from odoo import fields, models, api
 from odoo.exceptions import ValidationError
 
 from vonage import Auth, HttpClientOptions, Vonage
@@ -21,6 +21,8 @@ from vonage_application import Messages as MessagesCapability
 from vonage_application import Voice as VoiceCapability
 from vonage_jwt import JwtClient
 
+from odoo.addons.connect import compat
+from odoo.addons.connect.models.res_partner import format_number
 from odoo.addons.connect.models.settings import debug
 
 
@@ -112,7 +114,7 @@ class Settings(models.Model):
         default=True, string='Verify Vonage Requests')
 
     @api.model
-    def vonage_get_client(self):
+    def _vonage_get_client(self):
         # connect.settings is admin-only; credentials are read with sudo()
         # below, so no caller-level model access check is needed here.
         api_key = self.sudo().get_param('vonage_api_key')
@@ -135,7 +137,7 @@ class Settings(models.Model):
             raise ValidationError(format_connect_response(e))
 
     @api.model
-    def vonage_get_jwt_client(self):
+    def _vonage_get_jwt_client(self):
         """JWT factory for the web phone tokens (RS256, application key)."""
         application_id = self.sudo().get_param('vonage_application_id')
         private_key = self.sudo().get_param('vonage_private_key')
@@ -202,10 +204,23 @@ class Settings(models.Model):
         The private key is returned by Vonage only on creation, so it is
         stored immediately in the protected settings fields.
         """
-        client = self.vonage_get_client()
+        # Credentials are read with sudo(), so check the caller over RPC.
+        compat.check_access(self, 'write')
+        client = self._vonage_get_client()
         config = self._get_application_config()
         application_id = self.sudo().get_param('vonage_application_id')
         if application_id:
+            # The update replaces the whole application. Keep what Odoo does
+            # not manage on an application reused from the Vonage account.
+            existing = client.application.get_application(application_id)
+            config.name = existing.name
+            config.privacy = existing.privacy
+            if existing.capabilities:
+                config.capabilities.vbc = existing.capabilities.vbc
+                config.capabilities.verify = existing.capabilities.verify
+                if config.capabilities.verify:
+                    # Vonage does not accept the version in an update.
+                    config.capabilities.verify.version = None
             client.application.update_application(application_id, config)
             debug(self, 'Vonage application {} updated.'.format(
                 application_id))
@@ -222,6 +237,7 @@ class Settings(models.Model):
         return True
 
     def sync_vonage(self):
+        compat.check_access(self, 'write')
         if not (
             self.sudo().get_param('vonage_api_key')
             and self.sudo().get_param('vonage_api_secret')
@@ -236,8 +252,8 @@ class Settings(models.Model):
             # even if a subsequent resource sync needs to be retried.
             try:
                 with self.env.cr.savepoint():
-                    self.env['connect.user'].sync_vonage_users()
-                    self.env['connect.vonage.number'].sync()
+                    self.env['connect.user']._sync_vonage_users()
+                    self.env['connect.vonage.number']._sync()
                     self.env['connect.vonage.outgoing_callerid'].sync()
             except Exception:
                 logger.exception('Vonage resource synchronization failed')
@@ -261,8 +277,9 @@ class Settings(models.Model):
             raise ValidationError(format_connect_response(e))
 
     def get_vonage_balance(self):
+        compat.check_access(self, 'write')
         try:
-            client = self.vonage_get_client()
+            client = self._vonage_get_client()
             balance = client.account.get_balance()
             value = '{:.2f} EUR'.format(float(balance.value))
             self.set_param('vonage_balance', value)
@@ -276,16 +293,30 @@ class Settings(models.Model):
             raise ValidationError(error_msg)
 
     @api.model
-    def vonage_create_call(self, payload):
+    def _vonage_create_call(self, payload):
         """POST /v1/calls with a raw payload.
 
         The SDK's CreateCallRequest does not model `app` endpoints in its
         `to` field, so calls to a Client SDK user are placed through the
         HTTP client directly (JWT auth, JSON body).
         """
-        client = self.vonage_get_client()
+        client = self._vonage_get_client()
         http_client = client.voice.http_client
         return http_client.post(http_client.api_host, '/v1/calls', payload)
+
+    @api.model
+    def _vonage_dial_number(self, number, partner):
+        """E.164 for a phone number. A national number needs the country of
+        the contact or of the company."""
+        if number.startswith('00'):
+            number = '+' + number[2:]
+        # This also drops the zero of +44 (0)20.
+        number = format_number(self, number, partner._get_country())
+        if number.startswith('0'):
+            raise ValidationError(
+                'Add the country code to the phone number, or set the '
+                'country of the contact or of your company.')
+        return to_e164(number)
 
     @api.model
     def originate_call(self, number, res_model=None, res_id=None, user=None,
@@ -297,9 +328,17 @@ class Settings(models.Model):
         if whatsapp_call:
             raise ValidationError(
                 'WhatsApp calls are not supported by the Vonage module!')
-        number = strip_number(number)
-        if len(number) > MAX_EXTEN_LEN:
-            number = '+{}'.format(number)
+        dialed = re.sub(r'[\s().\-]', '', number) if isinstance(number, str) else ''
+        if not strip_number(dialed):
+            raise ValidationError('Enter a phone number to call.')
+        short = len(strip_number(dialed)) <= MAX_EXTEN_LEN
+        if short:
+            dialed = dialed.lstrip('+')
+        # Extension 0100 is not extension 100, and extensions can be longer
+        # than MAX_EXTEN_LEN.
+        exten = self.env['connect.vonage.exten']
+        if short or dialed.isdecimal():
+            exten = exten.search([('number', '=', dialed)], limit=1)
         partner_id = False
         obj = self.env[res_model].browse(res_id) if res_model and res_id else False
         if res_model == 'res.partner' and obj:
@@ -308,6 +347,13 @@ class Settings(models.Model):
             partner_id = obj.partner_id.id
         elif obj and hasattr(obj, 'partner') and obj.partner:
             partner_id = obj.partner.id
+        if exten:
+            number = exten.number
+        elif short:
+            number = strip_number(dialed)
+        else:
+            number = self._vonage_dial_number(
+                dialed, self.env['res.partner'].browse(partner_id or []))
         if not user:
             user = self.env.user
         if not user.connect_user:
@@ -324,10 +370,8 @@ class Settings(models.Model):
         if not callerId:
             raise ValidationError(
                 'You must configure a default number for caller ID!')
-        exten = self.env['connect.vonage.exten'].search(
-            [('number', '=', number)], limit=1)
         if exten:
-            ncco = exten.sudo().render()
+            ncco = exten.sudo()._render()
         else:
             call_duration_limit = int(
                 self.sudo().get_param('call_duration_limit'))
@@ -362,7 +406,19 @@ class Settings(models.Model):
             'event_method': 'POST',
         }
         debug(self, 'Originate NCCO: {}'.format(ncco))
-        response = self.vonage_create_call(payload)
+        try:
+            response = self._vonage_create_call(payload)
+        except ValidationError:
+            raise
+        except Exception as e:
+            logger.exception('Vonage call error:')
+            raise ValidationError(format_connect_response(e))
+        # Events of this call can arrive before the channel is committed. Hold
+        # the lock of the webhook controller, so they wait and find it.
+        self.env.cr.execute(
+            'SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))',
+            ('connect_vonage.webhook',
+             response.get('conversation_uuid') or response['uuid']))
         self.env['connect.channel'].sudo().create({
             'sid': response['uuid'],
             'conversation_uuid': response.get('conversation_uuid'),
@@ -374,22 +430,26 @@ class Settings(models.Model):
             'caller': callerId,
         })
 
-    def write(self, vals):
-        if self.env.context.get('skip_protected_fields'):
-            return super(Settings, self).write(vals)
-        res = super(Settings, self).write(vals)
+    @api.model
+    def _drop_masked_secrets(self, vals):
+        # A placeholder must not replace the secret it stands for.
+        return {
+            name: value for name, value in super()._drop_masked_secrets(vals).items()
+            if not (name in VONAGE_PROTECTED_FIELDS and value
+                    and not value.strip('*'))
+        }
+
+    def _store_protected_fields(self, vals):
+        super()._store_protected_fields(vals)
         changed_fields = {}
         for field_name in VONAGE_PROTECTED_FIELDS:
-            if vals.get(field_name):
-                changed_fields.update({
-                    field_name.replace('display_', ''): vals.get(field_name),
-                    field_name: '*' * len(vals.get(field_name)),
-                })
+            if field_name in vals:
+                # An emptied field removes the stored secret.
+                value = (vals[field_name] or '').strip() or False
+                changed_fields[field_name.replace('display_', '', 1)] = value
+                changed_fields[field_name] = '*' * len(value) if value else False
         if changed_fields:
+            # The caller was authorized on the display fields. Only the
+            # matching secrets need elevated access.
             self.with_context(
                 skip_protected_fields=True).sudo().write(changed_fields)
-        if release.version_info[0] >= 17:
-            self.env.registry.clear_cache()
-        else:
-            self.clear_caches()
-        return res

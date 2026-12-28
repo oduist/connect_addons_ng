@@ -4,10 +4,10 @@ import {ConnectBrand} from "@connect/components/brand/brand"
 import { loadAssets } from "@web/core/assets";
 const loadJS = url => loadAssets({jsLibs: [url]});
 import {useService} from "@web/core/utils/hooks"
-import {Calls} from "@connect_vonage/components/phone/calls/calls"
+import {Calls} from "@connect/components/calls/calls"
 import {Favorites} from "@connect_vonage/components/phone/favorites/favorites"
 import {Contacts} from "@connect_vonage/components/phone/contacts/contacts"
-import {dialTone, setFocus} from "@connect_vonage/js/utils"
+import {dialNumber, setFocus} from "@connect_vonage/js/utils"
 const { Component } = owl;
 const { useState } = owl.hooks;
 const { useRef } = owl.hooks;
@@ -16,6 +16,9 @@ const { onMounted } = owl.hooks;
 import {user} from "@connect/utils/client"
 
 const uid = user.userId
+
+// How long to wait before asking Odoo again for a token it could not give.
+const TOKEN_RETRY_MS = 30000
 
 // Thin adapter exposing a Twilio-Device-like session API on top of a
 // Vonage Client SDK call, so the phone logic ported from connect_twilio
@@ -59,9 +62,15 @@ class VonageSession {
 
     accept() {
         this.client.answer(this.callId).then(() => {
-            this._markAccepted()
+            if (this.ended) {
+                // Ended while the SDK was still answering.
+                this._hangup()
+            } else {
+                this._markAccepted()
+            }
         }).catch((e) => {
             console.error('Vonage answer error:', e)
+            if (!this.ended) this._emit('error', e)
             this._remoteEnd(e)
         })
     }
@@ -71,28 +80,30 @@ class VonageSession {
         this._remoteEnd()
     }
 
+    // Ends locally at once: callHangup may never come if the hangup fails.
     disconnect() {
+        this._hangup()
+        this._remoteEnd()
+    }
+
+    _hangup() {
         this.client.hangup(this.callId).catch((e) => console.warn(e))
     }
 
     mute(flag = true) {
-        if (flag) {
-            this.client.mute(this.callId)
-        } else {
-            this.client.unmute(this.callId)
-        }
+        return flag ? this.client.mute(this.callId) : this.client.unmute(this.callId)
     }
 
     unmute() {
-        this.client.unmute(this.callId)
+        return this.client.unmute(this.callId)
     }
 
     sendDigits(key) {
-        this.client.sendDTMF(this.callId, key)
+        this.sendDTMF(key)
     }
 
     sendDTMF(sequence) {
-        this.client.sendDTMF(this.callId, sequence)
+        this.client.sendDTMF(this.callId, sequence).catch((e) => console.warn('Vonage DTMF error:', e))
     }
 
     refer(destination) {
@@ -191,7 +202,14 @@ export class Phone extends Component {
         this.sipRegistered = false
         this.lastActiveTab = this.tabs.phone
         this.session = null
+        // Identity of the outgoing dial whose serverCall() has not resolved yet.
+        this.pendingDial = null
+        // Identity of the lookup that may name the party on screen.
+        this.partnerLookup = null
+        this.endCallTimer = null
         this.userAgent = null
+        // True while the SDK session is known to be gone.
+        this.sessionLost = false
         this.call_id = null
         this.call_popup_is_enabled = false
         this.call_popup_is_sticky = false
@@ -442,7 +460,12 @@ export class Phone extends Component {
     }
 
     async _busPhoneHangUp() {
-        await this._onClickEndCall()
+        // A call that is still ringing in can only be rejected.
+        if (this.state.inIncoming) {
+            await this._onClickRejectIncoming()
+        } else {
+            await this._onClickEndCall()
+        }
     }
 
     async _busPhoneMakeForward(phoneNumber) {
@@ -458,12 +481,33 @@ export class Phone extends Component {
     }
 
     async prepareCall(props) {
-        if (!this.state.inCall) {
-            this.state.isContactList = false
-            this.state.callPhoneNumber = props.phone
-            await this.searchPartner(props.phone)
-            this.makeCall(props)
+        const phone = dialNumber(props.phone)
+        if (!phone) {
+            this.notification.add('There is no number to call. Pick a contact or enter a number.',
+                {title: 'Connect', type: 'warning'})
+            return
         }
+        if (this._isBusy()) return
+        this.state.isContactList = false
+        this.state.callPhoneNumber = phone
+        try {
+            await this.searchPartner(phone)
+        } catch (e) {
+            // The name is a nicety; a failed lookup must not block the call.
+            console.warn('Contact lookup failed:', e)
+        }
+        // Another call can start during the lookup.
+        if (this._isBusy()) return
+        if (this.state.callerId.phoneNumber !== phone) {
+            this.partnerLookup = null
+            this.state.isPartner = false
+            this.state.callerId = {phoneNumber: phone}
+        }
+        await this.makeCall({...props, phone})
+    }
+
+    _isBusy() {
+        return Boolean(this.state.inCall || this.session || this.pendingDial)
     }
 
     async setCallStatus(status) {
@@ -472,50 +516,57 @@ export class Phone extends Component {
     }
 
     async updateToken() {
-        const now = (new Date()).getTime()
-        if (now - this.lastTokenRefresh < 10000) {
+        const elapsed = Date.now() - this.lastTokenRefresh
+        if (elapsed < 10000) {
+            // Postpone, do not drop: nothing else would reconnect the phone.
+            this._scheduleTokenUpdate(10000 - elapsed)
             return
         }
-        this.lastTokenRefresh = now
-        const token_data = await this.orm.call('connect.user', 'vonage_get_client_token')
-        if (token_data.token) {
-            this.token = token_data.token
-            this.tokenTtl = token_data.ttl || this.tokenTtl
-            if (this.userAgent && typeof this.userAgent.refreshSession === 'function') {
-                try {
-                    await this.userAgent.refreshSession(this.token)
-                    this.sipRegistered = true
-                    this._scheduleTokenRefresh()
-                    return
-                } catch (e) {
-                    console.warn('refreshSession failed, re-creating session:', e)
-                }
-            }
-            // No in-place refresh available: re-create the session.
-            if (this.userAgent && typeof this.userAgent.deleteSession === 'function') {
-                try {
-                    await this.userAgent.deleteSession()
-                } catch (e) {
-                    console.warn(e)
-                }
-            }
-            this.initUserAgent()
+        this.lastTokenRefresh = Date.now()
+        let token_data
+        try {
+            token_data = await this.orm.call('connect.user', 'vonage_get_client_token')
+        } catch (e) {
+            console.warn('Could not renew the Vonage token, retrying:', e)
+            this._scheduleTokenUpdate(TOKEN_RETRY_MS)
+            return
         }
+        if (!token_data.token) {
+            console.warn('Vonage returned no web phone token:', token_data.error || 'the phone is disabled')
+            return
+        }
+        this.token = token_data.token
+        this.tokenTtl = token_data.ttl || this.tokenTtl
+        const client = this.userAgent
+        try {
+            await client.refreshSession(this.token)
+            this.sessionLost = false
+            this.sipRegistered = true
+            this._scheduleTokenRefresh()
+            return
+        } catch (e) {
+            console.warn('refreshSession failed:', e)
+        }
+        if (!this.sessionLost && (this.session || this.pendingDial)) {
+            // The call still works. A new session would drop it.
+            this._scheduleTokenUpdate(TOKEN_RETRY_MS)
+            return
+        }
+        // No in-place refresh available: re-create the session. The old
+        // client no longer reports events, so its call has to end here.
+        this.session?.disconnect()
+        this.initUserAgent()
+        client.deleteSession().catch((e) => console.warn(e))
     }
 
     _scheduleTokenRefresh() {
         // Session tokens hard-expire (1h TTL): refresh proactively at ~80%.
-        if (this.tokenRefreshTimer) {
-            clearTimeout(this.tokenRefreshTimer)
-            this.tokenRefreshTimer = null
-        }
-        if (!this.tokenTtl) {
-            return
-        }
-        this.tokenRefreshTimer = setTimeout(() => {
-            this.lastTokenRefresh = 0
-            this.updateToken().then()
-        }, Math.floor(this.tokenTtl * 1000 * 0.8))
+        this._scheduleTokenUpdate(Math.floor(this.tokenTtl * 1000 * 0.8))
+    }
+
+    _scheduleTokenUpdate(delay) {
+        clearTimeout(this.tokenRefreshTimer)
+        this.tokenRefreshTimer = setTimeout(() => this.updateToken(), delay)
     }
 
     initUserAgent() {
@@ -528,27 +579,37 @@ export class Phone extends Component {
             console.error('Vonage Client SDK is not loaded')
             return
         }
-        self.userAgent = new api.VonageClient()
+        const client = self.userAgent = new api.VonageClient()
+        // A replaced client can still report events.
+        const isCurrent = () => self.userAgent === client
 
-        self.userAgent.createSession(self.token).then((sessionId) => {
+        client.createSession(self.token).then((sessionId) => {
+            if (!isCurrent()) return
             console.log('Vonage session created:', sessionId)
+            self.sessionLost = false
             self.sipRegistered = true
         }).catch((e) => {
             console.error('Vonage createSession error:', e)
+            if (!isCurrent()) return
+            self.sessionLost = true
             self.sipRegistered = false
+            self._scheduleTokenUpdate(TOKEN_RETRY_MS)
         })
 
         self.userAgent.on('sessionError', (reason) => {
             console.warn('Vonage session error:', reason)
+            if (!isCurrent()) return
+            self.sessionLost = true
             self.sipRegistered = false
-            self.updateToken().then()
+            self.updateToken()
         })
 
         self.userAgent.on('callInvite', (callId, from, channelType) => {
-            if (self.session === null) {
+            if (!isCurrent()) return
+            if (self.session === null && !self.pendingDial) {
                 self._handleIncoming(callId, from).then()
             } else {
-                self.userAgent.reject(callId).catch((e) => console.warn(e))
+                client.reject(callId).catch((e) => console.warn(e))
             }
         })
 
@@ -600,6 +661,8 @@ export class Phone extends Component {
             self.state.isContactList = false
             let phoneNumber = session.customParameters.get('From')
             phoneNumber = phoneNumber ? phoneNumber : session.parameters.From
+            // Vonage sends bare digits. Contacts are matched and created in E.164.
+            phoneNumber = dialNumber(phoneNumber) || phoneNumber
             const callCallerName = session.customParameters.get('CallerName')
             const callPartnerId = session.customParameters.get('Partner')
             const autoAnswer = session.customParameters.get('autoAnswer')
@@ -618,47 +681,13 @@ export class Phone extends Component {
             session.on("accept", async function (data) {
                 // console.log('incoming -> accept: ', data)
                 self._stopRingtone()
-                self.createCallCounter(phoneNumber)
+                self.createCallCounter()
                 self.state.phone_status = self.status.accepted
                 await self.setCallStatus("Answered")
             })
-            session.on("disconnect", async function (data) {
-                // console.log('incoming -> ended: ', data)
-                self._stopRingtone()
-                self.state.phone_status = self.status.ended
-                await self.setCallStatus("Canceled")
-                await self.endCall()
-                self.session = null
-                if (self.suppressBroadcastChannel) {
-                    self.suppressBroadcastChannel = false
-                } else {
-                    self.bc.postMessage({event: "tbcEndCall"})
-                }
-            })
-            session.on("cancel", async function (data) {
-                // console.log('incoming -> failed: ', data)
-                self._stopRingtone()
-                self.state.phone_status = self.status.ended
-                await self.setCallStatus("Canceled")
-                const index = self.sipSessions.indexOf(self.id)
-                self.sipSessions.splice(index, 1)
-                const params = {id: self.id, action: 'pop'}
-                self.bc.postMessage({event: 'tbcSipSession', params})
-                self.session = null
-                await self.endCall()
-            })
-            session.on("reject", async function (data) {
-                // console.log('incoming -> reject')
-                self._stopRingtone()
-                self.state.phone_status = self.status.ended
-                await self.setCallStatus("Rejected")
-                const index = self.sipSessions.indexOf(self.id)
-                self.sipSessions.splice(index, 1)
-                const params = {id: self.id, action: 'pop'}
-                self.bc.postMessage({event: 'tbcSipSession', params})
-                self.session = null
-                await self.endCall()
-            })
+            session.on("disconnect", () => self._onSessionEnded(session, "Canceled"))
+            session.on("cancel", () => self._onSessionEnded(session, "Canceled"))
+            session.on("error", () => self._notifyMicrophone())
 
             self.state.callPhoneNumber = phoneNumber
 
@@ -708,6 +737,8 @@ export class Phone extends Component {
         // ringtone option); the mute preference applies immediately.
         if (this.state.isSoundMute) {
             this._stopRingtone()
+        } else if (this.state.inIncoming) {
+            this._playRingtone()
         }
     }
 
@@ -722,10 +753,7 @@ export class Phone extends Component {
 
     async makeCall(props) {
         const self = this
-        let phoneNumber = props.phone
-        if (phoneNumber.length > 8 && phoneNumber[0] !== '+') {
-            phoneNumber = `+${phoneNumber}`
-        }
+        const phoneNumber = dialNumber(props.phone)
         self.startCall()
 
         const syncParams = self.getJsonCallData()
@@ -735,59 +763,66 @@ export class Phone extends Component {
         // this custom data; connect.user.vonage_on_client_call builds the
         // outbound NCCO (ADR-149).
         const attempt = self.pendingDial = {}
+        const client = self.userAgent
         let callId
         try {
-            callId = await self.userAgent.serverCall(
+            callId = await client.serverCall(
                 {to: phoneNumber.replace('+', '')})
         } catch (e) {
             if (self.pendingDial !== attempt) return
             console.error('Vonage serverCall error:', e)
+            self.notification.add('The call could not be started. Check the microphone and connection, then try again.',
+                {title: 'Connect', type: 'danger'})
             self.state.phone_status = self.status.ended
             await self.endCall()
             return
         }
-        if (self.pendingDial !== attempt || self.session) {
-            await self.userAgent.hangup(callId).catch((error) => console.warn(error))
+        if (self.pendingDial !== attempt) {
+            await client.hangup(callId).catch((error) => console.warn(error))
             return
         }
         self.pendingDial = null
-        self.session = new VonageSession(self.userAgent, callId, phoneNumber)
+        const session = self.session = new VonageSession(client, callId, phoneNumber)
 
-        self.session.on("accept", async function () {
+        session.on("accept", async function () {
             // console.log('outgoing -> accepted: ', data)
-            self.createCallCounter(phoneNumber)
+            self.createCallCounter()
             self.state.phone_status = self.status.accepted
             await self.setCallStatus("Answered")
             const params = self.getJsonCallData()
             self.bc.postMessage({event: "tbcAnswerCall", params})
         })
-        self.session.on("disconnect", async function () {
-            // console.log('outgoing -> ended: ', data)
-            self.state.phone_status = self.status.ended
-            await self.setCallStatus('Disconnect')
-            await self.endCall()
-            self.session = null
-            if (self.suppressBroadcastChannel) {
-                self.suppressBroadcastChannel = false
-            } else {
-                self.bc.postMessage({event: "tbcEndCall"})
-            }
-        })
-        self.session.on("cancel", async function () {
-            // console.log('outgoing -> ended: ', data)
-            self.state.phone_status = self.status.ended
-            await self.setCallStatus('Cancel')
-            await self.endCall()
-            self.session = null
-            if (self.suppressBroadcastChannel) {
-                self.suppressBroadcastChannel = false
-            } else {
-                self.bc.postMessage({event: "tbcEndCall"})
-            }
-        })
+        session.on("disconnect", () => self._onSessionEnded(session, "Disconnect"))
+        session.on("cancel", () => self._onSessionEnded(session, "Cancel"))
+    }
+
+    /**
+     * Release the call before anything else, so a late SDK event for it
+     * cannot end the next call and the phone can ring again at once.
+     */
+    async _onSessionEnded(session, status) {
+        if (this.session !== session) return
+        this.session = null
+        this._stopRingtone()
+        this.state.phone_status = this.status.ended
+        this.bc.postMessage({event: 'tbcSipSession', params: {id: this.id, action: 'pop'}})
+        if (this.suppressBroadcastChannel) {
+            this.suppressBroadcastChannel = false
+        } else {
+            this.bc.postMessage({event: "tbcEndCall"})
+        }
+        this.setCallStatus(status)
+        await this.endCall()
+    }
+
+    _notifyMicrophone() {
+        this.notification.add('The call could not be answered. Check the microphone and connection.',
+            {title: 'Connect', type: 'danger'})
     }
 
     startCall() {
+        // The previous call's delayed reset must not end this one on screen.
+        clearTimeout(this.endCallTimer)
         this.state.inCall = true
         this.state.isDialingPanel = true
         this.state.isContacts = false
@@ -795,11 +830,12 @@ export class Phone extends Component {
         this.state.isCalls = false
         this.state.isDisplay = true
         this.state.isKeypad = false
-        this.bus.trigger('busTrayState', {isDisplay: this.state.isDisplay, inCall: this.state.inCall})
+        this.bus.trigger('busTraySetState', {isDisplay: this.state.isDisplay, inCall: this.state.inCall})
     }
 
     async endCall() {
         this.pendingDial = null
+        this.partnerLookup = null
         this.state.isDisplay = this.state.isDisplayLastState
         this.state.isContactList = false
         this.state.isDialingPanel = false
@@ -818,13 +854,15 @@ export class Phone extends Component {
         this.state.phoneNumber = ''
         this.state.xPhoneInfoDisplay = ''
         this.phoneInput.el.value = this.state.phoneNumber
-        this.bus.trigger('busTrayState', {isDisplay: this.state.isDisplay, inCall: this.state.inCall})
+        // state.inCall only drops 100ms from now; the tray must not wait for it.
+        this.bus.trigger('busTraySetState', {isDisplay: this.state.isDisplay, inCall: false})
         this.state.activeTab = this.lastActiveTab
         if (this.lastActiveTab === this.tabs.calls) {
             this.getCalls()
         }
         const self = this
-        setTimeout(() => self.state.inCall = false, 100)
+        clearTimeout(this.endCallTimer)
+        this.endCallTimer = setTimeout(() => self.state.inCall = false, 100)
 
         this.destroyCallCounter()
         this.sipSessions = []
@@ -844,16 +882,22 @@ export class Phone extends Component {
     }
 
     async searchPartner(phoneNumber) {
+        // Only the latest lookup may name the party on screen.
+        const lookup = this.partnerLookup = {}
         const partner = await this.getPartner(phoneNumber)
+        if (this.partnerLookup !== lookup) return partner
         if (partner) {
             this.state.isPartner = true
             this.state.callerId = this.computePartnerData(partner, phoneNumber)
         } else {
-            this.state.isPartner = false
             const pbxUser = await this.getUser(phoneNumber)
+            if (this.partnerLookup !== lookup) return partner
             if (pbxUser) {
+                // A colleague already has a contact to open.
                 this.state.callerId = this.computeUserData(pbxUser, phoneNumber)
+                this.state.isPartner = !!this.state.callerId.partnerId
             } else {
+                this.state.isPartner = false
                 this.state.callerId = {phoneNumber}
             }
         }
@@ -889,7 +933,7 @@ export class Phone extends Component {
 
     computeUserData(user, phoneNumber) {
         return {
-            partnerId: user.id,
+            partnerId: user.partner_id || false,
             partnerName: user.name,
             partnerIconUrl: this.computeUserIconUrl(user.user[0]),
             phoneNumber: phoneNumber,
@@ -900,15 +944,14 @@ export class Phone extends Component {
         return `/web/image?model=res.users&field=avatar_128&id=${userId}`
     }
 
-    createCallCounter(phoneNumber) {
+    createCallCounter() {
         const self = this
+        clearInterval(self.callDurationTimerInstance)
         self.callDuration = 0
         self.state.callDurationTime = '00:00:00'
         self.callDurationTimerInstance = setInterval(() => {
             self.callDuration += 1
-            if (self.state.callerId.phoneNumber === phoneNumber) {
-                self.state.callDurationTime = new Date((self.callDuration) * 1000).toISOString().substring(11, 19)
-            }
+            self.state.callDurationTime = new Date((self.callDuration) * 1000).toISOString().substring(11, 19)
         }, 1000)
     }
 
@@ -929,6 +972,7 @@ export class Phone extends Component {
                 this.state.isKeypad = false
                 this.state.isDialingPanel = true
                 this.state.isContacts = false
+                this.state.isFavorites = false
                 this.state.isCalls = false
                 this.state.activeTab = this.tabs.phone
                 this.bus.trigger('busTraySetState', {isDisplay: this.state.isDisplay, inCall: this.state.inCall})
@@ -945,14 +989,13 @@ export class Phone extends Component {
     }
 
     _onClickMakeCall(ev) {
-        if (this.state.phoneNumber) {
-            this.state.callPhoneNumber = this.state.phoneNumber.replace(/\(|\)|-| /gm, '')
+        const phone = this.state.phoneNumber
+        // Keep a name search in the field; prepareCall() explains the problem.
+        if (dialNumber(phone) && !this._isBusy()) {
             this.state.phoneNumber = ''
-            this.phoneInput.el.value = this.state.phoneNumber
-            this.prepareCall({phone: this.state.callPhoneNumber})
-        } else {
-            this.notify("The phone call has no number!", {sticky: false})
+            this.phoneInput.el.value = ''
         }
+        this.prepareCall({phone})
     }
 
     _onClickContactCall(phoneNumber) {
@@ -1016,6 +1059,7 @@ export class Phone extends Component {
         this.state.isTransfer = false
         this.state.isForward = false
         this.state.isCalls = false
+        this.state.isFavorites = false
         this.state.isKeypad = false
         this.state.isDialingPanel = true
     }
@@ -1026,8 +1070,12 @@ export class Phone extends Component {
         this.state.isTransfer = false
         this.state.isForward = false
         this.state.isCalls = false
+        this.state.isFavorites = false
         this.state.isKeypad = true
         this.state.isDialingPanel = false
+        // The field now holds the tones of this call, not the last search.
+        this.state.phoneNumber = ''
+        this.phoneInput.el.value = ''
         setFocus(this.phoneInput.el)
     }
 
@@ -1051,15 +1099,22 @@ export class Phone extends Component {
         this.bus.trigger('busContactSetState', {isForward: true, isContactMode: true})
     }
 
-    _onClickMicrophoneMute(ev) {
-        if (this.session) {
-            if (this.state.isMicrophoneMute) {
-                this.session.mute(false)
-            } else {
-                this.session.mute(true)
+    async _onClickMicrophoneMute(ev) {
+        const session = this.session
+        const mute = !this.state.isMicrophoneMute
+        if (session) {
+            try {
+                await session.mute(mute)
+            } catch (e) {
+                // Never show a muted microphone that still transmits.
+                console.warn('Vonage mute error:', e)
+                this.notification.add(`The microphone could not be ${mute ? 'muted' : 'unmuted'}.`,
+                    {title: 'Connect', type: 'danger'})
+                return
             }
+            if (this.session !== session) return
         }
-        this.state.isMicrophoneMute = !this.state.isMicrophoneMute
+        this.state.isMicrophoneMute = mute
         this.bc.postMessage({event: "tbcMicrophoneMute", params: {mute: this.state.isMicrophoneMute}})
     }
 
@@ -1073,18 +1128,21 @@ export class Phone extends Component {
 
     async _onClickEndCall(ev) {
         if (this.session) {
+            // Runs _onSessionEnded(), which resets the panel.
             this.suppressBroadcastChannel = true
             this.session.disconnect()
+        } else {
+            this.state.phone_status = this.status.ended
+            await this.endCall()
         }
         this.bc.postMessage({event: "tbcEndCall"})
-        this.state.phone_status = this.status.ended
-        await this.endCall()
         if (this.lastActiveTab === this.tabs.phone) {
             setFocus(this.phoneInput.el)
         }
     }
 
     _onClickAcceptIncoming(ev) {
+        this._stopRingtone()
         if (this.session) {
             this.session.accept()
         }
@@ -1099,10 +1157,10 @@ export class Phone extends Component {
         if (this.session) {
             this.suppressBroadcastChannel = true
             this.session.reject()
+        } else {
+            await this.endCall()
         }
         this.bc.postMessage({event: "tbcEndCall"})
-        this.state.inIncoming = false
-        await this.endCall()
         if (this.lastActiveTab === this.tabs.phone) {
             setFocus(this.phoneInput.el)
         }
@@ -1139,26 +1197,31 @@ export class Phone extends Component {
 
     sendDTMF(key) {
         const validDTMF = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '#']
-        if (validDTMF.includes(key)) {
-            // dialTone(key)
+        // No session yet while the SDK is still setting up an outgoing call.
+        if (this.session && validDTMF.includes(key)) {
             this.session.sendDigits(key)
         }
     }
 
 
     _onEnterPhoneNumber(ev) {
-        if (this.state.inCall) {
-            this.sendDTMF(ev.key)
-        } else {
-            if (ev.key === "Enter") {
-                this._onClickMakeCall()
-            } else {
-                this.state.phoneNumber = this.phoneInput.el.value
-                this.state.isContactList = this.state.phoneNumber !== ''
-                this.bus.trigger('busContactSetState', {isContact: true})
-                this.bus.trigger('busContactSearchQuery', {searchQuery: this.phoneInput.el.value})
-            }
+        if (!this.state.inCall && ev.key === "Enter") {
+            this._onClickMakeCall()
         }
+    }
+
+    /** `input`, not `keyup`: a mouse paste or autofill presses no key. */
+    _onInputPhoneNumber(ev) {
+        this.state.phoneNumber = this.phoneInput.el.value
+        if (this.state.inCall) {
+            // The typed character, not the released key: letting go of Shift
+            // first turns "#" into "3", and Android names no key at all.
+            for (const key of ev.data || '') this.sendDTMF(key)
+            return
+        }
+        this.state.isContactList = this.state.phoneNumber !== ''
+        this.bus.trigger('busContactSetState', {isContact: true})
+        this.bus.trigger('busContactSearchQuery', {searchQuery: this.state.phoneNumber})
     }
 
     _createPartner() {
