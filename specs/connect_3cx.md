@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect 3CX
 - **Technical:** `connect_3cx`
-- **Version:** 20.0.1.0.5
+- **Version:** 20.0.1.0.6
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -243,7 +243,7 @@ writing the moment the admin disables the tier):
   matched to the channel by `threecx_callid`. The published XAPI has no
   call id on recordings, so otherwise the answered agent channel with the
   same extension and external number that was connected at `start_time`
-  is used. The recording's own start and end time give its duration, else
+  is used; withheld numbers match each other. The recording's own start and end time give its duration, else
   the channel does (orphan `call_sid` `3cxrec-<recid>` without a match); **no** `skip_transcription` — this is
   real audio, core transcription applies;
 - `POST /3cx/webhook/heartbeat` — agent status stamps.
