@@ -296,6 +296,11 @@ class ThreeCXWebhooksController(http.Controller):
             # The journal arrives after hangup.
             Call.process_call_event(
                 channel, started_at=_dt_from_millis(start_millis))
+        answered = _dt_from_millis(
+            _to_int(payload.get('established_utc_millis')))
+        if status == 'completed' and answered:
+            # The agent can upload the recording of a call it did not see.
+            channel.sudo().threecx_answered = answered
 
         cls._maybe_create_recording(channel, payload, sid, start_millis)
 
@@ -600,8 +605,8 @@ class ThreeCXWebhooksController(http.Controller):
 
     @classmethod
     def _find_recorded_channel(cls, params, start_time):
-        """The answered agent-created channel of the same extension and
-        external number that was connected when the recording started."""
+        """The answered 3CX channel of the same extension and external
+        number that was connected when the recording started."""
         caller = _clean(params.get('caller'))
         called = _clean(params.get('called'))
         caller_ext = _clean(params.get('from_dn')) or caller
@@ -627,7 +632,6 @@ class ThreeCXWebhooksController(http.Controller):
 
         # On-demand recordings can start long after the answer.
         candidates = cls._webhook_sudo('connect.channel').search([
-            ('sid', 'like', '3cxcc-%'),
             ('threecx_answered', '>=', start_time - timedelta(days=1)),
             ('threecx_answered', '<=', start_time + slack),
         ], order='id desc').filtered(matches)
@@ -643,7 +647,7 @@ class ThreeCXWebhooksController(http.Controller):
 
         The filename is ``<recid>.<ext>``; call metadata (callid,
         numbers, start and end time) arrives as query parameters and is
-        matched to the agent-created channel by ``threecx_callid``, or by
+        matched to the channel by ``threecx_callid``, or by
         numbers and time: the published XAPI has no call id on
         recordings. Unlike the phase-1 URL references, this carries real audio, so core
         transcription applies (no skip_transcription).

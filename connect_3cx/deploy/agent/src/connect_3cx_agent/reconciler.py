@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import Awaitable, Callable
 
 from .config import (
@@ -135,6 +136,7 @@ class Reconciler:
             if info is not None and info.last_seen is None \
                     and same_call(info.state, participant) and (
                         not status or status == info.state.get("status")):
+                info.confirmed_at = time.time()
                 continue
             await self.handler.handle_message({
                 "event": {"event_type": EVENT_UPSERT, "entity": entity},
