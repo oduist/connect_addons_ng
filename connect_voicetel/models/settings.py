@@ -318,7 +318,8 @@ class Settings(models.Model):
             # with an AccessError on connect.user.
             # A call flow answers with a response object, not with text.
             voiceml = str(exten.sudo().render(
-                request={'Caller': callerId, 'Called': number}))
+                request={'Caller': callerId, 'Called': number,
+                         'Direction': 'outbound-api'}))
         else:
             callerId = pbx_user._voicetel_outgoing_number()
             if not callerId:
