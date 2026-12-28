@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -47,6 +48,7 @@ logger = logging.getLogger(__name__)
 
 # A speech service that fails must not keep the caller from a human.
 SPEECH_TIMEOUT = 30.0
+DEEPGRAM_RETRY_DELAY = 1.0
 
 
 @dataclass
@@ -132,6 +134,30 @@ def _deepgram_language(code: str) -> Language:
     return _language(code if code in DEEPGRAM_REGIONAL else code.split('-')[0])
 
 
+def _pace_reconnects(stt: DeepgramSTTService):
+    """Wait after a failed connection before the next attempt.
+
+    Pipecat retries in a tight loop. A rejected key or a network failure would
+    flood Deepgram and the log, and slow down the other calls of this process.
+    """
+    listen = stt._client.listen.v1
+    connect = listen.connect
+    failed = False
+
+    @asynccontextmanager
+    async def paced_connect(**kwargs):
+        nonlocal failed
+        if failed:
+            await asyncio.sleep(DEEPGRAM_RETRY_DELAY)
+        failed = True
+        async with connect(**kwargs) as connection:
+            failed = False
+            yield connection
+
+    listen.connect = paced_connect
+    return stt
+
+
 def _build_stt(config: dict[str, Any]):
     item = config['stt']
     language = _language(config['language'])
@@ -143,14 +169,14 @@ def _build_stt(config: dict[str, Any]):
             ),
         )
     if item['provider'] == 'deepgram':
-        return DeepgramSTTService(
+        return _pace_reconnects(DeepgramSTTService(
             api_key=item['api_key'], sample_rate=16000,
             settings=DeepgramSTTService.Settings(
                 model=item['model'], language=_deepgram_language(config['language']),
                 smart_format=False, endpointing=300,
                 utterance_end_ms=1000,
             ),
-        )
+        ))
     raise ValueError('Unsupported STT provider: {}'.format(item['provider']))
 
 
