@@ -118,6 +118,19 @@ class TestBirdOriginate(BirdTestCommon):
         payload = mock.calls_to('POST', '/voice/calls')[0]['payload']
         self.assertEqual(self._destination(payload), '+31612345678')
 
+    def test_originate_keeps_the_called_contact(self):
+        partners = self.env['res.partner'].create([
+            {'name': name, 'phone': '+31612345670'} for name in ('First', 'Second')])
+        for partner in partners:
+            sid = 'call-shared-%s' % partner.id
+            with patch_bird_request(BirdApiMock(default={'id': sid})):
+                self.env['connect.settings'].originate_call(
+                    partner.phone, res_model='res.partner', res_id=partner.id,
+                    user=self.connect_user.user)
+            channel = self.env['connect.channel'].search([('sid', '=', sid)])
+            self.assertEqual(channel.partner, partner)
+            self.assertEqual(channel.call.partner, partner)
+
     def test_originate_rejects_empty_number_and_missing_id(self):
         user = self.connect_user.user
         mock = BirdApiMock(default={})
