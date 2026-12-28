@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Sale
 - **Technical:** `connect_sale`
-- **Version:** 19.0.1.0.1
+- **Version:** 19.0.1.0.5
 - **Depends:** `connect`, `sale`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -42,7 +42,8 @@ Links calls to sale orders.
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `sale_order` | Many2one → `sale.order` | `ondelete='set null'`, tracked |
+| `sale_order` | Many2one → `sale.order` | `ondelete='set null'`, tracked; must belong to the call's routing company, if set |
+| `sale_order_unlinked` | Boolean | Set by `write()` when the order is cleared, reset when one is linked. Stops automatic relinking |
 | `ref` | Reference (selection_add) | Adds `sale.order` as a `ref` option |
 
 **Additional Methods:**
@@ -60,18 +61,21 @@ Links calls to sale orders.
 
 ```python
 if not call.sale_order and call.partner:
-    order = self.env['sale.order'].get_order_by_partner(call.partner)
+    order = call._find_open_sale_order()
     if order:
         call.sale_order = order
 ```
 
-The lookup is wrapped in
-a broad `try/except` so a lookup failure never breaks call ingestion.
+`_find_open_sale_order()` searches the call's routing company and returns nothing
+after an unlink. A broad `try/except` keeps a lookup failure from breaking call
+ingestion.
 
 **`create_sale_order_button()` behavior:** re-runs the same partner lookup as a
 fallback (in case the call was answered before a matching order existed and one was
-created meanwhile), then opens the sale order form. `default_partner_id` and
-`connect_call_id` travel in the action context; `sale.order.create()` reads
+created meanwhile), unless the order was unlinked, then opens the sale order form.
+For a new order only, `default_partner_id`, `connect_call_id` and, on a routed call,
+its company travel in the action context. An existing order opens without them: core
+assigns any contact created with `connect_call_id` to the call. `sale.order.create()` reads
 `connect_call_id` from context to back-link the new order onto the call (see below)
 — this is how a brand-new order created through the button ends up linked, not a
 direct field write from the button itself.
@@ -86,8 +90,8 @@ Extends sale orders with call tracking, partner lookup, and phone display.
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `connect_calls` | One2many → `connect.call` (field: `sale_order`) | All calls linked to this order |
-| `connect_calls_count` | Integer | Nonstored count under the viewer’s call record rules |
+| `connect_calls` | One2many → `connect.call` (field: `sale_order`) | All calls linked to this order; Connect users only |
+| `connect_calls_count` | Integer | Nonstored count under the viewer’s call record rules; Connect users only |
 | `partner_phone` | Char | `related='partner_id.phone'` — read-only display convenience on the order form/search |
 | `partner_mobile` | Char | `related='partner_id.mobile'` — same |
 
@@ -96,7 +100,7 @@ Extends sale orders with call tracking, partner lookup, and phone display.
 | Method | Description |
 |--------|-------------|
 | `_get_connect_calls_count()` | Group visible calls by linked record for this user |
-| `get_order_by_partner(partner)` | `@api.model` lookup: returns the most recent (`order='id desc'`, `limit=1`) order for `partner` whose `state` is `draft`, `sent`, or `sale` (i.e. still open — excludes `cancel` and, notably, does not special-case `done`/locked orders beyond the explicit whitelist); runs `.sudo()` |
+| `get_order_by_partner(partner)` | `@api.model` lookup: returns the most recent (`order='id desc'`, `limit=1`) order for `partner` whose `state` is `draft`, `sent`, or `sale` (i.e. still open — excludes `cancel` and, notably, does not special-case `done`/locked orders beyond the explicit whitelist). Runs with the caller's rights: sudo during call events, the user's own from the button |
 | `create()` | Override (`@api.model_create_multi`): if `connect_call_id` is present in context, back-links the first created order onto that call (`call.sale_order = recs[0]`) |
 
 `get_order_by_partner` returns an empty recordset (not `False`) on no match,
@@ -112,8 +116,8 @@ consistent with the ORM convention used across the other bridges' lookup helpers
 
 **Why read-only suffices:** `_match_call_records()` only sets `call.sale_order` — a
 field on `connect.call`, already writable by the webhook user through core security
-— it never creates or writes `sale.order` directly. `get_order_by_partner()` and
-`register_summary_to_rec()` both run with elevated rights (`.sudo()` /
+— it never creates or writes `sale.order` directly. During call events the order
+lookup and `register_summary_to_rec()` run with elevated rights (`.sudo()` /
 `with_user(SUPERUSER_ID)`), bypassing ACLs entirely. `create_sale_order_button()`
 and `unlink_sale_order()` run as the interactive Connect user (their own record
 rights on `sale.order`, granted separately through Sales' own security groups), not

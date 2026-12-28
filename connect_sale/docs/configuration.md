@@ -7,14 +7,17 @@ button, and the two shared settings that influence it.
 ## How sale orders are matched
 
 Matching runs inside `connect.call.process_call_event()` — the hook every provider
-calls when a call is created — right after the core has recorded the call and
+calls for each call event — right after the core has recorded the call and
 resolved its partner:
 
 1. If the call already has a linked order, nothing happens (a manual assignment is
-   never overwritten).
+   never overwritten). An order that somebody unlinked is not linked again.
 2. Otherwise, if the call has a **partner**, the module looks up that partner's most
    recent **open** order.
 3. If one is found, it is attached to the call's `sale_order` field.
+
+If the call is routed to a specific company, only that company's orders are matched.
+You cannot link an order of another company to such a call.
 
 An order counts as **open** when its state is **Quotation** (`draft`), **Quotation
 Sent** (`sent`), or **Sales Order** (`sale`). Cancelled orders are excluded. The
@@ -37,7 +40,8 @@ On the **Connect call form**:
   linked yet — first retries the partner lookup and then opens a new **New Sale
   Order** form pre-filled with the caller as customer. A brand-new order created
   this way is back-linked onto the call automatically (the call id travels in the
-  form context and `sale.order.create()` reads it).
+  form context and `sale.order.create()` reads it). After **Unlink**, the button
+  skips the lookup and opens a new order.
 
 The call list gains an optional `Sale Order` column (right of `Partner`).
 
