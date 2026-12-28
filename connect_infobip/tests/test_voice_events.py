@@ -295,6 +295,32 @@ class TestInfobipVoiceEvents(InfobipTestCommon):
         self.assertEqual(
             child_request['endpoint']['identity'], 'ib-voiceuser2')
 
+    def test_colleague_sees_who_calls(self):
+        """Click-to-call from a colleague's contact links that contact."""
+        target = self._create_connect_user('ib_voiceuser4', infobip_webrtc_enabled=True)
+        channel = self.env['connect.channel'].create({
+            'sid': 'agent-5', 'infobip_leg': True, 'status': 'in-progress',
+            'technical_direction': 'outbound-api', 'caller': '8401', 'called': '8402',
+            'caller_pbx_user': self.connect_user.id, 'caller_user': self.connect_user.user.id,
+            'partner': target.user.partner_id.id})
+        with patch(REQUESTS_PATH) as request:
+            request.return_value = make_response(json_data={'id': 'dlg-5'})
+            channel._infobip_start_user_ring(target)
+        custom = request.call_args.kwargs['json']['childCallRequest']['customData']
+        self.assertEqual(custom['CallerName'], self.connect_user.name)
+        self.assertEqual(custom['Partner'], str(self.connect_user.user.partner_id.id))
+
+    def test_formatted_forwarding_number_is_dialed(self):
+        self.number.with_context(skip_infobip_sync=True).write({
+            'destination': 'external', 'external_number': '+44 (0)20 7946-0018'})
+        with patch(REQUESTS_PATH) as request:
+            request.return_value = make_response(json_data={'id': 'dlg-1'})
+            self.env['connect.call']._on_infobip_voice_event(
+                call_received_event(), 'received')
+        self.assertEqual(
+            request.call_args.kwargs['json']['childCallRequest']['endpoint']['phoneNumber'],
+            '442079460018')
+
     def test_receive_and_terminal_replays_do_not_repeat_actions(self):
         Call = self.env['connect.call']
         with patch(REQUESTS_PATH) as request:
@@ -545,6 +571,71 @@ class TestInfobipVoiceEvents(InfobipTestCommon):
         self.assertEqual(request.call_args.kwargs['headers']['Accept'], '*/*')
         self.assertFalse(recording.infobip_download_pending)
         self.assertTrue(recording.recording_attachment)
+
+    def test_download_that_kills_the_worker_is_given_up(self):
+        Recording = self.env['connect.recording'].with_context(skip_transcription=True)
+        Recording.search([('infobip_download_pending', '=', True)]).infobip_download_pending = False
+        stuck, fresh = Recording.create([
+            {'sid': 'file-10', 'infobip_file_id': 'file-10', 'infobip_download_pending': True,
+             'infobip_download_attempts': 10},
+            {'sid': 'file-11', 'infobip_file_id': 'file-11', 'infobip_download_pending': True}])
+        requested = []
+
+        def download(method, url, **kwargs):
+            # The attempt is stored before the file is requested.
+            requested.append((url.rsplit('/', 1)[-1], fresh.infobip_download_attempts))
+            return make_response(content=b'RIFF')
+
+        with patch(REQUESTS_PATH, side_effect=download), patch.object(self.env.cr, 'commit'), \
+                self.assertLogs('odoo.addons.connect_infobip.models.recording', level='ERROR'):
+            Recording.infobip_fetch_pending()
+        self.assertEqual(requested, [('file-11', 1)])
+        self.assertFalse(stuck.infobip_download_pending)
+        self.assertTrue(fresh.recording_attachment)
+
+    def test_archived_user_is_not_called(self):
+        self.connect_user.active = False
+        channel = self.env['connect.channel'].create({
+            'sid': 'call-archived', 'infobip_leg': True, 'status': 'ringing',
+            'technical_direction': 'inbound', 'caller': '+15550002222'})
+        with patch(REQUESTS_PATH, return_value=make_response()) as request:
+            channel._infobip_start_user_ring(self.connect_user)
+        self.assertEqual(self._said_and_answered(request), ['answer'])
+        self.assertIn('unavailable', channel.infobip_pending_say)
+
+    def test_own_company_is_not_the_contact_of_a_call(self):
+        """The external phone rings with our own number as the caller."""
+        self.env['res.partner'].create({'name': 'Own company', 'phone': '+15550001111'})
+        self.connect_user.write({
+            'infobip_webrtc_enabled': False, 'infobip_phone_enabled': True,
+            'infobip_phone_number': '+15550004444'})
+        channel = self._receive_call()
+        child = channel.search([('sid', '=', 'child-1')])
+        self.assertEqual(child.called_pbx_user, self.connect_user)
+        self.assertFalse(child.partner)
+        self.assertFalse(channel.call.partner)
+
+    def test_forwarding_destination_is_not_the_contact_of_a_call(self):
+        self.env['res.partner'].create({'name': 'Answering service', 'phone': '+15550007777'})
+        self.number.with_context(skip_infobip_sync=True).write({
+            'destination': 'external', 'external_number': '+15550007777'})
+        channel = self._receive_call()
+        self.assertFalse(channel.call.partner)
+
+    def test_click_to_call_event_keeps_the_clicked_contact(self):
+        """The webhook can log the leg before the API answers."""
+        contacts = self.env['res.partner'].create([
+            {'name': name, 'phone': '+15550009999'} for name in ('First', 'Second')])
+        for index, contact in enumerate(contacts):
+            event = call_status_event(
+                'agent-c%d' % index, 'CALL_RINGING', direction='OUTBOUND', custom={
+                    'technical_direction': 'outbound-api', 'Partner': str(contact.id),
+                    'caller_pbx_user_id': str(self.connect_user.id),
+                    'originate_dest': '+15550009999'})
+            self.env['connect.call']._on_infobip_voice_event(event)
+            channel = self.env['connect.channel'].search([('sid', '=', 'agent-c%d' % index)])
+            self.assertEqual(channel.partner, contact)
+            self.assertEqual(channel.call.partner, contact)
 
     def test_duration_limit_is_set_on_the_dialog(self):
         self.settings.set_param('call_duration_limit', 600)

@@ -191,22 +191,37 @@ class Channel(models.Model):
             dest = dest or custom.get('originate_dest')
             if dest:
                 params['called'] = dest
+        logged = bool(channel)
         channel = self.process_channel_event(params)
+        channel._infobip_set_bridged_partner()
         vals = {'infobip_leg': True}
         if dest:
             vals['infobip_originate_dest'] = dest
         if ts:
             vals['infobip_last_event_ts'] = ts
         if (params['technical_direction'] == 'outbound-api'
-                and not channel.partner and custom.get('Partner')):
-            # Click-to-call started from this contact's record.
+                and not (logged and channel.partner) and custom.get('Partner')):
+            # Click-to-call started from this contact's record. Others can
+            # share the number.
             try:
-                vals['partner'] = self.env['res.partner'].sudo().browse(
-                    int(custom['Partner'])).exists().id
+                partner = self.env['res.partner'].sudo().browse(
+                    int(custom['Partner'])).exists()
+                if partner:
+                    vals['partner'] = partner.id
             except (TypeError, ValueError):
                 pass
         channel.write(vals)
         return channel
+
+    def _infobip_set_bridged_partner(self):
+        """The leg to a user's external phone and a forwarded leg show our own
+        number as the caller, which can belong to our own company, or reach a
+        contact who only takes the call. The contact is on the first leg."""
+        parent = self.parent_channel
+        if parent and self.partner != parent.partner and (
+                self.called_pbx_user
+                or (parent.technical_direction == 'inbound' and not parent.caller_pbx_user)):
+            self.partner = parent.partner
 
     def _infobip_lock(self):
         """Lock this leg before a REST action that must run once.
@@ -341,6 +356,7 @@ class Channel(models.Model):
             if called_pbx_user_id:
                 params['called_pbx_user_id'] = called_pbx_user_id
             child_channel = self.sudo().process_channel_event(params)
+            child_channel._infobip_set_bridged_partner()
             child_channel.write({
                 'infobip_leg': True,
                 'infobip_dialog_id': dialog_id,
@@ -357,15 +373,21 @@ class Channel(models.Model):
         self.write({'infobip_route_user': user.id, 'infobip_route_step': 0})
         self._infobip_ring_step()
 
+    def _infobip_ring_steps(self):
+        """Ring steps of the routed user. A number or an extension can still
+        point at an archived user, who is not called."""
+        Flow = self.env['connect.infobip.user_callflow'].sudo()
+        user = self.infobip_route_user
+        if not user.active:
+            return Flow
+        return Flow.search([('user', '=', user.id)], order='prio, id')
+
     def _infobip_has_next_step(self, step_index=None):
         """Whether the routed user has a step after the given one. The ring
         may have moved on already when DIALOG_FAILED arrives first."""
-        user = self.infobip_route_user
         if step_index is None:
             step_index = self.infobip_route_step
-        return bool(user) and step_index + 1 < self.env[
-            'connect.infobip.user_callflow'].sudo().search_count(
-                [('user', '=', user.id)])
+        return step_index + 1 < len(self._infobip_ring_steps())
 
     def _infobip_ring_step(self):
         """Dial the current user_callflow step; called again by
@@ -374,8 +396,7 @@ class Channel(models.Model):
         if self.status in CALL_END_STATUSES:
             return
         user = self.infobip_route_user
-        steps = self.env['connect.infobip.user_callflow'].sudo().search(
-            [('user', '=', user.id)], order='prio, id')
+        steps = self._infobip_ring_steps()
         index = self.infobip_route_step
         if index >= len(steps):
             self._infobip_ring_exhausted()
@@ -406,7 +427,13 @@ class Channel(models.Model):
             # Shown by the web phone as the calling party.
             'From': (self.caller_number or self.caller or '').replace('+', ''),
         }
-        if self.partner:
+        caller_user = self.caller_pbx_user
+        if caller_user:
+            # A colleague calls. The contact of this leg is the called party.
+            custom_data['CallerName'] = caller_user.name or ''
+            if caller_user.user:
+                custom_data['Partner'] = str(caller_user.user.partner_id.id)
+        elif self.partner:
             custom_data['Partner'] = str(self.partner.id)
             # An address can have no name, and customData accepts only strings.
             custom_data['CallerName'] = self.partner.display_name or ''
@@ -492,15 +519,15 @@ class Channel(models.Model):
         else:
             from_ = number.phone_number
         try:
+            # The administrator can type separators or a national number.
+            dest = self.env['connect.settings']._infobip_dial_number(
+                number.external_number, self.env.company.country_id.code)
             self._infobip_create_dialog(
-                endpoint={
-                    'type': 'PHONE',
-                    'phoneNumber': number.external_number,
-                },
+                endpoint={'type': 'PHONE', 'phoneNumber': dest},
                 from_=from_,
                 custom_data={},
                 connect_timeout=45,
-                called=number.external_number,
+                called=dest,
             )
         except TransactionRollbackError:
             raise

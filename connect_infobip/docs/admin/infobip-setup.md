@@ -43,7 +43,11 @@ or view the webhook URLs and token.
 A failed template listing leaves that sender's saved templates in place and
 shows a warning.
 Select **Do not sync** on a WhatsApp sender to keep both the sender and
-its templates out of automatic updates and cleanup.
+its templates out of automatic updates and cleanup. Users can still send from it.
+
+To keep SMS and voice settings you made in the Infobip portal, clear
+**Infobip Auto Sync** (visible in developer mode). Odoo then imports numbers
+without changing their configuration in Infobip.
 
 A number that Infobip no longer lists is removed from Odoo together with its
 message configuration. Nothing is removed when the list is incomplete.
@@ -95,6 +99,7 @@ plans differ, so verify in the portal).
   the reason on screen, if the number is already in use — even by an
   extension pointing at nothing — or if the user you picked is already
   reached on another extension; nothing is taken over silently.
+- An archived Connect user is not called: the caller hears a spoken message.
 - Unrouted or exhausted calls hear a spoken message (the user's
   voicemail prompt when enabled) and are hung up; recorded voicemail is
   not part of v1.
@@ -142,7 +147,8 @@ them up automatically.
   number to a destination model (e.g. auto-create partners).
   Replies use the latest outbound message for the same channel and pair
   of numbers. When it has no linked record, the configured destination
-  applies. SMS and WhatsApp have separate threads.
+  applies. SMS and WhatsApp have separate threads. When several contacts share
+  a number, a reply is logged on the contact you wrote to.
   A message written from the Messages list continues on the record linked to
   the message you opened, or on its contact.
 
