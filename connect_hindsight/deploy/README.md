@@ -20,7 +20,7 @@ Secrets are passed via environment variables and are never committed.
 - `hindsight_gateway.py` — the service (stdlib + `requests`)
 - `requirements.txt` — `requests`
 - `Dockerfile` — slim Python image
-- `docker-compose.yml` — example runner (expose `RECALL_PORT` so Odoo can reach `/recall`)
+- `docker-compose.yml` — example runner (uncomment `ports` to publish `/recall`)
 - `.env.example` — config template (copy to `.env`)
 
 ## Run with Docker Compose
@@ -49,6 +49,11 @@ python hindsight_gateway.py          # poll loop
 - `POST /connect_hindsight/inbox/answer` `{id, answer, ok}`
 
 Token in JSON-RPC `params.token` or header `X-Memory-Token`.
+
+When Hindsight is unreachable, throttles requests, is out of credit or rejects the
+key, events stay `pending` and the next cycle retries them. An event that times out
+or that Hindsight refuses is marked `failed` with the error. An administrator can
+set it back to Pending.
 
 ## Recall endpoint (gateway serves this; Odoo → gateway)
 - `POST /recall` `{token, banks:[...], query}` → `{context}` — reflects each bank

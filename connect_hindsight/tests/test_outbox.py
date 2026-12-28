@@ -138,3 +138,13 @@ class TestOutbox(MemoryCommon):
         outbox._ack(retry.ids)
         self.assertEqual(outbox._ack(retry.ids, ok=False), 0)
         self.assertEqual(outbox._enqueue(self._envelope()), retry)
+
+    def test_missing_payload_does_not_block_the_queue(self):
+        outbox = self.env["connect.hindsight.outbox"]
+        empty = outbox._enqueue(self._envelope(dedup_key="empty"))
+        empty.payload = False
+        good = outbox._enqueue(self._envelope(dedup_key="good"))
+        ids = [event["id"] for event in outbox._fetch_batch(limit=1000)]
+        self.assertIn(good.id, ids)
+        self.assertNotIn(empty.id, ids)
+        self.assertEqual(empty.state, "failed")
