@@ -72,9 +72,10 @@ class TestBirdMessageSend(BirdTestCommon):
         self.assertEqual(message.sender_user, self.connect_user.user)
 
     def test_send_without_configured_number(self):
-        # The platform assigns a shared sender when 'from' is omitted.
+        # Nobody chose between the two numbers. Bird decides or refuses.
         self.connect_user.bird_message_number = False
         self.sms_number.is_default = False
+        self._make_number('+15550002', 'sms')
         mock = BirdApiMock(default=dict(SMS_SEND_RESPONSE, id='msg-out-nf'))
         with patch_bird_request(mock):
             self.Message.send('+31612345678', 'No sender configured')
@@ -83,6 +84,16 @@ class TestBirdMessageSend(BirdTestCommon):
         message = self.env['connect.message'].search(
             [('bird_message_id', '=', 'msg-out-nf')])
         self.assertEqual(message.from_number, '30300')
+
+    def test_only_sms_number_needs_no_default_mark(self):
+        # Bird refuses free text without a sender.
+        self.connect_user.bird_message_number = False
+        self.sms_number.is_default = False
+        self._make_number('+15550002', 'voice')
+        mock = BirdApiMock(default=dict(SMS_SEND_RESPONSE, id='msg-out-only'))
+        with patch_bird_request(mock):
+            self.Message.send('+31612345678', 'One number')
+        self.assertEqual(mock.calls[0]['payload']['from'], '+15550001')
 
     def test_send_api_error_surfaces(self):
         # _bird_request raises (e.g. "Free-form SMS is not yet generally
@@ -266,6 +277,7 @@ class TestBirdMessageSend(BirdTestCommon):
     def test_shared_sender_retry(self):
         self.connect_user.bird_message_number = False
         self.sms_number.is_default = False
+        self._make_number('+15550002', 'sms')
         mock = BirdApiMock(default=dict(SMS_SEND_RESPONSE, id='sms_first'))
         with patch_bird_request(mock):
             message = self.Message.send_bird('+14155550101', 'Hi')
@@ -348,3 +360,15 @@ class TestBirdMessageSend(BirdTestCommon):
         with patch_bird_request(mock), self.assertRaises(ValidationError):
             message.with_user(self.connect_user.user).action_retry()
         self.assertFalse(mock.calls)
+
+    def test_national_recipient_uses_the_country_of_the_contact(self):
+        self.env.company.country_id = self.env.ref('base.fr')
+        abroad, local = self.env['res.partner'].create([
+            {'name': 'Bird NL', 'country_id': self.env.ref('base.nl').id},
+            {'name': 'Bird without country', 'country_id': False}])
+        for partner, sent in ((abroad, '+31612345678'), (local, '+33612345678')):
+            mock = BirdApiMock(default=dict(SMS_SEND_RESPONSE, id='sms_%s' % partner.id))
+            with patch_bird_request(mock):
+                self.env['connect.message'].send_bird(
+                    '06 12345678', 'Hi', res_model='res.partner', res_id=partner.id)
+            self.assertEqual(mock.calls[0]['payload']['to'], sent)
