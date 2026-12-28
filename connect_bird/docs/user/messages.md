@@ -11,7 +11,7 @@ channel and uses Bird even when you normally send with another provider.
 2. Select an approved template. The language appears next to its name.
 3. Replace each empty value under **Template Variables (JSON)**.
    Keep the original keys. For a WhatsApp greeting with one placeholder,
-   enter `{"1": "Sam"}`.
+   enter `{"1": "Sam"}`. Required values cannot stay empty.
 4. Check the template preview and click **Send**.
 
 You need permission to post to the contact. For a single free-form SMS,
