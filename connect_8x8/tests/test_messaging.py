@@ -78,6 +78,14 @@ class TestEightX8Messaging(EightX8TestCommon):
         self.assertEqual(message.direction, 'outgoing')
         self.assertEqual(message.partner, self.partner)
 
+    def test_send_keeps_the_contact_written_to(self):
+        other = self.partner.copy({'name': 'Same number', 'phone': '+15550009999'})
+        for index, partner in enumerate((self.partner, other)):
+            _captured, message = self._send(
+                {'umid': 'umid-shared-{}'.format(index), 'status': {'code': 'QUEUED'}},
+                res_model='res.partner', res_id=partner.id)
+            self.assertEqual(message.partner, partner)
+
     def test_rejected_send_is_an_error(self):
         with self.assertRaises(ValidationError) as ctx:
             self._send({'umid': 'umid-2', 'status': {

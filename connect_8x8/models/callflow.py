@@ -27,7 +27,8 @@ class CallFlow(models.Model):
     _order = 'name asc'
 
     name = fields.Char(required=True)
-    exten = fields.Many2one('connect.8x8.exten', ondelete='set null', readonly=True)
+    exten = fields.Many2one(
+        'connect.8x8.exten', ondelete='set null', readonly=True, copy=False)
     exten_number = fields.Char(related='exten.number', store=True)
     voice = fields.Char(
         help='8x8 speech profile (for example en-GB-Emma). Leave empty to '
@@ -106,7 +107,7 @@ class CallFlow(models.Model):
                     request.get('sessionId'))
             return flow
         flow.client_action_id = 'callflow:{}:end'.format(self.id)
-        if candidates or self.ring_users:
+        if candidates or self.ring_users or self.gather_input:
             flow.say('Sorry, I could not connect your call. Goodbye!',
                      voice=self._get_say_voice())
         else:

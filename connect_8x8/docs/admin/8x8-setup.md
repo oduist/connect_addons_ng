@@ -70,9 +70,10 @@ ID), paste the URLs shown in the settings form into 8x8 Connect:
 | `/8x8/webhook/sms/inbound` | SMS inbound messages (MO) |
 | `/8x8/webhook/sms/status` | SMS delivery receipts (DR) |
 
-The call history is built from VCS and VSS. If you only configure VSS the
-history is still complete, but live events (ringing, desktop notifications)
-are missing.
+The call history is built from VCS and VSS. Without VCS the history is still
+complete, but live events (ringing, desktop notifications) are missing. Odoo
+also needs VCS to see that a user answered. Without it, a ring group rings the
+next user after an answered call.
 
 !!! tip "Firewall"
     8x8 publishes the source IP addresses of its voice webhooks on
@@ -104,12 +105,14 @@ core voicemail settings are ignored by 8x8.
 on each one:
 
 - **User** — the call is connected to the user's 8x8 phone number, after the
-  user's greeting message if any.
+  user's greeting message if any. An archived user or a disabled 8x8 phone is
+  not called: the caller hears that the person is not available.
 - **CallFlow** — an IVR menu and/or a ring group (below).
 - **Callflow Script** — a hand-written callflow (below).
 
 A number without destination answers *Number not configured*. Numbers may
-also be reached through an extension carrying the full number.
+also be reached through an extension carrying the full number, with or without the
+plus.
 
 ### Call flows
 

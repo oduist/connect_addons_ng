@@ -82,6 +82,22 @@ class TestEightX8Originate(EightX8TestCommon):
             [('sid', '=', 'session-test')])
         self.assertEqual(channel.partner, partner)
 
+    def test_clicked_contact_wins_over_another_with_the_same_number(self):
+        partners = self.env['res.partner'].create([
+            {'name': name, 'phone': '+15559998888'} for name in ('First', 'Second')])
+        for index, partner in enumerate(partners):
+            with patch.object(
+                    Settings, '_eightx8_voice_request', autospec=True,
+                    return_value={'sessionId': 'shared-{}'.format(index),
+                                  'sessionStatus': 'CREATED'}):
+                self.env['connect.settings'].originate_call(
+                    '+15559998888', user=self.caller.user,
+                    res_model='res.partner', res_id=partner.id)
+            channel = self.env['connect.channel'].search(
+                [('sid', '=', 'shared-{}'.format(index))])
+            self.assertEqual(channel.partner, partner)
+            self.assertEqual(channel.call.partner, partner)
+
     def test_status_webhooks_adopt_the_session_placeholder(self):
         self._originate({})
         Call = self._as_webhook('connect.call')
@@ -247,4 +263,15 @@ class TestEightX8Originate(EightX8TestCommon):
             with self.assertRaises(ValidationError):
                 self.env['connect.settings'].originate_call(
                     '0100', user=self.caller.user)
+        api.assert_not_called()
+
+    def test_archived_colleague_is_not_dialled(self):
+        colleague = self._create_phone_user('eightx8_left', phone='+15550100007')
+        self.env['connect.8x8.exten'].create({
+            'number': '0101', 'dst': 'connect.user,{}'.format(colleague.id)})
+        colleague.with_context(no_clear_cache=True).write({'active': False})
+        with patch.object(Settings, '_eightx8_voice_request', autospec=True) as api:
+            with self.assertRaises(ValidationError):
+                self.env['connect.settings'].originate_call(
+                    '0101', user=self.caller.user)
         api.assert_not_called()
