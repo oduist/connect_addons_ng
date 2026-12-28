@@ -28,6 +28,7 @@ Only Connect administrators can sync the account, submit WhatsApp templates
 or view the webhook URLs and token.
 
 1. Enter the **Base URL** and the **API Key** (masked after saving).
+   Clear the key and save to remove it.
 2. Press **SYNC INFOBIP ACCOUNT**. The sync:
    - creates (or finds) an **"Odoo Connect" Calls configuration** and
      stores its ID — this is the voice application inbound calls are
@@ -43,6 +44,9 @@ A failed template listing leaves that sender's saved templates in place.
 Select **Do not sync** on a WhatsApp sender to keep both the sender and
 its templates out of automatic updates and cleanup.
 
+A number that Infobip no longer lists is removed from Odoo together with its
+message configuration. Nothing is removed when the list is incomplete.
+
 ## Webhook security
 
 Infobip does not sign webhooks. Instead, every webhook URL shown in the
@@ -51,8 +55,9 @@ controllers verify with a constant-time comparison; requests without a
 valid token get a uniform 401. The token can also be supplied as the
 password of Basic Auth credentials configured on the Infobip forwarding
 profile. Keep the URLs (they contain the token) out of screenshots and
-logs. `Verify Infobip Requests` (Development tab) disables the check
-for local testing only.
+logs. Keep **Verify Infobip Requests** selected (Development tab, visible in
+developer mode). Clear it only for local testing: Odoo then accepts
+unauthenticated requests.
 
 ## Webhooks to configure in the Infobip portal
 
@@ -104,7 +109,14 @@ the destination is bridged.
 
 On installations with several providers, explicitly enable the Infobip
 web phone for each agent who needs it. The phone waits for an active call
-to end before replacing its WebRTC connection during token renewal.
+to end before replacing its WebRTC connection during token renewal. If
+Infobip is unreachable, the phone keeps retrying until it is online again.
+
+The browser phone needs an HTTPS address and access to the microphone.
+Agents see the reason when Infobip or the browser refuses a call.
+
+If the destination of a forwarded or outgoing call is busy or does not answer,
+the waiting party hears a spoken message and the call ends.
 
 ## Recordings and transcription
 

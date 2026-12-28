@@ -6,7 +6,7 @@
         <field name="inherit_id" ref="connect.view_connect_call_form"/>
         <field name="arch" type="xml">
             <xpath expr="//page[@name='channels']" position="after">
-                <page name="infobip" string="Infobip">
+                <page name="infobip" string="Infobip" invisible="not infobip_dialog_id">
                     <group>
                         <field name="infobip_dialog_id"/>
                     </group>
