@@ -174,6 +174,32 @@ class TestElevenlabsSaleTools(HttpCase):
         result = self._post_json(path, {'order_name': order.name}).json()['orders'][0]
         self.assertEqual(result['status'], 'Cancelled')
 
+    def test_order_items_exclude_charges_and_unselected_products(self):
+        shipping, discount = self.env['product.product'].create([
+            {'name': 'Courier', 'type': 'service'}, {'name': 'Loyal customer discount', 'type': 'service'}])
+        self.env.company.sale_discount_product_id = discount
+        order = self.env['sale.order'].create({'partner_id': self.partner.id, 'order_line': [
+            (0, 0, {'product_id': self.product.id, 'product_uom_qty': 2}),
+            (0, 0, {'product_id': self.product.id, 'product_uom_qty': 0}),
+            (0, 0, {'product_id': shipping.id, 'product_uom_qty': 1, 'is_delivery': True}),
+            (0, 0, {'product_id': discount.id, 'product_uom_qty': 1, 'price_unit': -5}),
+        ]})
+        result = self._post_json('/connect_elevenlabs_sale/get_order', {'order_name': order.name}).json()['orders'][0]
+        self.assertEqual(result['items'], [{'product_name': 'Agent Product', 'quantity': 2}])
+
+    def test_order_weight_has_a_unit_or_is_unknown(self):
+        path = '/connect_elevenlabs_sale/get_order'
+        line = [(0, 0, {'product_id': self.product.id, 'product_uom_qty': 2})]
+        order = self.env['sale.order'].create({'partner_id': self.partner.id, 'order_line': line})
+        result = self._post_json(path, {'order_name': order.name}).json()['orders'][0]
+        self.assertIsNone(result['shipping_weight'])
+        self.assertIsNone(result['shipping_weight_unit'])
+        self.product.weight = 1.5
+        order = self.env['sale.order'].create({'partner_id': self.partner.id, 'order_line': line})
+        result = self._post_json(path, {'order_name': order.name}).json()['orders'][0]
+        self.assertEqual(result['shipping_weight'], 3)
+        self.assertEqual(result['shipping_weight_unit'], self.template.weight_uom_name)
+
     def test_suggested_contact_does_not_block_the_customer(self):
         path = '/connect_elevenlabs_sale/get_orders'
         employee = new_test_user(self.env, login='el_sale_dialer', groups='base.group_user')
