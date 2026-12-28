@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 import json
+from datetime import datetime
 
 from odoo import release
-from odoo.tests import HttpCase, tagged
+from odoo.tests import HttpCase, new_test_user, tagged
 
 
 @tagged('post_install', '-at_install')
@@ -68,7 +69,27 @@ class TestElevenlabsSaleTools(HttpCase):
         self.assertEqual(item['product_id'], self.product.id)
         self.assertEqual(item['product_name'], self.template.name)
         self.assertEqual(item['product_price'], self.product.lst_price)
-        self.assertEqual(item['items_in_stock'], self.product.free_qty if 'free_qty' in self.product else None)
+        self.assertIsNone(item['items_in_stock'])
+        self.assertEqual(item['currency'], self.product.currency_id.name)
+
+    def test_stock_is_reported_for_tracked_products_only(self):
+        if 'free_qty' not in self.product._fields:
+            self.skipTest('Inventory is not installed')
+        self.template.is_storable = True
+        products = self._post_json('/connect_elevenlabs_sale/get_products', {}).json()
+        item = next(product for product in products if product['product_id'] == self.product.id)
+        self.assertEqual(item['items_in_stock'], 0)
+
+    def test_combos_are_not_offered(self):
+        combo = self.env['product.combo'].create({
+            'name': 'Case choice', 'combo_item_ids': [(0, 0, {'product_id': self.product.id})]})
+        bundle = self.env['product.template'].create({
+            'name': 'Phone bundle', 'type': 'combo', 'combo_ids': [(6, 0, combo.ids)], 'is_published': True,
+        }).product_variant_id
+        products = self._post_json('/connect_elevenlabs_sale/get_products', {}).json()
+        self.assertNotIn(bundle.id, [product['product_id'] for product in products])
+        self.assertIn('error', self._post_json(
+            '/connect_elevenlabs_sale/create_order', {'product_id': bundle.id, 'product_quantity': 1}).json())
 
     def test_category_filters_include_subcategories_and_reject_invalid_ids(self):
         path = '/connect_elevenlabs_sale/get_products'
@@ -105,6 +126,81 @@ class TestElevenlabsSaleTools(HttpCase):
             ('name', '=', response.json()['order_name'])], limit=1)
         self.assertEqual(order.order_line.product_id, self.product)
         self.assertEqual(order.order_line.product_uom_qty, 2)
+
+    def test_create_order_uses_customer_addresses(self):
+        invoice, delivery = self.env['res.partner'].create([
+            {'name': 'Billing', 'type': 'invoice', 'parent_id': self.partner.id},
+            {'name': 'Warehouse', 'type': 'delivery', 'parent_id': self.partner.id}])
+        response = self._post_json('/connect_elevenlabs_sale/create_order', {
+            'product_id': self.product.id, 'product_quantity': 1})
+        order = self.env['sale.order'].search([('name', '=', response.json()['order_name'])], limit=1)
+        self.assertEqual(order.partner_id, self.partner)
+        self.assertEqual(order.partner_invoice_id, invoice)
+        self.assertEqual(order.partner_shipping_id, delivery)
+
+    def test_create_order_describes_products_in_customer_language(self):
+        self.env['res.lang']._activate_lang('fr_FR')
+        self.partner.lang = 'fr_FR'
+        self.template.description_sale = 'Voice product'
+        self.template.with_context(lang='fr_FR').description_sale = 'Produit vocal'
+        response = self._post_json('/connect_elevenlabs_sale/create_order', {
+            'product_id': self.product.id, 'product_quantity': 1})
+        order = self.env['sale.order'].search([('name', '=', response.json()['order_name'])], limit=1)
+        self.assertIn('Produit vocal', order.order_line.name)
+
+    def test_created_order_is_linked_to_the_call(self):
+        if 'sale_order' not in self.call._fields:
+            self.skipTest('connect_sale is not installed')
+        payload = {'product_id': self.product.id, 'product_quantity': 1}
+        path = '/connect_elevenlabs_sale/create_order'
+        name = self._post_json(path, payload).json()['order_name']
+        self.assertEqual(self.call.sale_order.name, name)
+        self._post_json(path, payload)
+        self.assertEqual(self.call.sale_order.name, name)
+
+    def test_get_order_details(self):
+        self.partner.tz = 'Asia/Tokyo'
+        color = self.env['product.attribute'].create({
+            'name': 'Color', 'value_ids': [(0, 0, {'name': 'Blue'}), (0, 0, {'name': 'Red'})]})
+        cable = self.env['product.template'].create({
+            'name': 'Cable', 'attribute_line_ids': [(0, 0, {
+                'attribute_id': color.id, 'value_ids': [(6, 0, color.value_ids.ids)]})]})
+        blue = cable.product_variant_ids.filtered(
+            lambda variant: variant.product_template_attribute_value_ids.name == 'Blue')
+        order = self.env['sale.order'].create({
+            'partner_id': self.partner.id,
+            'commitment_date': datetime(2030, 1, 10, 20, 0),
+            'order_line': [
+                (0, 0, {'display_type': 'line_section', 'name': 'Phones'}),
+                (0, 0, {'product_id': blue.id, 'product_uom_qty': 3}),
+                (0, 0, {'name': 'Fitting', 'product_uom_qty': 1}),
+                (0, 0, {'is_downpayment': True, 'name': 'Deposit', 'product_uom_qty': 0}),
+            ],
+        })
+        path = '/connect_elevenlabs_sale/get_order'
+        result = self._post_json(path, {'order_name': ' %s ' % order.name}).json()['orders'][0]
+        self.assertEqual(result['items'], [
+            {'product_name': 'Cable (Blue)', 'quantity': 3}, {'product_name': 'Fitting', 'quantity': 1}])
+        self.assertEqual(result['delivery_date'], '2030-01-11 05:00:00+09:00')
+        self.assertEqual(result['status'], 'Quotation')
+        order.state = 'cancel'
+        result = self._post_json(path, {'order_name': order.name}).json()['orders'][0]
+        self.assertEqual(result['status'], 'Cancelled')
+
+    def test_suggested_contact_does_not_block_the_customer(self):
+        path = '/connect_elevenlabs_sale/get_orders'
+        employee = new_test_user(self.env, login='el_sale_dialer', groups='base.group_user')
+        owner = self.env['res.partner'].create({'name': 'Number owner', 'phone': '+41215121155'})
+        stranger = self.env['res.partner'].create({'name': 'Other customer'})
+        order = self.env['sale.order'].create({'partner_id': self.partner.id})
+        self.env['sale.order'].create([{'partner_id': owner.id}, {'partner_id': employee.partner_id.id}])
+        self.call.write({'direction': 'outgoing', 'caller': '+41215121155', 'called': '+41215121140',
+                         'caller_user': employee.id})
+        for contact in (owner, employee.partner_id, self.partner):
+            self.assertEqual(self._post_json(path, {'partner_id': contact.id}).json(), {'orders': [order.name]})
+        self.assertIn('error', self._post_json(path, {'partner_id': stranger.id}).json())
+        self.call.direction = 'incoming'
+        self.assertIn('error', self._post_json(path, {'partner_id': owner.id}).json())
 
     def test_get_order_returns_available_extension(self):
         order = self.env['sale.order'].create({
