@@ -94,3 +94,8 @@ class TestPrompts(TransactionCase):
         self.assertNotIn('Other', result['params']['message'])
         self.assertEqual(other.prompt_message_file.text, 'Second')
         self.assertEqual(held.text, 'Welcome')
+
+    def test_regeneration_reports_prompts_that_were_not_queued(self):
+        self.settings.elevenlabs_voice = False
+        self.assertIn('Main', self.settings.elevenlabs_regenerate_prompts()['params']['message'])
+        self.assertEqual(self.flow.prompt_message_file.state, 'failed')

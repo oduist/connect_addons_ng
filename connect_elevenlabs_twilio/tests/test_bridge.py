@@ -131,6 +131,27 @@ class TestBridge(TransactionCase):
         number.destination = False
         self.assertFalse(number.elevenlabs_agent)
 
+    def test_click_to_call_asks_for_the_route_again_with_the_call_id(self):
+        for ingress in ("sip", "register"):
+            agent = self.agents.create({
+                "name": "Click", "agent_uid": "agent_click_" + ingress, "twilio_ingress": ingress})
+            exten = self.env["connect.twilio.exten"].create({
+                "number": "810" + str(len(ingress)), "model": agent._name, "res_id": agent.id})
+            # The phone leg does not exist yet when an originated call is rendered.
+            xml = str(exten.render(request={"Caller": "101", "Called": exten.number}))
+            self.assertIn("connect_elevenlabs/agent_call/%s#e=" % agent.id, xml)
+            self.assertIn("<Redirect", xml)
+            self.assertNotIn("<Dial", xml)
+
+    def test_manager_extension_can_be_transferred_to(self):
+        account = new_test_user(self.env, login="el_bridge_manager", groups="base.group_user")
+        manager = self.env["connect.user"].create({"user": account.id, "client_enabled": False})
+        exten = self.env["connect.twilio.exten"].create({
+            "number": "7985", "is_published": True, "model": manager._name, "res_id": manager.id})
+        self.assertEqual(self.agents._manager_extension(account), "7985")
+        exten.number = "+12125550177"
+        self.assertFalse(self.agents._manager_extension(account))
+
     def test_register_call_is_opt_in_and_returns_provider_twiml(self):
         agent = self.agents.create({'name': 'Register', 'agent_uid': 'agent_register', 'twilio_ingress': 'register'})
         call = self.calls.create({'caller': '+12125550101', 'called': '+12125550102'})
@@ -185,3 +206,26 @@ class TestDialResult(HttpCase):
         completed = self._post('completed').text
         self.assertNotIn('<Say', completed)
         self.assertIn('<Hangup', completed)
+
+
+@tagged('post_install', '-at_install')
+class TestAgentCall(HttpCase):
+    def test_answered_click_to_call_leg_reaches_the_agent_with_its_call(self):
+        settings = self.env['connect.settings'].sudo()
+        agent = self.env['connect.elevenlabs_agent'].sudo().create({'name': 'Click', 'agent_uid': 'agent_click'})
+        call = self.env['connect.call'].sudo().create({'caller': '101', 'called': '8101'})
+        self.env['connect.channel'].sudo().create({'sid': 'CAclick', 'call': call.id})
+        path = '/connect_elevenlabs/agent_call/%s' % agent.id
+        data = {'CallSid': 'CAclick', 'CallStatus': 'in-progress', 'Direction': 'outbound-api',
+                'Caller': '+12125550101', 'Called': 'client:ann', 'To': 'client:ann'}
+        settings.set_param('twilio_verify_requests', True)
+        self.assertEqual(self.url_open(path, data=data).status_code, 403)
+        settings.set_param('twilio_verify_requests', False)
+        self.env['base'].flush()
+        xml = self.url_open(path, data=data).text
+        self.assertIn('sip:agent_click@', xml)
+        self.assertIn('X-Connect-Channel-Sid=CAclick', xml)
+        call.invalidate_cache()
+        self.assertEqual(call.elevenlabs_agent, agent)
+        # Without a call ID the route would redirect to itself forever.
+        self.assertEqual(self.url_open(path, data={'Caller': '+12125550101'}).status_code, 404)
