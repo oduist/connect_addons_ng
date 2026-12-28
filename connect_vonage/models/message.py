@@ -190,6 +190,10 @@ class ConnectMessage(models.Model):
             return
         # Odoo makes links of all URLs in an SMS body, up to the next space.
         # Keep the markup away from them and add the media after the post.
+        # Other types keep the media in the post, so that emails include it.
+        is_sms = message.message_type != 'WhatsApp'
+        media = Markup('<div>{}</div>').format(
+            Markup(message.media_widget or '')) if message.media_url else Markup()
         body = Markup(
             "<div class='d-flex flex-row px-1'>"
             "<span class='px-1'>{} </span></div>").format(message.body or '')
@@ -197,20 +201,18 @@ class ConnectMessage(models.Model):
             '<small><a href="/web#id={}&model=connect.message'
             '&view_type=form">Message</a></small>').format(message.id)
         kwargs = {
-            'body': body + link,
+            'body': body + link + (Markup() if is_sms else media),
             'subtype_id': self.env.ref('mail.mt_comment').id,
             # Chatter has no type for the other channels, such as mms.
-            'message_type': ('WhatsApp' if message.message_type == 'WhatsApp'
-                             else 'sms'),
+            'message_type': 'sms' if is_sms else 'WhatsApp',
         }
         if message.partner:
             kwargs['author_id'] = message.partner.id
         chatter = obj.with_context(
             mail_create_nosubscribe=True).message_post(**kwargs)
         chatter.connect_message = message
-        if message.media_url:
-            chatter.body += Markup('<div>{}</div>').format(
-                Markup(message.media_widget or ''))
+        if is_sms and media:
+            chatter.body += media
         self.env['connect.settings'].connect_reload_view(message.res_model)
 
     @api.private

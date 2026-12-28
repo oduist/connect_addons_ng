@@ -38,6 +38,8 @@ export function dialNumber(value) {
     const text = String(value || '').replace(DIRECTION_MARKS, '').trim()
     if (!DIALABLE.test(text) || !/[0-9*#]/.test(text)) return ''
     const number = text.replace(/[^+0-9*#]/g, '').replace(/^00(?=[1-9]\d{6})/, '+')
+    // Two numbers in one field, such as "+49 30 1234567 / +49 170 7654321".
+    if (number.lastIndexOf('+') > 0 || number.replace(/\D/g, '').length > 15) return ''
     return number.length > 8 && /^\d+$/.test(number) ? `+${number}` : number
 }
 
