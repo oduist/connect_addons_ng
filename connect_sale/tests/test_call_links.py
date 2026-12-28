@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 from psycopg2.extensions import TransactionRollbackError
 
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import new_test_user, tagged
 from odoo.tools import mute_logger
 
@@ -33,6 +33,7 @@ class TestCallLinks(ConnectSaleTestCommon):
         action = call.create_sale_order_button()
         self.assertFalse(action['res_id'])
         self.assertEqual(action['context']['connect_call_id'], call.id)
+        self.assertEqual(action['context']['connect_sale_order_call_id'], call.id)
         call.sale_order = self.order
         self.assertFalse(call.sale_order_unlinked)
 
@@ -41,6 +42,7 @@ class TestCallLinks(ConnectSaleTestCommon):
         action = call.create_sale_order_button()
         self.assertEqual(action['res_id'], self.order.id)
         self.assertNotIn('connect_call_id', action['context'])
+        self.assertNotIn('connect_sale_order_call_id', action['context'])
 
     def test_routed_call_uses_its_company(self):
         call = self._create_call(
@@ -75,7 +77,7 @@ class TestCallLinks(ConnectSaleTestCommon):
         call = self._create_call()
         call_id = call.id
         call.unlink()
-        self.assertTrue(self.Order.with_context(connect_call_id=call_id).create({
+        self.assertTrue(self.Order.with_context(connect_sale_order_call_id=call_id).create({
             'partner_id': self.partner.id}))
 
     def test_origin_order_wins_over_a_newer_order(self):
@@ -134,3 +136,48 @@ class TestCallLinks(ConnectSaleTestCommon):
                 ('model', '=', record._name), ('res_id', '=', record.id),
                 ('body', 'ilike', 'Send the offer'),
             ]), 1, record._name)
+
+    def test_order_from_another_form_does_not_take_the_call(self):
+        call = self._create_call(partner=self.partner.id)
+        self.Order.with_context(connect_call_id=call.id).create({'partner_id': self.partner.id})
+        self.assertFalse(call.sale_order)
+
+    def test_hidden_call_does_not_block_order(self):
+        user = new_test_user(
+            self.env, login='sale_other_agent',
+            groups='sales_team.group_sale_manager,connect.group_user')
+        call = self._create_call(partner=self.partner.id)
+        order = self.Order.with_user(user).with_context(
+            connect_sale_order_call_id=call.id).create({'partner_id': self.partner.id})
+        self.assertTrue(order)
+        self.assertFalse(call.sale_order)
+
+    def test_order_is_unlinked_without_access_to_it(self):
+        agent = new_test_user(
+            self.env, login='sale_unlink_agent', groups='base.group_user,connect.group_user')
+        call = self._create_call(
+            partner=self.partner.id, sale_order=self.order.id, answered_user=agent.id)
+        # Run the pending tracking of the fixtures. It would cache the order.
+        self.env.cr.flush()
+        self.env.invalidate_all()
+        # The fixture call disables tracking, so take the call without its context.
+        self.Call.with_user(agent).browse(call.id).unlink_sale_order()
+        self.env.cr.flush()
+        self.assertFalse(call.sale_order)
+        tracking = self.env['mail.tracking.value'].sudo().search([
+            ('mail_message_id.model', '=', 'connect.call'), ('mail_message_id.res_id', '=', call.id)])
+        self.assertEqual(tracking.mapped('old_value_char'), [self.order.display_name])
+
+    def test_unreadable_order_cannot_be_linked(self):
+        agent = new_test_user(
+            self.env, login='sale_link_agent', groups='base.group_user,connect.group_user')
+        call = self._create_call(answered_user=agent.id)
+        calls = self.Call.with_user(agent)
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            calls.browse(call.id).sale_order = self.order.id
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            calls.create({'answered_user': agent.id, 'sale_order': self.order.id})
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            calls.with_context(default_sale_order=self.order.id).create({'answered_user': agent.id})
+        call.invalidate_recordset()
+        self.assertFalse(call.sale_order)
