@@ -52,12 +52,13 @@ class ParticipantRegistry:
     def active_entities(self) -> set[str]:
         return set(self._participants)
 
-    def evict_stale(self) -> int:
-        """Drop TTL-expired entries; return how many."""
+    def evict_stale(self, live: set[str] = frozenset()) -> int:
+        """Drop TTL-expired entries the PBX no longer lists; return how
+        many. A live entry must stay: its Remove needs the call ids."""
         now = time.time()
         stale = [
             entity for entity, info in self._participants.items()
-            if now - info.created_at > self.ttl
+            if entity not in live and now - info.created_at > self.ttl
         ]
         for entity in stale:
             del self._participants[entity]
