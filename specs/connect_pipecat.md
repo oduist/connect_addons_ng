@@ -59,7 +59,9 @@ Adds `('connect.pipecat.agent', 'AI Agent')` to the `dst` reference.
 ### `connect.settings`
 
 Adds the sidecar base URL, shared service token, provider keys and a status
-probe. Stored secrets are admin-only. Display twins participate in the core
+probe. Stored secrets are admin-only. The ElevenLabs key requires
+`base.group_erp_manager`, the same as in `connect_elevenlabs`, because both
+modules declare that field. Display twins participate in the core
 `PROTECTED_FIELDS` masking flow. `get_pipecat_ws_url()` and
 `get_pipecat_http_url()` translate the configured scheme for media and health
 requests respectively.
@@ -75,7 +77,7 @@ closed when no token is configured. Mutating Odoo 19 routes set
 | `GET /pipecat/agent/<id>` | Active agent config and only the selected providers' credentials |
 | `POST /pipecat/call-result` | Set the call transcript and summary and update the matching Pipecat recording |
 | `POST /pipecat/hangup` | Execute `uuid_kill <call_uuid>` |
-| `POST /pipecat/transfer` | Stop `uuid_audio_fork`, then execute `uuid_transfer` to `transfer_exten` |
+| `POST /pipecat/transfer` | Stop `uuid_audio_fork` and the agent recording, then execute `uuid_transfer` to `transfer_exten` |
 
 Requests execute with `connect.user_connect_webhook` model access after token
 validation. Settings and provider keys are read with `sudo()` because the
@@ -88,6 +90,8 @@ The Python 3.12 service is under `connect_pipecat/deploy`. It pins Pipecat
 Each WebSocket owns one pipeline and one Odoo client. Provider factories use
 Pipecat's canonical runtime `Settings` API. Deepgram smart formatting is
 disabled to avoid splitting conversational utterances into premature finals.
+Deepgram STT receives the base language code, except for the regional codes that
+both Nova-2 and Nova-3 publish. OpenAI speech is read at its native 24 kHz.
 
 `AudioForkFrameSerializer` maps raw binary PCM to `InputAudioRawFrame`, output
 audio to 16 kHz binary PCM, interruptions to `killAudio`, and terminal frames
@@ -113,7 +117,12 @@ part of version 1.
 The server-only dialplan parks for at most the configured duration and uses
 the `__pipecat` recording suffix. Transfer stops the named fork, verifies
 both command responses and serializes disconnect handling with transfer.
-Control commands are not automatically replayed on transport errors.
+Control commands are not automatically replayed on transport errors. The
+worker waits longer than Odoo's own FreeSWITCH timeout before it treats a
+command as failed. `end_call` queues an end frame, so the agent's last words
+are played before the hangup.
+Audio follows `delete_recording_after_transcription` once the transcript and
+summary are stored and the call holds that transcript.
 Call results write transcript and summary even without a recording, and only
 stop pending transcription of the matching Pipecat segment. With a successful
 transfer, the worker allows around two hours for the human leg to finish
