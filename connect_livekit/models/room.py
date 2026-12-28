@@ -12,6 +12,8 @@ from odoo.exceptions import ValidationError
 
 from livekit import api as lk_api
 
+from .settings import LivekitNotFound
+
 logger = logging.getLogger(__name__)
 
 
@@ -70,9 +72,9 @@ class LivekitRoom(models.Model):
     def _get_public_url(self):
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
         for rec in self:
-            rec.public_url = urljoin(
-                api_url or '', '/livekit/meet/{}'.format(
-                    rec.sudo().guest_token))
+            token = rec.sudo().guest_token
+            rec.public_url = token and urljoin(
+                api_url or '', '/livekit/meet/{}'.format(token))
 
     def _ensure_livekit_room(self):
         """Create the room on the LiveKit server (idempotent by name)."""
@@ -86,7 +88,8 @@ class LivekitRoom(models.Model):
                 metadata=json.dumps({'room_id': self.id}),
             ))
         vals = {}
-        if not self.sid and getattr(room, 'sid', None):
+        # An expired room is created again under a new SID.
+        if getattr(room, 'sid', None) and self.sid != room.sid:
             vals['sid'] = room.sid
         if self.state == 'draft':
             vals['state'] = 'active'
@@ -102,8 +105,20 @@ class LivekitRoom(models.Model):
             'target': 'new',
         }
 
+    def _lock_recording(self):
+        """Allow one Egress start at a time.
+
+        Two guests can join together, and the room_started webhook writes the
+        same row. Without the lock Odoo would retry the losing request after
+        it has already started a second Egress.
+        """
+        self.env.cr.execute(
+            'SELECT id FROM connect_livekit_room WHERE id = %s FOR UPDATE',
+            (self.id,))
+
     def action_start_recording(self):
         self.ensure_one()
+        self._lock_recording()
         if self.egress_sid:
             raise ValidationError('Recording is already running!')
         if self.state != 'active':
@@ -138,10 +153,25 @@ class LivekitRoom(models.Model):
             self.env['connect.settings']._livekit_api_call(
                 'room.delete_room',
                 lk_api.DeleteRoomRequest(room=self.room_name))
-        except ValidationError as e:
+        except LivekitNotFound as e:
             # The room may have expired on the server already.
             logger.warning('LiveKit delete_room %s: %s', self.room_name, e)
         self.write({'state': 'finished', 'egress_sid': False})
+
+    def unlink(self):
+        # Without its record nobody could close the meeting or stop Egress.
+        active_rooms = self.filtered(
+            lambda room: room.state == 'active').mapped('room_name')
+        res = super().unlink()
+        for room_name in active_rooms:
+            try:
+                self.env['connect.settings']._livekit_api_call(
+                    'room.delete_room',
+                    lk_api.DeleteRoomRequest(room=room_name))
+            except ValidationError as e:
+                # A retired server must not block the deletion.
+                logger.warning('LiveKit delete_room %s: %s', room_name, e)
+        return res
 
     @api.model
     def _get_room_by_guest_token(self, guest_token):

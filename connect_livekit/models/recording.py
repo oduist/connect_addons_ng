@@ -2,6 +2,7 @@
 import datetime
 import logging
 import os
+import re
 
 from odoo import api, models
 
@@ -28,6 +29,11 @@ class Recording(models.Model):
             return False
         etype = event.get('event')
         room_name = info.get('roomName') or ''
+        if etype == 'egress_ended':
+            # Egress can stop on its own (error or time limit). Free the room
+            # so that recording can start again.
+            self.env['connect.livekit.room'].sudo().search(
+                [('egress_sid', '=', egress_id)]).write({'egress_sid': False})
         status = (info.get('status') or '').lower().replace('egress_', '')
         files = info.get('fileResults') or []
         file_info = files[0] if files else {}
@@ -35,9 +41,8 @@ class Recording(models.Model):
 
         rec = self.sudo().search([('sid', '=', egress_id)], limit=1)
         if etype != 'egress_ended':
-            if rec:
-                rec.with_context(tracking_disable=True).write(
-                    {'status': status or etype.replace('egress_', '')})
+            # The row exists only after egress_ended, so this event is late
+            # and must not replace the final status.
             return rec.id if rec else False
 
         if not rec and filename:
@@ -98,6 +103,11 @@ class Recording(models.Model):
         # Odoo stores naive UTC datetimes.
         return datetime.datetime.fromtimestamp(
             started / 1e9, tz=datetime.timezone.utc).replace(tzinfo=None)
+
+    @api.model
+    def _livekit_file_room(self, filename):
+        """Room of an egress file named {room_name}-{time}.ogg."""
+        return re.sub(r'-\d{4}-\d{2}-\d{2}T\d+.*$', '', filename)
 
     @api.model
     def _livekit_store_recording_file(self, filename, audio):

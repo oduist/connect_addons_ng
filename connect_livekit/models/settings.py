@@ -11,6 +11,7 @@ from urllib.parse import urlsplit, urlunsplit
 from odoo import api, fields, models, release
 from odoo.exceptions import AccessError, ValidationError
 
+import aiohttp
 from livekit import api as lk_api
 
 from odoo.addons.connect.models.settings import debug
@@ -21,11 +22,15 @@ logger = logging.getLogger(__name__)
 MAX_EXTEN_LEN = 4
 
 
+class LivekitNotFound(ValidationError):
+    """The LiveKit resource no longer exists on the server."""
+
+
 def strip_number(number):
     """Strip number formatting"""
     if not isinstance(number, str):
         return number
-    pattern = r"[\s\(\)\-\+]"
+    pattern = r"[\s\(\)\-\+\./]"
     return re.sub(pattern, "", number).lstrip("0")
 
 LIVEKIT_PROTECTED_FIELDS = [
@@ -33,6 +38,40 @@ LIVEKIT_PROTECTED_FIELDS = [
     "display_deepgram_api_key",
     "display_elevenlabs_api_key",
 ]
+
+# SIP resource → its create request, delete method and delete request.
+LIVEKIT_SIP_RESOURCES = {
+    "inbound_trunk": (
+        lambda info: lk_api.CreateSIPInboundTrunkRequest(trunk=info),
+        "sip.delete_trunk",
+        lambda resp: lk_api.DeleteSIPTrunkRequest(
+            sip_trunk_id=resp.sip_trunk_id)),
+    "outbound_trunk": (
+        lambda info: lk_api.CreateSIPOutboundTrunkRequest(trunk=info),
+        "sip.delete_trunk",
+        lambda resp: lk_api.DeleteSIPTrunkRequest(
+            sip_trunk_id=resp.sip_trunk_id)),
+    "dispatch_rule": (
+        lambda info: lk_api.CreateSIPDispatchRuleRequest(dispatch_rule=info),
+        "sip.delete_dispatch_rule",
+        lambda resp: lk_api.DeleteSIPDispatchRuleRequest(
+            sip_dispatch_rule_id=resp.sip_dispatch_rule_id)),
+}
+
+
+def _livekit_request(url, api_key, api_secret, path, *args):
+    """Run one SDK call in a private event loop. Needs no database."""
+    service_name, method_name = path.split(".")
+
+    async def _run():
+        client = lk_api.LiveKitAPI(url, api_key, api_secret)
+        try:
+            return await getattr(
+                getattr(client, service_name), method_name)(*args)
+        finally:
+            await client.aclose()
+
+    return asyncio.run(_run())
 
 
 class Settings(models.Model):
@@ -95,7 +134,7 @@ class Settings(models.Model):
         return api_key, api_secret
 
     @api.model
-    def _livekit_api_call(self, path, request=None):
+    def _livekit_api_call(self, path, *args):
         """Run one LiveKit server API call from synchronous Odoo code.
 
         ``path`` is ``"<service>.<method>"`` on ``livekit.api.LiveKitAPI``
@@ -106,28 +145,68 @@ class Settings(models.Model):
         """
         api_key, api_secret = self._livekit_credentials()
         url = self._livekit_api_url()
-        service_name, method_name = path.split(".")
-
-        async def _run():
-            client = lk_api.LiveKitAPI(url, api_key, api_secret)
-            try:
-                method = getattr(getattr(client, service_name), method_name)
-                if request is None:
-                    return await method()
-                return await method(request)
-            finally:
-                await client.aclose()
-
         try:
-            return asyncio.run(_run())
+            return _livekit_request(url, api_key, api_secret, path, *args)
         except RuntimeError as exc:
             raise ValidationError(
                 "LiveKit API calls must run in a threaded worker "
                 "(no active event loop): {}".format(exc)) from exc
         except lk_api.TwirpError as exc:
+            if exc.code == "not_found":
+                raise LivekitNotFound(
+                    "LiveKit API error (not_found): {}".format(exc.message)
+                ) from exc
+            # Rejected credentials arrive as plain text, so the SDK reports
+            # an unknown code and an empty message. The status explains it.
             raise ValidationError(
-                "LiveKit API error ({}): {}".format(exc.code, exc.message)
+                "LiveKit API error ({}, HTTP {}): {}".format(
+                    exc.code, getattr(exc, "status", "?"), exc.message)
             ) from exc
+        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            raise ValidationError(
+                "Cannot reach the LiveKit server: {}".format(
+                    str(exc) or type(exc).__name__)) from exc
+
+    @api.model
+    def _livekit_undo_on_rollback(self, path, make_request):
+        """Undo a remote change if this transaction does not commit.
+
+        Read the credentials now: the cursor is unusable in the callback.
+        """
+        api_key, api_secret = self._livekit_credentials()
+        url = self._livekit_api_url()
+
+        def undo():
+            try:
+                _livekit_request(
+                    url, api_key, api_secret, path, make_request())
+            except Exception as exc:
+                logger.warning('LiveKit rollback %s: %s', path, exc)
+
+        self.env.cr.postrollback.add(undo)
+
+    @api.model
+    def _livekit_push_sip(self, resource, sid, info):
+        """Update a SIP resource in place, or create it.
+
+        Replacing it by delete and create would lose the new SID on a
+        rollback. LiveKit would then refuse every later push, because the
+        orphan already uses the same numbers.
+        """
+        if sid:
+            try:
+                return self._livekit_api_call(
+                    "sip.update_{}".format(resource), sid, info)
+            except LivekitNotFound as exc:
+                logger.warning('LiveKit %s %s is recreated: %s',
+                               resource, sid, exc)
+        create_request, delete_path, delete_request = \
+            LIVEKIT_SIP_RESOURCES[resource]
+        resp = self._livekit_api_call(
+            "sip.create_{}".format(resource), create_request(info))
+        self._livekit_undo_on_rollback(
+            delete_path, lambda: delete_request(resp))
+        return resp
 
     @api.model
     def _livekit_create_token(self, identity, room_name, name=None, ttl=3600):
@@ -186,6 +265,8 @@ class Settings(models.Model):
                 or not user.sudo().has_group('connect.group_user')):
             raise ValidationError('LiveKit web phone is not enabled!')
         number = strip_number(number)
+        if not isinstance(number, str) or not re.fullmatch(r'[0-9]+', number):
+            raise ValidationError('Enter a valid phone number.')
         if len(number) > MAX_EXTEN_LEN:
             number = '+{}'.format(number)
         partner_id = False
@@ -218,6 +299,13 @@ class Settings(models.Model):
                 'outbound address and at least one outgoing caller ID on '
                 'trunk "{}"!'.format(trunk.name))
         room_name = 'out-{}'.format(uuid.uuid4().hex[:8])
+        # Participant webhooks can arrive before this transaction commits.
+        self.env['connect.call']._livekit_lock_room(room_name)
+        # A failure after dialing must not leave the callee's phone ringing
+        # without a call in Odoo. Deleting the room ends the carrier leg.
+        self._livekit_undo_on_rollback(
+            'room.delete_room',
+            lambda: lk_api.DeleteRoomRequest(room=room_name))
         self._livekit_api_call('room.create_room', lk_api.CreateRoomRequest(
             name=room_name,
             empty_timeout=300,
@@ -281,7 +369,7 @@ class Settings(models.Model):
             if channel:
                 channel.with_context(tracking_disable=True).write({
                     key: value for key, value in channel_vals.items()
-                    if key != 'sid'
+                    if value and key not in ('sid', 'status')
                 })
             else:
                 Channel.with_context(tracking_disable=True).create(
@@ -318,15 +406,15 @@ class Settings(models.Model):
         res = super(Settings, self).write(vals)
         changed_fields = {}
         for field_name in LIVEKIT_PROTECTED_FIELDS:
-            if vals.get(field_name):
-                changed_fields.update(
-                    {
-                        field_name.replace("display_", ""): vals.get(
-                            field_name
-                        ),
-                        field_name: "*" * len(vals.get(field_name)),
-                    }
-                )
+            if field_name in vals:
+                secret = (vals[field_name] or "").strip()
+                if secret and not secret.strip("*"):
+                    # The mask itself was sent back, the secret is unchanged.
+                    continue
+                # An emptied field removes the stored secret as well.
+                changed_fields[
+                    field_name.replace("display_", "")] = secret or False
+                changed_fields[field_name] = "*" * len(secret) or False
         if changed_fields:
             self.with_context(
                 skip_protected_fields=True

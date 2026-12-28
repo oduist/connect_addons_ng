@@ -1,6 +1,6 @@
 /** @odoo-module **/
 "use strict"
-import {Component, onMounted, proxy, t, useProps} from "@odoo/owl"
+import {Component, onMounted, onWillUnmount, proxy, t, useProps} from "@odoo/owl"
 
 export class LivekitPhoneSysTray extends Component {
     static template = 'connect_livekit.menu'
@@ -10,13 +10,13 @@ export class LivekitPhoneSysTray extends Component {
 
     setup() {
         this.state = proxy({
-            inCall: false,
+            inCall: Boolean(this.props.bus.inCall),
         })
-        onMounted(() => {
-            this.props.bus.addEventListener('busLivekitTrayState', ({detail}) => {
-                this.state.inCall = detail.inCall
-            })
-        })
+        const onState = ({detail}) => {
+            this.state.inCall = detail.inCall
+        }
+        onMounted(() => this.props.bus.addEventListener('busLivekitTrayState', onState))
+        onWillUnmount(() => this.props.bus.removeEventListener('busLivekitTrayState', onState))
     }
 
     _onClick() {
