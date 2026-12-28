@@ -272,3 +272,57 @@ class TestRoutingAndSipSync(VoiceTelTestCommon):
         user.voicetel_username = 'vtlater'
         self.assertEqual(
             flows.search([('user', '=', user.id)]).mapped('callflow_type'), ['voicemail'])
+
+    def test_number_of_a_previous_account_keeps_its_route(self):
+        numbers = self.env['connect.voicetel.number']
+        line = numbers.with_context(skip_voicetel_sync=True).create({
+            'phone_number': '+15550003334', 'sid': 'PNformer',
+            'destination': 'user', 'user': self.employee.id})
+        config = self.env['connect.voicetel.message_configuration'].create({'number': line.id})
+        self.client.incoming_phone_numbers.iter.return_value = iter([
+            SimpleNamespace(sid='PNcurrent', phone_number='+15550003334', friendly_name='Line')])
+        numbers.sync()
+        self.assertTrue(config.exists())
+        self.assertEqual((line.sid, line.user), ('PNcurrent', self.employee))
+
+    def test_sync_creates_a_missing_credential_only(self):
+        self.env['connect.settings'].set_param('voicetel_auto_sync', False)
+        added = self._create_connect_user(
+            'vtadded', voicetel_username='vtadded', voicetel_domain=self.domain.id,
+            voicetel_sip_enabled=True)
+        self.client.sip.domains.iter.return_value = iter([
+            SimpleNamespace(sid=domain.sid) for domain in self.domain.search([])])
+        self.credentials.create.return_value.sid = 'CRadded'
+        self.env['connect.voicetel.domain'].sync()
+        self.assertEqual(added.voicetel_sid, 'CRadded')
+        self.assertEqual(self.employee.voicetel_sid, 'CRold')
+        self.assertNotIn('vtrouting', [
+            call.kwargs['username'] for call in self.credentials.create.call_args_list])
+
+    def test_routed_number_is_adopted_before_an_empty_one(self):
+        numbers = self.env['connect.voicetel.number'].with_context(skip_voicetel_sync=True)
+        numbers.create({'phone_number': '+15550003335'})
+        routed = numbers.create({
+            'phone_number': '+15550003335', 'sid': 'PNformer',
+            'destination': 'user', 'user': self.employee.id})
+        self.client.incoming_phone_numbers.iter.return_value = iter([
+            SimpleNamespace(sid='PNcurrent', phone_number='+15550003335', friendly_name='Line')])
+        self.env['connect.voicetel.number'].sync()
+        self.assertEqual((routed.sid, routed.user), ('PNcurrent', self.employee))
+
+    def test_sync_removes_the_credential_of_a_disabled_user(self):
+        self.env['connect.settings'].set_param('voicetel_auto_sync', False)
+        self.employee.voicetel_sip_enabled = False
+        self.assertEqual(self.employee.voicetel_sid, 'CRold')
+        self.client.sip.domains.iter.return_value = iter([
+            SimpleNamespace(sid=domain.sid) for domain in self.domain.search([])])
+        self.env['connect.voicetel.domain'].sync()
+        self.credentials.delete.assert_called_once_with('CRold')
+        self.assertFalse(self.employee.voicetel_sid)
+
+    def test_ordinary_user_cannot_sync_caller_ids(self):
+        user = new_test_user(
+            self.env, login='vtcallerids', groups='base.group_user,connect.group_user')
+        with self.assertRaises(AccessError):
+            self.env['connect.voicetel.outgoing_callerid'].with_user(user).sync()
+        self.client.outgoing_caller_ids.iter.assert_not_called()

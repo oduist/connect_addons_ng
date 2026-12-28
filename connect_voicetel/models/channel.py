@@ -15,9 +15,13 @@ from odoo.addons.connect.models.settings import debug
 from voiceml.models import (
     StartRecordingRequest, UpdateCallRequest, UpdateRecordingRequest)
 
-from .settings import MAX_EXTEN_LEN, system_only
+from .settings import system_only
 
 logger = logging.getLogger(__name__)
+
+# Extensions can be longer than MAX_EXTEN_LEN of click-to-call. Anything
+# longer than this is a phone number.
+MAX_ECHOED_EXTEN_LEN = 6
 
 # Recording statuses that mean "audio is still being captured". VoiceTel's
 # terminal states are 'completed', 'absent', 'deleted' and 'stopped'; a
@@ -48,7 +52,7 @@ class Channel(models.Model):
         if not isinstance(number, str) or not number.startswith('+'):
             return number
         candidate = number[1:]
-        if not candidate.isdigit() or len(candidate) > MAX_EXTEN_LEN:
+        if not candidate.isdigit() or len(candidate) > MAX_ECHOED_EXTEN_LEN:
             return number
         exten = self.env['connect.voicetel.exten'].sudo().search(
             [('number', '=', candidate)], limit=1

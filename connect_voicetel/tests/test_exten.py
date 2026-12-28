@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 """connect.voicetel.exten tests (moved from the shared core exten suite
 after the provider model separation, ADR-031)."""
+from unittest.mock import patch
+
 from odoo.exceptions import ValidationError
-from odoo.tests import tagged
+from odoo.tests import new_test_user, tagged
 
 from .common import VoiceTelTestCommon
 
@@ -114,3 +116,32 @@ class TestVoiceTelExten(VoiceTelTestCommon):
         self.assertFalse(user.voicetel_exten)
         self.env['connect.voicetel.exten']._repair_dst_links()
         self.assertEqual(user.voicetel_exten, exten)
+
+    def test_search_box_and_selector_find_the_number(self):
+        extens = self.env['connect.voicetel.exten']
+        self.assertIn(self.exten, extens.search([('name', 'ilike', '820')]))
+        self.assertIn(self.exten.id, [row[0] for row in extens.name_search('8200')])
+        self.assertNotIn(self.exten, extens.search([('name', 'ilike', '8299')]))
+
+    def test_ordinary_user_sees_whom_an_extension_reaches(self):
+        user = new_test_user(
+            self.env, login='tw_extenreader', groups='base.group_user,connect.group_user')
+        self.env['base'].flush()
+        self.env.cache.invalidate()
+        self.assertEqual(
+            self.exten.with_user(user).name, '8200 <%s>' % self.connect_user.name)
+
+    def test_preview_does_not_run_scripts(self):
+        apps = self.env['connect.voicetel.voiceml'].with_context(no_voicetel_create=True)
+        script = apps.create({
+            'name': 'Script', 'code_type': 'python', 'python_code': "self.voiceml = 'x'"})
+        markup = apps.create({
+            'name': 'Markup', 'voiceml': '<Response><Say>Preview</Say></Response>'})
+        with patch.object(type(apps), 'render', autospec=True, return_value='rendered') as render:
+            exten = self.env['connect.voicetel.exten'].create({
+                'number': '8291', 'model': script._name, 'res_id': script.id})
+            self.assertEqual(exten.dialplan, 'This VoiceML app runs only during a call.')
+            render.assert_not_called()
+            exten = self.env['connect.voicetel.exten'].create({
+                'number': '8292', 'model': markup._name, 'res_id': markup.id})
+            self.assertEqual(exten.dialplan, 'rendered')

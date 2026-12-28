@@ -142,11 +142,13 @@ class Domain(models.Model):
         self._create_user_credentials_for_domain(client)
         return domain
 
-    def _create_user_credentials_for_domain(self, client=None):
+    def _create_user_credentials_for_domain(self, client=None, only_missing=False):
         """Create SIP credentials in VoiceML for the SIP-enabled users of this domain.
 
         The credential list is new. Users that still carry a credential SID
         kept it from a list that is gone, so they need a new one as well.
+        With `only_missing` the list is kept and only users without a
+        credential get one.
         """
         self.ensure_one()
         if not self.sid or not self.cred_list_sid:
@@ -156,21 +158,17 @@ class Domain(models.Model):
         domain_users = self.env['connect.user'].sudo().search([
             ('voicetel_domain', '=', self.id),
             ('voicetel_sip_enabled', '=', True),
-        ])
+        ] + ([('voicetel_sid', '=', False)] if only_missing else []))
         debug(self, "Found {} SIP-enabled users for domain {}".format(
             len(domain_users), self.friendly_name))
         for user in domain_users:
             try:
                 password = user.voicetel_password or self.env[
                     'connect.user'].generate_voicetel_password()
-                credential = client.sip.credential_lists.credentials(
-                    self.cred_list_sid
-                ).create(
-                    username=user.voicetel_username,
-                    password=password
-                )
+                credential_sid = user._voicetel_create_sip_account(
+                    user.voicetel_username, password, client)
                 user.with_context(skip_voicetel_sync=True).write({
-                    'voicetel_sid': credential.sid,
+                    'voicetel_sid': credential_sid,
                     'voicetel_password': password,
                 })
                 debug(self, "Created SIP credential for user {}".format(
@@ -178,6 +176,20 @@ class Domain(models.Model):
             except Exception as e:
                 debug(self, "Error creating SIP credential for user {}: {}".format(
                     user.voicetel_username, str(e)), level="error")
+
+    def _remove_unused_credentials(self):
+        """Delete credentials of users disabled while Auto Sync was off.
+
+        Their devices could register and place calls otherwise.
+        """
+        users = self.env['connect.user'].sudo().with_context(active_test=False).search([
+            ('voicetel_domain', 'in', self.ids),
+            ('voicetel_sid', '!=', False),
+            ('voicetel_sip_enabled', '=', False),
+        ])
+        for user in users:
+            user.voicetel_delete_sip_account()
+            user.with_context(skip_voicetel_sync=True).voicetel_sid = False
 
     def _import_existing_domain_by_name(self, client=None):
         """Adopt a domain that already exists in the account under this name.
@@ -422,6 +434,9 @@ class Domain(models.Model):
             domain.create_domain(client)
         for domain in odoo_records.filtered(lambda d: d.sid in common_recs):
             domain.update_voicetel_domain(client)
+            # Users enabled while Auto Sync was off, or refused before.
+            domain._create_user_credentials_for_domain(client, only_missing=True)
+        odoo_records._remove_unused_credentials()
 
     @api.model
     def _sip_user_part(self, value):
