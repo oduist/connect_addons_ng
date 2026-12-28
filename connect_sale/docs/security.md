@@ -12,7 +12,8 @@ and adds a single access rule of its own.
 | **Connect Webhook** | `connect.group_webhook` | Identity used by the public webhook controllers that ingest provider events |
 
 The order link (`connect.call.sale_order`) is a field on `connect.call`, so it
-inherits the call's own access rules.
+inherits the call's own access rules. A user can link only an order they can read,
+but can unlink any order from a call they can access.
 
 ## Webhook access grant
 

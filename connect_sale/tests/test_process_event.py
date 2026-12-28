@@ -11,7 +11,7 @@ class TestProcessEvent(ConnectSaleTestCommon):
         order-by-partner auto-link runs as a side effect, rather than faking
         the link by hand."""
         order = self.Order.create({'partner_id': self.partner.id})
-        self.env.flush_all()
+        self.env['base'].flush()
         # Set the channel's partner directly: connect core's number-matching
         # (_find_partner) is exercised by the core module's own tests, not
         # here — we only need call.partner populated so the Sale bridge's
@@ -35,10 +35,10 @@ class TestProcessEvent(ConnectSaleTestCommon):
         call.sale_order = order
         self.assertEqual(call.ref, order)
 
-    def test_create_with_connect_call_id_backlinks_call(self):
+    def test_create_from_order_button_backlinks_call(self):
         call = self._create_call()
-        order = self.Order.with_context(connect_call_id=call.id).create({
+        order = self.Order.with_context(connect_sale_order_call_id=call.id).create({
             'partner_id': self.partner.id,
         })
-        self.env.flush_all()
+        self.env['base'].flush()
         self.assertEqual(call.sale_order, order)
