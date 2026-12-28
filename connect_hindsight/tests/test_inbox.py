@@ -1,4 +1,7 @@
+from lxml import etree
+
 from odoo.tests import tagged
+from odoo.tools.safe_eval import safe_eval
 
 from .common import MemoryCommon
 
@@ -63,6 +66,15 @@ class TestInbox(MemoryCommon):
         self.assertEqual(request.commercial_partner_id, self.customer)
         self.assertEqual(request.res_model, "res.partner")
         self.assertEqual(request.res_id, self.customer.id)
+
+    def test_form_says_that_the_answer_is_pending(self):
+        view = self.env.ref("connect_hindsight.view_memory_inbox_form")
+        arch = etree.fromstring(
+            self.env["connect.hindsight.inbox"].get_view(view.id, "form")["arch"])
+        notice = arch.xpath("//div[contains(., 'Waiting for the memory service')]")[0]
+        for state, hidden in (("pending", False), ("processing", False),
+                              ("done", True), ("failed", True)):
+            self.assertEqual(safe_eval(notice.get("invisible"), {"state": state}), hidden)
 
     def test_non_object_request_does_not_block_claims(self):
         inbox = self.env['connect.hindsight.inbox']

@@ -47,9 +47,13 @@
                         The memory service could not answer this request. Try again
                         later or ask an administrator to check the gateway log.
                     </div>
+                    <div class="alert alert-info" role="status"
+                         invisible="state not in ('pending', 'processing')">
+                        Waiting for the memory service. Open this request again
+                        later under Hindsight &gt; Inbox to see the answer.
+                    </div>
                     <field name="answer_text" readonly="1"
-                           invisible="state == 'failed'"
-                           placeholder="Waiting for the memory service…"/>
+                           invisible="state != 'done'"/>
                 </sheet>
             </form>
         </field>
