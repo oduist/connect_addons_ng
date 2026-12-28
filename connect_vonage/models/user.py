@@ -483,6 +483,10 @@ class User(models.Model):
         if exten:
             # A long extension is not a phone number.
             number = exten.number
+        elif number.startswith('+'):
+            # This also drops the zero of +44 (0)20.
+            number = self.env['connect.settings']._vonage_dial_number(
+                number, self.env['res.partner'])
         channels = self.env['connect.channel'].sudo()
         sid = params.get('uuid')
         if not sid:
@@ -506,6 +510,9 @@ class User(models.Model):
             channels.create(dict(channel_data, sid=sid))
         if exten:
             return exten._render(request=params)
+        if not re.match(r'^\+?\d+$', number):
+            # Without its * and # a service code is somebody's phone number.
+            return [{'action': 'talk', 'text': 'Invalid number. Goodbye!'}]
         if user.vonage_outgoing_callerid:
             callerId = user.vonage_outgoing_callerid.number
         else:
