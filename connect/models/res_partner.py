@@ -1,4 +1,4 @@
-from odoo.addons.connect.compat import check_access, has_access
+from odoo.addons.connect.compat import check_access, filtered_access, has_access
 import logging
 import phonenumbers
 import re
@@ -144,7 +144,7 @@ class Partner(models.Model):
         return res
 
     def _normalize_phone(self, number):
-        if self.env['connect.settings'].sudo().get_param('disable_phone_format'):
+        if not number or self.env['connect.settings'].sudo().get_param('disable_phone_format'):
             return number
         country = self._get_country()
         try:
@@ -155,6 +155,10 @@ class Partner(models.Model):
                     phone_nbr, phonenumbers.PhoneNumberFormat.E164)
         except phonenumbers.phonenumberutil.NumberParseException:
             stripped = strip_number(number)
+            # A single leading zero marks a national number. Without a country
+            # its international form is unknown, so do not invent one.
+            if re.match(r'0(?!0)', re.sub(r'[\s\(\)\-]', '', number)):
+                return number
             # Keep empty values and text such as "anonymous" or "n/a" as they are.
             if stripped and re.search(r'\d', stripped) and not re.search(r'[^\W\d_]', stripped):
                 number = '+{}'.format(stripped)
@@ -181,7 +185,12 @@ class Partner(models.Model):
 
     @api.model
     def get_partner_by_number(self, number):
-        found = self._find_partners_by_number(number)
+        return self._select_partner_by_number(
+            self._find_partners_by_number(number), number)
+
+    @api.model
+    def _select_partner_by_number(self, found, number):
+        """Choose the contact to show among all contacts with this number."""
         debug(self, '{} belongs to partners: {}'.format(
             number, found.mapped('id')
         ))
@@ -250,8 +259,12 @@ class Partner(models.Model):
 
     @api.model
     def api_get_partner(self, number):
-        partner = self.get_partner_by_number(number)
-        if partner:
+        # The lookup searches every contact. Consider only those the caller may
+        # read, so a hidden contact does not replace a visible one.
+        found = filtered_access(
+            self._find_partners_by_number(number).sudo(self.env.su), 'read')
+        partner = self._select_partner_by_number(found.sudo(), number).sudo(self.env.su)
+        if partner and has_access(partner, 'read'):
             return {'id': partner.id, 'name': partner.display_name}
         else:
             return {'id': False, 'name': 'Unknown'}

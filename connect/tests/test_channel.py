@@ -220,6 +220,10 @@ class TestChannel(ConnectTestCommon):
         })
         self.assertEqual(ch.called, '+15559998888')
 
+    def test_event_handler_is_not_callable_over_rpc(self):
+        """The handler writes as superuser, only provider code may call it."""
+        self.assertTrue(self.env['connect.channel'].process_channel_event._api_private)
+
     def test_sparse_event_keeps_reported_values(self):
         ch = self._create_channel('sparse', to='+15552222222', duration=12, call_type='whatsapp')
         self.env['connect.channel'].process_channel_event(
@@ -250,6 +254,32 @@ class TestChannel(ConnectTestCommon):
                 calls.process_call_event(leg)
         self.assertEqual(register.call_count, 1)
         self.assertEqual(leg.call.status, 'no-answer')
+
+    def test_repeated_final_status_does_not_register_the_call_again(self):
+        channels = self.env['connect.channel']
+        calls = self.env['connect.call']
+        event = {'sid': 'repeat-root', 'caller': '+15551111111', 'called': '+15552222222',
+                 'technical_direction': 'inbound'}
+        with self.mock_connect_reload_view(), \
+                patch.object(type(calls), 'register_call', autospec=True) as register:
+            def send(**vals):
+                leg = channels.process_channel_event(dict(event, **vals))
+                calls.process_call_event(leg)
+                return leg
+            send(status='ringing')
+            send(sid='repeat-child', parent_sid='repeat-root', status='ringing')
+            send(status='completed')
+            send(status='completed')
+            register.assert_not_called()
+            send(sid='repeat-child', status='no-answer')
+            self.assertEqual(register.call_count, 1)
+            send(sid='repeat-child', status='no-answer')
+            leg = send(status='completed', duration=9)
+            self.assertEqual(register.call_count, 1)
+            self.assertEqual(leg.call.duration, 9)
+            # A corrected outcome is new information.
+            send(sid='repeat-child', status='busy')
+            self.assertEqual(register.call_count, 2)
 
     def test_late_parent_sid_links_once_the_parent_arrives(self):
         channels = self.env['connect.channel']
@@ -345,6 +375,15 @@ class TestFindPartnerNormalization(ConnectTestCommon):
         partner = self.env['connect.channel']._find_partner(
             None, None, '0313808316', '+41999999999', 'inbound')
         self.assertEqual(partner, self.swiss_partner)
+
+    def test_trunk_address_resolves_partner(self):
+        """A trunk can report the caller's number as a SIP address."""
+        find = self.env['connect.channel']._find_partner
+        for caller in ('sip:+41313808316@trunk.example.com', '+41313808316@10.0.0.1:5060'):
+            self.assertEqual(find(None, None, caller, '+41999999999', 'inbound'), self.swiss_partner)
+        with patch.object(type(self.env['res.partner']), 'get_partner_by_number') as lookup:
+            find(None, None, 'sip:101@pbx.example.com', '+41999999999', 'inbound')
+        self.assertEqual(lookup.call_args.args[-1], 'sip:101@pbx.example.com')
 
     def test_outbound_dial_local_called_resolves_partner(self):
         """Outbound-dial with a local-format called resolves the partner."""

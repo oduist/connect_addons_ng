@@ -271,6 +271,22 @@ class TestSchedule(ConnectTestCommon):
         leave.unlink()
         self.assertNotIn('Office: Company day', self.schedule.slot_ids.mapped('name'))
 
+    def test_overlapping_leaves_stay_separate(self):
+        """Odoo 16 merges overlapping leaves into one interval."""
+        self.env['resource.calendar.leaves'].create([
+            {'name': 'Company day', 'calendar_id': False, 'prompt_message': 'Closed all day',
+             'date_from': datetime(2026, 8, 11, 22, 0), 'date_to': datetime(2026, 8, 12, 21, 59, 59)},
+            {'name': 'Inventory', 'calendar_id': self.calendar.id,
+             'date_from': datetime(2026, 8, 12, 8, 0), 'date_to': datetime(2026, 8, 12, 10, 0)},
+        ])
+        day = self.schedule.get_day_data(date(2026, 8, 12), 1)[0]
+        self.assertEqual([leave.name for _s, _e, leave in day['leaves']], ['Company day', 'Inventory'])
+        self.assertEqual(day['leaves'][1][0].hour, 10)
+        self.assertFalse(day['windows'])
+        # 14:00 local, after the shorter leave.
+        status = self._status(datetime(2026, 8, 12, 12, 0))
+        self.assertEqual((status['label'], status['prompt_message']), ('Company day', 'Closed all day'))
+
     def test_full_day_leave_closes_round_the_clock_schedule(self):
         """A leave ending at 23:59:59 leaves no opening before midnight."""
         self.calendar.write({'attendance_ids': [(5, 0, 0)] + [
@@ -287,6 +303,28 @@ class TestSchedule(ConnectTestCommon):
         self.assertEqual(day['source'], 'holiday')
         status = self._status(datetime(2026, 8, 14, 7, 0))
         self.assertEqual(status['next_open'], datetime(2026, 8, 14, 22, 0))
+
+    def test_all_day_slots_store_the_local_date(self):
+        """The calendar view shows an all-day slot on its stored date."""
+        self.calendar.tz = 'America/New_York'
+        closed = self.schedule.slot_ids.filtered(lambda s: s.slot_type == 'closed')
+        self.assertTrue(closed)
+        for slot in closed:
+            self.assertEqual(slot.start.time().isoformat(), '00:00:00')
+            self.assertEqual(slot.start.date(), slot.stop.date())
+            self.assertIn(slot.start.weekday(), (5, 6))
+
+    def test_day_data_accepts_unfinished_special_day(self):
+        """The form preview sees a new line before its name is entered."""
+        draft = self.env['connect.schedule'].new({
+            'name': 'Draft', 'calendar_id': self.calendar.id,
+            'special_day_ids': [(0, 0, {
+                'date': date(2026, 8, 15), 'work_from': -1.0, 'work_to': 2.0})],
+        })
+        day = draft.get_day_data(date(2026, 8, 15), 1)[0]
+        self.assertEqual(day['source'], 'special')
+        self.assertFalse(day['label'])
+        self.assertEqual(day['windows'][0][0].hour, 0)
 
     def test_preview_html(self):
         self.assertIn('table', self.schedule.preview_html)

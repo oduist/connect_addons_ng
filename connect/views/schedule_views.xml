@@ -157,7 +157,6 @@
                         domain="[('slot_type', '=', 'available')]"/>
                 <filter name="filter_closed" string="Closed"
                         domain="[('slot_type', '=', 'closed')]"/>
-                <separator/>
                 <filter name="filter_schedule" string="Working Schedule"
                         domain="[('slot_type', '=', 'schedule')]"/>
                 <filter name="filter_holiday" string="Public Holidays"

@@ -4,7 +4,7 @@
         <field name="name">connect.channel.tree</field>
         <field name="model">connect.channel</field>
         <field name="arch" type="xml">
-            <tree default_order="id desc">
+            <tree default_order="id desc" create="false">
                 <field name="caller"/>
                 <field name="called"/>
                 <field name="technical_direction" string="Direction"/>
@@ -21,7 +21,7 @@
         <field name="name">connect.channel.form</field>
         <field name="model">connect.channel</field>
         <field name="arch" type="xml">
-            <form>
+            <form create="false">
                 <sheet>
                     <group>
                         <group string="Channel Info">
