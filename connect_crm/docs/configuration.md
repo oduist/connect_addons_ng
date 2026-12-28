@@ -113,17 +113,23 @@ attach an existing **open** lead to the call record:
 - Local numbers on a lead are read in the lead's country, then the country of
   its contact or company.
 - Very short numbers and labels of withheld callers, such as `anonymous`,
-  `unknown` or `restricted`, are skipped. If several leads match, the most
+  `unknown` or `restricted`, are skipped. So are the numbers Twilio sends for
+  hidden callers, such as `+266696687`. If several leads match, the most
   recent is used and a warning is logged.
 
 Matching only **links** an existing lead; it never creates one. Creation is the
 job of the auto-create rules above (or manual creation from the call form).
 
+A lead created from an inbound message has no salesperson, so every salesperson
+of the company can see it. To assign one, set `user_id` in the default values of the message
+route.
+
 ## Working with leads and calls in the UI
 
 - **Lead form** — a **Calls** stat button (phone icon) shows the number of
   linked calls and opens the filtered call list. Merging leads moves their
-  calls to the remaining lead, except calls routed to another company.
+  calls and messages to the remaining lead, except calls routed to another
+  company.
   **Mobile** appears on the form when it is filled.
 - **Lead search** — the CRM leads filter gains **Phone** and **Mobile** search
   fields.
