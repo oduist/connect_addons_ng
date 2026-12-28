@@ -45,6 +45,11 @@ The gateway lives in `connect_hindsight/deploy/`
 and the **same** memory service token you entered in step 2, and start it with
 Docker Compose. The real `.env` is never committed.
 
+While Hindsight is unreachable, throttles requests, is out of credit or rejects
+the key, events stay **Pending** and the gateway retries them. Events that time out
+or that Hindsight refuses become **Failed** and show the error. Set one back to
+**Pending** to send it again.
+
 The gateway authenticates every call with the token (as the `token` JSON-RPC
 param or the `X-Memory-Token` header) against these routes:
 
