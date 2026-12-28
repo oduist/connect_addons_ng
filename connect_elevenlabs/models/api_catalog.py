@@ -70,6 +70,9 @@ def next_page(result, spec, query):
         value = result.get(response_field)
         if name in params and value and value != query.get(name):
             return {'name': name, 'value': value}
+    if spec['path'] == '/v1/audio-isolation/history' and not query.get('search'):
+        # The provider ignores the page here and would repeat the first one.
+        return
     if 'page' in params:
         meta = result.get('meta') or {}
         default = 0 if spec['path'] == '/v1/shared-voices' else 1
@@ -86,6 +89,12 @@ def format_result(result, spec, query):
             fmt = (query.get('output_format') or '').split('_')[0]
             if fmt in ('pcm', 'ulaw', 'alaw', 'wav', 'opus'):
                 mime, extension = ('audio/wav' if fmt == 'wav' else 'application/octet-stream'), fmt
+        elif media == 'audio/*':
+            # Voice samples keep the format they were uploaded in.
+            if result[:4] == b'RIFF' and result[8:12] == b'WAVE':
+                mime, extension = 'audio/wav', 'wav'
+            elif result[:3] == b'ID3' or result[:2] in (b'\xff\xfb', b'\xff\xf3', b'\xff\xf2'):
+                mime, extension = 'audio/mpeg', 'mp3'
         return {'download': download(result, mime, extension)}
     output = {}
     if isinstance(result, dict):
