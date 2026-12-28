@@ -18,7 +18,7 @@ VOLUME ["/var/lib/connect-3cx"]
 EXPOSE 8083
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
-    CMD curl -fsS http://127.0.0.1:8083/healthz || exit 1
+    CMD curl -fsS "http://127.0.0.1:${HTTP_BIND_PORT}/healthz" || exit 1
 
 ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["connect-3cx-agent"]
