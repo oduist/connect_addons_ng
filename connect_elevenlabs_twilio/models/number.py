@@ -30,7 +30,7 @@ class ElevenlabsNumber(models.Model):
     def write(self, vals):
         # Clear the agent link when the number is repointed elsewhere,
         # mirroring how the base model clears user/callflow/twiml.
-        if vals.get('destination') and vals['destination'] != 'elevenlabs_agent':
+        if 'destination' in vals and vals['destination'] != 'elevenlabs_agent':
             vals = dict(vals, elevenlabs_agent=False)
         return super().write(vals)
 

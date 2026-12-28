@@ -2,7 +2,7 @@
 
 {
     'name': 'Oduist Connect ElevenLabs Sale',
-    'version': '16.0.1.1.1',
+    'version': '16.0.1.1.2',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',

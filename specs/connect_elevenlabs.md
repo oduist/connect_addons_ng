@@ -226,7 +226,8 @@ The agent UID identifies the virtual SIP route for every DID and extension.
 A duplicate starts without the original agent UID, virtual number or extension.
 The exported TTS model and turn timeouts come from the agent form.
 Transfer takes `channel_sid` from `sip_connect_channel_sid` via the
-`X-Connect-Channel-Sid` SIP header and requires a published extension.
+`X-Connect-Channel-Sid` SIP header and requires a published extension with
+a destination. The directory lists only such extensions with digits.
 The initiation response also supplies both SIP variables for webhook calls.
 The private tool configuration builder supplies the shared header for
 relative Odoo paths only. Tools support batch creation and typed constants.
@@ -385,7 +386,12 @@ to the existing SIP route and accepts opt-in register-call TwiML only for
 a known channel. Registration is limited to 8 seconds per read inside
 Twilio's 15-second webhook window. A provider error, a timeout, a missing
 key or an empty answer returns a spoken unavailable message. The call is
-never redirected to SIP. Browser chat sessions bind the agent and conversation to
+never redirected to SIP. A SIP call that ElevenLabs does not accept returns
+to the signed `/connect_elevenlabs/dial_result` route for the same message.
+Click-to-call renders an extension before Twilio creates the leg. The agent
+then returns a redirect to the signed `/connect_elevenlabs/agent_call/<id>`
+route, which connects the answered leg with its call ID.
+Browser chat sessions bind the agent and conversation to
 an authenticated Odoo session. For voice, Odoo validates the signed WSS
 endpoint, token and agent before returning the URL, formats and neutral
 prompt variables. Browser sessions carry no customer or phone-leg IDs.
@@ -437,7 +443,8 @@ summary-only policy takes precedence.
 The public file model is exclusively for IVR and voicemail. A digest covers
 the text, voice, TTS model, language and dictionary versions. Its own cron
 streams MP3 with a size bound. The bridge falls back to native prompts until
-audio is ready. Both workers keep uncertain submissions for reconciliation.
+audio is ready and whenever the file speaks another text than the current
+prompt. Each call flow and user owns its file, which is deleted with them. Both workers keep uncertain submissions for reconciliation.
 
 The optional Python 3.12 Speech Engine upstream (deploy/server.py) runs on
 loopback behind TLS. It pins the issuer, engine, workspace, audience and

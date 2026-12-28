@@ -10,6 +10,7 @@ from psycopg2.extensions import TransactionRollbackError
 
 from odoo import models, fields, api, SUPERUSER_ID, release
 from odoo.exceptions import AccessError, ValidationError
+from odoo.tools import config as odoo_config
 
 from odoo.addons.connect.models.res_partner import format_number
 
@@ -24,6 +25,7 @@ BIRD_MESSAGE_STATUS_MAP = {
     'rejected': 'failed',
     'expired': 'failed',
 }
+BIRD_PENDING_STATUSES = ('sent', 'queued', 'scheduled')
 BIRD_FAILED_STATUSES = ('undelivered', 'failed', 'rejected', 'expired')
 # Receipts can arrive out of order. A status never moves back.
 BIRD_STATUS_RANK = {
@@ -96,19 +98,25 @@ class ConnectMessage(models.Model):
         }
 
     @api.model
-    def _format_bird_recipient(self, recipient):
-        """E.164 where possible, so that replies match the sent message."""
+    def _format_bird_recipient(self, recipient, res_model=None, res_id=None):
+        """E.164 where possible, so that replies match the sent message.
+
+        A national number belongs to the country of the contact written to.
+        """
         if re.search('[a-zA-Z]', recipient or ''):
             # A WhatsApp user or group ID.
             return recipient
-        return format_number(
-            self, recipient, self.env.company.country_id.code or None)
+        country = self.env.company.country_id
+        if res_model == 'res.partner' and res_id:
+            partner = self.env['res.partner'].browse(res_id)
+            country = partner.country_id or partner.parent_id.country_id or country
+        return format_number(self, recipient, country.code or None)
 
     @api.model
     def _get_bird_sender_number(self, outgoing_callerid=None, product='sms'):
-        """Resolve the sender number, or None: the platform assigns a
-        shared sender (e.g. a short code) when ``from`` is omitted, so a
-        configured number is optional for sending.
+        """Resolve the sender number, or None. Bird refuses its own text or
+        template without ``from``, so the only capable number needs no
+        default mark. Among several, a person has to choose.
         """
         Number = self.env['connect.bird.number']
         # An empty recordset explicitly selects the workspace sender on retry.
@@ -128,10 +136,10 @@ class ConnectMessage(models.Model):
         if (user_number and user_number.status != 'removed'
                 and user_number.has_capability(product)):
             return user_number
-        return next(
-            (number for number in Number.search([
-                ('is_default', '=', True), ('status', '!=', 'removed')])
-             if number.has_capability(product)), None)
+        numbers = Number.search([('status', '!=', 'removed')]).filtered(
+            lambda number: number.has_capability(product))
+        return (numbers.filtered('is_default')[:1]
+                or (numbers if len(numbers) == 1 else None))
 
     def send(self, recipient, body, res_id=None, res_model=None,
              outgoing_callerid=None, **kwargs):
@@ -155,7 +163,7 @@ class ConnectMessage(models.Model):
         """
         self._check_bird_send(res_model, res_id)
         settings = self.env['connect.settings']
-        recipient = self._format_bird_recipient(recipient)
+        recipient = self._format_bird_recipient(recipient, res_model, res_id)
         number = self._get_bird_sender_number(outgoing_callerid)
         payload = {
             'to': recipient,
@@ -190,7 +198,7 @@ class ConnectMessage(models.Model):
             template = self.env['connect.bird.message_template'].browse(template)
         template.ensure_one()
         settings = self.env['connect.settings']
-        recipient = self._format_bird_recipient(recipient)
+        recipient = self._format_bird_recipient(recipient, res_model, res_id)
         # A built-in template selects its own sender and refuses ``from``.
         number = None if template.scope == 'system' else self._get_bird_sender_number(
             outgoing_callerid, template.product)
@@ -241,7 +249,12 @@ class ConnectMessage(models.Model):
                                         template_params=None):
         """Create the ledger record and post to the target chatter."""
         sender_user = self.env.user
-        partner = self.env['res.partner'].get_partner_by_number(recipient)
+        Partner = self.env['res.partner']
+        found = Partner._find_partners_by_number(recipient)
+        # Several contacts can share the number. Keep the one written to.
+        partner = (found.filtered(
+            lambda rec: res_model == 'res.partner' and rec.id == res_id)
+            or Partner._select_partner_by_number(found, recipient))
         from_number = (self._bird_address(res.get('from'))
                        or self._bird_address(res.get('business'))
                        or (number.number if number else ''))
@@ -273,6 +286,8 @@ class ConnectMessage(models.Model):
         if message:
             # A receipt visible before registration takes precedence over acceptance.
             vals['status'] = message.status
+        elif vals['status'] == 'failed':
+            vals.update(self._bird_error_values(res.get('last_error'), 'failed'))
         if vals['status'] in ('delivered', 'read'):
             vals['bird_template_params'] = False
         if message:
@@ -401,9 +416,6 @@ class ConnectMessage(models.Model):
                     first.get('mime_type') or first.get('content_type') or ''),
                 'num_media': len(media),
             })
-        partner = self.env['res.partner'].get_partner_by_number(from_number)
-        if partner:
-            values.update({'partner': partner.id})
         # Thread into the latest conversation with this correspondent.
         last_message = self.env['connect.message'].sudo().search(
             [
@@ -414,6 +426,19 @@ class ConnectMessage(models.Model):
                 ('to_number', '=', from_number),
             ],
             order='create_date desc, id desc', limit=1)
+        if last_message.bird_status_only:
+            # A receipt that overtook the send is a second row without the
+            # record, until the cron merges it into the sent message.
+            last_message = last_message.search([
+                ('bird_message_id', '=', last_message.bird_message_id),
+                ('bird_status_only', '=', False)], limit=1) or last_message
+        Partner = self.env['res.partner']
+        found = Partner._find_partners_by_number(from_number)
+        # Several contacts can share the number. The one written to replies.
+        partner = ((found & last_message.partner)
+                   or Partner._select_partner_by_number(found, from_number))
+        if partner:
+            values.update({'partner': partner.id})
         target_msg = False
         valid_target = False
         # The module that owns the target model may have been uninstalled.
@@ -603,7 +628,7 @@ class ConnectMessage(models.Model):
             if not receipt:
                 continue
             sent = self.sudo().browse(sent_id)
-            if (sent.status in ('queued', 'sent', 'scheduled')
+            if (sent.status in BIRD_PENDING_STATUSES
                     and BIRD_STATUS_RANK.get(receipt.status, 0)
                     > BIRD_STATUS_RANK[sent.status]):
                 self._apply_bird_message_object(sent, {
@@ -622,7 +647,7 @@ class ConnectMessage(models.Model):
         self._merge_bird_receipts(limit)
         messages = oldest_unchecked_first(self.sudo(), [
             ('bird_message_id', '!=', False),
-            ('status', 'in', ('sent', 'queued', 'scheduled')),
+            ('status', 'in', BIRD_PENDING_STATUSES),
             ('direction', '=', 'outgoing'),
             ('create_date', '>', fields.Datetime.now() - timedelta(days=1)),
         ], 'bird_last_poll', 'id', limit)
@@ -630,6 +655,9 @@ class ConnectMessage(models.Model):
         if not settings.sudo().get_param('bird_access_key'):
             return True
         for message in messages:
+            # A webhook can finish a message while the earlier ones are polled.
+            if message.exists().status not in BIRD_PENDING_STATUSES:
+                continue
             if message.bird_message_id.startswith('wam_'):
                 path = '/whatsapp/messages/{}'.format(message.bird_message_id)
             else:
@@ -648,6 +676,11 @@ class ConnectMessage(models.Model):
             except Exception as e:
                 logger.exception('Bird status poll failed for %s: %s',
                                  message.bird_message_id, e)
+            # Keep the results when a slow poll is stopped, and do not make
+            # webhooks wait for the remaining requests. The test cursor
+            # forbids commit.
+            if not odoo_config['test_enable']:
+                self.env.cr.commit()
         return True
 
     def action_retry(self):

@@ -45,9 +45,9 @@ class TestPipecatAgent(TransactionCase):
             {'Caller-Destination-Number': '9849'}, exten=exten)
         self.assertIn('expression="^9849$"', xml)
 
-    def test_elevenlabs_key_keeps_the_provider_restriction(self):
-        self.assertEqual(
-            self.settings._fields['elevenlabs_api_key'].groups, 'base.group_erp_manager')
+    def test_shared_keys_keep_the_provider_restriction(self):
+        for name in ('deepgram_api_key', 'elevenlabs_api_key'):
+            self.assertEqual(self.settings._fields[name].groups, 'base.group_erp_manager')
 
     def test_service_token_is_stored_without_spaces(self):
         settings = self.settings.search([], limit=1)
@@ -169,6 +169,13 @@ class TestPipecatAPI(HttpCase):
         self.assertEqual(data['llm']['provider'], 'openai')
         self.assertEqual(data['llm']['api_key'], 'openai-test-key')
         self.assertNotIn('anthropic_api_key', response.text)
+
+    def test_agent_config_strips_a_pasted_key(self):
+        self.settings.set_param('openai_api_key', ' openai-test-key ')
+        data = self.url_open(
+            '/pipecat/agent/%s' % self.agent.id, headers=self._headers(),
+        ).json()
+        self.assertEqual(data['llm']['api_key'], 'openai-test-key')
 
     def test_call_result_updates_call_and_recording(self):
         response = self._post('/pipecat/call-result', {

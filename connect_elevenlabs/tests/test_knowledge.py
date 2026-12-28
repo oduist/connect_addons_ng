@@ -104,9 +104,23 @@ class TestKnowledge(TransactionCase):
         doc.action_crawl()
         self.assertEqual(doc.state, 'active')
         self.assertTrue(doc.error_message)
-        with self.assertRaises(ValidationError):
-            doc.action_crawl()
+        # The first request started a job after all. An import must not hide that.
+        self.remote.pages.return_value = [{'id': 'site', 'name': 'Site', 'type': 'url'}]
+        self.docs.sync_with_elevenlabs()
+        self.remote.pages.return_value = [
+            {'id': 'old', 'seed_url': 'https://example.com', 'status': 'succeeded'},
+            {'id': 'running', 'seed_url': 'https://example.com/', 'status': 'processing'}]
+        doc.action_crawl()
+        self.assertEqual(doc.crawl_id, 'running')
         self.remote.request.assert_called_once()
+
+    def test_leftover_message_does_not_block_a_crawl(self):
+        doc = self.docs.create({'name': 'Site', 'knowledge_id': 'site', 'state': 'active', 'document_type': 'url',
+                                'url': 'https://example.com', 'error_message': 'Sync the linked agents again.'})
+        self.remote.request.return_value = {'id': 'crawl1', 'status': 'queued'}
+        doc.action_crawl()
+        self.assertEqual(doc.crawl_id, 'crawl1')
+        self.assertFalse(doc.error_message)
 
     def test_finished_crawl_allows_another_one(self):
         doc = self.docs.create({'name': 'Site', 'document_type': 'url', 'url': 'https://example.com'})

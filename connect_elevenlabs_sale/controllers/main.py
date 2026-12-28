@@ -129,9 +129,14 @@ class ConnectElevenlabsSaleController(ConnectElevenlabsController):
             tz = order.partner_id.tz or company.partner_id.tz or 'UTC'
             delivery = order.commitment_date and fields.Datetime.context_timestamp(
                 order.with_context(tz=tz), order.commitment_date)
+            # Odoo estimates zero when the products have no weight.
+            weight = getattr(order, 'shipping_weight', None) or None
             items = []
-            # Sections, notes and down payments are not ordered items.
-            for item in order.order_line.filtered(lambda line: line.product_id and not line.is_downpayment):
+            # Sections, notes, down payments, shipping charges, discounts and
+            # optional products the customer has not chosen are not ordered items.
+            for item in order.order_line.filtered(
+                    lambda line: line.product_id and line.product_uom_qty and not line.is_downpayment
+                    and not line._is_delivery() and not ('reward_id' in line._fields and line.reward_id.reward_type == 'discount')):
                 items.append({
                     'product_name': item.product_id.with_context(display_default_code=False).display_name,
                     'quantity': item.product_uom_qty,
@@ -141,7 +146,9 @@ class ConnectElevenlabsSaleController(ConnectElevenlabsController):
                 'order_number': order.name,
                 'status': statuses.get(order.state),
                 'delivery_date': str(delivery) if delivery else None,
-                'shipping_weight': getattr(order, 'shipping_weight', None),
+                'shipping_weight': weight,
+                'shipping_weight_unit': order.env['product.template']._get_weight_uom_name_from_ir_config_parameter()
+                if weight else None,
                 'manager_name': order.user_id.name or 'Manager not set',
                 'manager_extension': http.request.env['connect.elevenlabs_agent'].sudo()._manager_extension(
                     order.user_id) or 'No extension',
