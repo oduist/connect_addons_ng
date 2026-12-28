@@ -183,7 +183,7 @@ class TestVonageSettings(VonageTestCommon):
         return self.env['connect.channel'].search([('sid', '=', 'leg-' + login)]).called
 
     def test_originate_matches_the_exact_extension(self):
-        for number in ('10001', '0100', '100'):
+        for number in ('10001', '0100', '100', '0'):
             # A destination has exactly one extension.
             callee = self._create_connect_user('vonage_callee_' + number)
             self.env['connect.vonage.exten'].create({'number': number}).dst = callee

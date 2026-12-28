@@ -91,6 +91,11 @@ or `model.method`).
 On Odoo 15, Python apps that call another extension, call flow or NCCO app use
 its `_render()` method. The former `render()` name is no longer available.
 
+A call flow waits 1 to 600 seconds for keypad input. Other values are
+adjusted to this range.
+Set a default outgoing caller ID to choose the number shown for withheld
+and internal callers. Without one, Vonage picks a number of the application.
+
 ## Recordings and voicemail
 
 Vonage recording files require JWT authentication, so recordings are

@@ -29,13 +29,15 @@ export function getNotifyMessage(isPartner, contact) {
 }
 
 // What can be dialled as a number, as opposed to a name search.
-const DIALABLE = /^[+0-9*#().\s-]+$/
+const DIALABLE = /^[+0-9*#()./\s\u2010-\u2015-]+$/
+// Invisible direction marks that come along with numbers copied from other apps.
+const DIRECTION_MARKS = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g
 
 /** A bare extension or E.164, or '' when the value holds no number to dial. */
 export function dialNumber(value) {
-    const text = String(value || '').trim()
-    if (!DIALABLE.test(text)) return ''
-    const number = text.replace(/[().\s-]/g, '').replace(/^00(?=[1-9]\d{6})/, '+')
+    const text = String(value || '').replace(DIRECTION_MARKS, '').trim()
+    if (!DIALABLE.test(text) || !/[0-9*#]/.test(text)) return ''
+    const number = text.replace(/[^+0-9*#]/g, '').replace(/^00(?=[1-9]\d{6})/, '+')
     return number.length > 8 && /^\d+$/.test(number) ? `+${number}` : number
 }
 

@@ -75,7 +75,10 @@ class TestVonageVoiceWebhooks(HttpCase):
     def test_answer_and_event_log_one_call_and_release_the_lock(self):
         event = make_channel_event(uuid='leg-lock', conversation_uuid='conv-lock')
         for path in ('answer', 'event'):
-            self.assertEqual(self._post(path, event).status_code, 200)
+            response = self._post(path, event)
+            self.assertEqual(response.status_code, 200)
+        # Vonage would run any text returned to a synchronous event.
+        self.assertEqual(response.text, '')
         self.assertEqual(self.env['connect.channel'].search_count(
             [('conversation_uuid', '=', 'conv-lock')]), 1)
         self.env.cr.execute("""

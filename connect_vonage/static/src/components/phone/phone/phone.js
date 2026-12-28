@@ -204,6 +204,8 @@ export class Phone extends Component {
         this.session = null
         // Identity of the outgoing dial whose serverCall() has not resolved yet.
         this.pendingDial = null
+        // True while prepareCall() looks up the party it is about to dial.
+        this.isPreparing = false
         // Identity of the lookup that may name the party on screen.
         this.partnerLookup = null
         this.endCallTimer = null
@@ -481,20 +483,24 @@ export class Phone extends Component {
     }
 
     async prepareCall(props) {
+        // First: a double click finds the field already cleared.
+        if (this._isBusy()) return
         const phone = dialNumber(props.phone)
         if (!phone) {
             this.notification.add('There is no number to call. Pick a contact or enter a number.',
                 {title: 'Connect', type: 'warning'})
             return
         }
-        if (this._isBusy()) return
         this.state.isContactList = false
         this.state.callPhoneNumber = phone
+        this.isPreparing = true
         try {
             await this.searchPartner(phone)
         } catch (e) {
             // The name is a nicety; a failed lookup must not block the call.
             console.warn('Contact lookup failed:', e)
+        } finally {
+            this.isPreparing = false
         }
         // Another call can start during the lookup.
         if (this._isBusy()) return
@@ -507,7 +513,7 @@ export class Phone extends Component {
     }
 
     _isBusy() {
-        return Boolean(this.state.inCall || this.session || this.pendingDial)
+        return Boolean(this.state.inCall || this.session || this.pendingDial || this.isPreparing)
     }
 
     async setCallStatus(status) {
@@ -533,6 +539,8 @@ export class Phone extends Component {
         }
         if (!token_data.token) {
             console.warn('Vonage returned no web phone token:', token_data.error || 'the phone is disabled')
+            // Odoo reports its own failures this way. A disabled phone has no error.
+            if (token_data.error) this._scheduleTokenUpdate(TOKEN_RETRY_MS)
             return
         }
         this.token = token_data.token
@@ -540,6 +548,7 @@ export class Phone extends Component {
         const client = this.userAgent
         try {
             await client.refreshSession(this.token)
+            if (this.userAgent !== client) return
             this.sessionLost = false
             this.sipRegistered = true
             this._scheduleTokenRefresh()
@@ -547,6 +556,8 @@ export class Phone extends Component {
         } catch (e) {
             console.warn('refreshSession failed:', e)
         }
+        // A parallel update has already replaced this client.
+        if (this.userAgent !== client) return
         if (!this.sessionLost && (this.session || this.pendingDial)) {
             // The call still works. A new session would drop it.
             this._scheduleTokenUpdate(TOKEN_RETRY_MS)
@@ -555,6 +566,12 @@ export class Phone extends Component {
         // No in-place refresh available: re-create the session. The old
         // client no longer reports events, so its call has to end here.
         this.session?.disconnect()
+        if (this.pendingDial) {
+            this.notification.add('The connection was lost before the call started. Try again.',
+                {title: 'Connect', type: 'danger'})
+            this.state.phone_status = this.status.ended
+            await this.endCall()
+        }
         this.initUserAgent()
         client.deleteSession().catch((e) => console.warn(e))
     }
@@ -701,13 +718,10 @@ export class Phone extends Component {
                     phoneNumber,
                 }
             } else {
+                self.state.isPartner = false
                 self.state.callerId = {phoneNumber}
-                try {
-                    await self.searchPartner(phoneNumber)
-                } catch (error) {
-                    console.warn("Caller lookup failed", error)
-                }
-                if (session.ended || self.session !== session) return
+                // Ring at once. The name follows when Odoo answers.
+                self.searchPartner(phoneNumber).catch((error) => console.warn("Caller lookup failed", error))
             }
 
             self.state.isDisplayLastState = self.state.isDisplay

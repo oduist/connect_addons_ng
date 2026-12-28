@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 import json
 import logging
-import re
 
 from odoo import fields, models, api
 
 from odoo.addons.connect.models.settings import debug
 from .channel import VONAGE_FAIL_STATUSES
+from .settings import is_vonage_caller_number, to_vonage_number
 
 logger = logging.getLogger(__name__)
 
@@ -137,7 +137,8 @@ class CallFlow(models.Model):
                 input_action['dtmf'] = {
                     # Vonage accepts up to 20 digits.
                     'maxDigits': min(max(self.gather_digits, 1), 20),
-                    'timeOut': self.gather_timeout,
+                    # And waits 1 to 600 seconds.
+                    'timeOut': min(max(self.gather_timeout, 1), 600),
                 }
             if 'speech' in self.gather_input_type:
                 speech = {'language': self.language}
@@ -154,19 +155,15 @@ class CallFlow(models.Model):
             lambda u: u.vonage_client_enabled and u.vonage_username)
         if clients:
             callerId = self.env['connect.channel']._vonage_endpoint_to_uri(
-                request.get('from'))
-            if not re.match(r'^\+?\d+$', callerId):
+                request.get('from')).lstrip('+')
+            if not is_vonage_caller_number(callerId):
                 # Web phone, SIP or withheld: Vonage needs a phone number.
                 default_callerid = self.env[
                     'connect.vonage.outgoing_callerid'].sudo().search(
                         [('is_default', '=', True)], limit=1)
-                if not default_callerid:
-                    return [{
-                        'action': 'talk',
-                        'text': 'You must configure a default number '
-                                'for caller ID!',
-                    }]
-                callerId = default_callerid.number
+                callerId = to_vonage_number(default_callerid.number or '')
+            # Without any number, let Vonage pick one of the application's.
+            caller = {'from': callerId} if callerId else {'randomFromNumber': True}
             if self.record_calls:
                 ncco.append({
                     'action': 'record',
@@ -186,8 +183,11 @@ class CallFlow(models.Model):
                         'type': 'app',
                         'user': user.vonage_username,
                     }],
-                    'from': callerId.lstrip('+'),
+                    **caller,
                     'timeout': user._vonage_get_ring_timeout(),
+                    # Without this Vonage may not wait for the answer and run
+                    # the next connect and the voicemail at once.
+                    'eventType': 'synchronous',
                     'eventUrl': [
                         settings.get_vonage_webhook_url('event')],
                     'eventMethod': 'POST',
