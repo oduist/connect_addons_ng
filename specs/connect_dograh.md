@@ -44,7 +44,9 @@ Methods:
   number for the condition and `to_number`. A recording started by an
   earlier menu or queue continues in a `<uuid>__dograh` segment, started after
   the fork. FreeSWITCH feeds media bugs in attachment order, so the earlier
-  recording would contain the caller only. Archived agents skip the webhook.
+  recording would contain the caller only. The agent's own recording uses the same
+  name, because the webhook drops a second `<uuid>.wav` as a duplicate when the
+  caller stopped an earlier recording. Archived agents skip the webhook.
   A disabled agent, malformed reply or failed run returns a 486 dialplan.
 
 ### connect.freeswitch.exten (inherit)
@@ -100,7 +102,8 @@ routes. Without it Odoo 15 treats them as JSON-RPC and rejects them.
 
 - `dialplan_dograh_agent` — inbound agent extension.
 - `dialplan_dograh_outbound` — landing extension for Dograh-originated
-  outbound legs.
+  outbound legs. It does not record: `record_calls` belongs to an agent
+  extension, which these calls do not pass.
 
 Both templates set `send_silence_when_idle=-1`, because `park` sends no
 frames by default and `mod_audio_fork` can only replace frames that are sent.
@@ -124,7 +127,9 @@ account_id_credential_field="account_id")`. Config credentials:
   `run_pipeline_telephony` (version-adaptive: `organization_id` on
   current Dograh, `user_id` on <= 1.41.0), `initiate_call` → builds the
   media WS URL, POSTs Odoo `/dograh/api/originate` and stores the
-  returned UUID on the run (the public API route does not).
+  returned UUID on the run (the public API route does not). It reports
+  the caller number Odoo presented, which is empty for an anonymous call.
+  Dograh stores it for test calls. Campaign runs keep the pool number.
   Odoo sends no status callbacks, so `handle_websocket` passes `completed`,
   or `failed` when the media could not be connected, to Dograh's
   `_process_status_update`. This releases the campaign slot and caller

@@ -1,5 +1,6 @@
 import asyncio
 import importlib.util
+import json
 import sys
 import tempfile
 from pathlib import Path
@@ -70,19 +71,35 @@ class TestDograhProvider(TransactionCase):
         processor.StatusCallbackRequest = SimpleNamespace
         self.report = processor._process_status_update = AsyncMock()
 
-    def test_originate_stores_the_channel_on_the_run(self):
+    def _initiate_call(self, reply, **kwargs):
         self.modules['api.utils.common'].get_backend_endpoints = AsyncMock(
             return_value=('https://dograh.example.com', 'wss://dograh.example.com'))
         self.db.update_workflow_run = AsyncMock()
         response = MagicMock(status=200)
-        response.text = AsyncMock(return_value='{"call_uuid": "uuid-1"}')
+        response.text = AsyncMock(return_value=json.dumps(reply))
         session = MagicMock()
         session.post.return_value.__aenter__.return_value = response
         client = self.modules['aiohttp'].ClientSession
         client.return_value.__aenter__.return_value = session
-        asyncio.run(self.provider.initiate_call('+37120000001', '', workflow_run_id=3))
+        asyncio.run(self.provider.initiate_call(
+            '+37120000001', '', workflow_run_id=3, **kwargs))
+        return self.modules['api.services.telephony.base'].CallInitiationResult.call_args[1]
+
+    def test_originate_stores_the_channel_on_the_run(self):
+        self._initiate_call({'call_uuid': 'uuid-1'})
         self.db.update_workflow_run.assert_awaited_once_with(
             run_id=3, gathered_context={'call_id': 'uuid-1'})
+
+    def test_originate_reports_the_presented_caller_id(self):
+        # Odoo replaces an extension, or presents no number without a default.
+        for reply, expected in (
+                ({'from_number': '+37167777777'}, '+37167777777'),
+                ({'from_number': ''}, ''),
+                ({}, '9001')):
+            with self.subTest(reply=reply):
+                result = self._initiate_call(
+                    dict(reply, call_uuid='uuid-1'), from_number='9001')
+                self.assertEqual(result['caller_number'], expected)
 
     def test_ended_call_reports_its_outcome(self):
         self.module.resolve_call_uuid = AsyncMock(return_value='uuid-1')
