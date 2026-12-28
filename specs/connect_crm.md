@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect CRM
 - **Technical:** `connect_crm`
-- **Version:** 18.0.1.0.12
+- **Version:** 18.0.1.0.13
 - **Depends:** `connect`, `crm`, `utm`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -119,7 +119,7 @@ first filled `mobile`.
 | `_merge_opportunity()` | Override: once the merge has set the final company, move calls to the surviving lead, except routed calls of another company |
 | `_merge_dependences()` | Override: move message links to the surviving lead |
 | `_search_lead_by_number()` | Private: search active leads in open (non-won) stages by `phone_normalized`/`mobile_normalized`, or by the given fields |
-| `create()` | Override: set `source_id` from context `connect_call_id` if provided, and back-link the new lead onto that call |
+| `create()` | Override: a lead created through the Lead button (context `connect_lead_call_id`) takes the call's `source` and is linked to the call. The shared `connect_call_id` does not link leads. A deleted, hidden or already linked call is ignored |
 
 ---
 
