@@ -111,7 +111,8 @@ class Channel(models.Model):
         if params.get('duration') not in (None, ''):
             # A sparse event must not reset a duration reported earlier.
             generic['duration'] = int(float(params['duration']))
-        existing = self.sudo().search([('sid', '=', uuid)], limit=1)
+        existing = self.sudo().search(
+            [('sid', '=', uuid)], limit=1, order='id asc')
         if existing:
             # Do not let sparse event payloads wipe values set at
             # pre-create time (originate_call / client-originated legs).
