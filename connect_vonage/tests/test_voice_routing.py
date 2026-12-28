@@ -89,6 +89,18 @@ class TestVonageVoiceRouting(VonageTestCommon):
         self.assertEqual(leg.call.direction, 'internal')
         self.assertFalse(leg.call.partner)
 
+    def test_contact_saved_while_phones_ring_is_kept(self):
+        Call = self.env['connect.call']
+        number = '+15550007771'
+        Call._vonage_on_voice_event(make_channel_event(
+            uuid='in-1', conversation_uuid='conv-new', from_=number[1:]))
+        saved = self.env['res.partner'].create({'name': 'Saved', 'phone': number})
+        Call._vonage_on_voice_event(make_channel_event(
+            uuid='in-2', conversation_uuid='conv-new', from_=number[1:],
+            to=self.agent.vonage_username, direction='outbound', status='ringing'))
+        leg = self.env['connect.channel'].search([('sid', '=', 'in-2')])
+        self.assertEqual((leg.partner, leg.call.partner), (saved, saved))
+
     def test_number_is_stored_in_e164(self):
         # A call to a number without the plus would find no destination.
         with self.assertRaises(ValidationError):
