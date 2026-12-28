@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect LiveKit
 - **Technical:** `connect_livekit`
-- **Version:** 20.0.1.0.9
+- **Version:** 20.0.1.0.10
 - **Depends:** `connect`
 - **Python deps:** `livekit-api`
 - **Application:** False
@@ -185,7 +185,9 @@ selected, links the call to the contact with the dialed number.
 
 Without a phone argument, tools use the live caller's number unless it is
 hidden. New leads have no salesperson, and a number other than the contact's
-main phone goes to the lead's `mobile`. The CRM and Helpdesk tools require the respective Connect bridge lookup
+main phone goes to the lead's `mobile`.
+The CRM tool looks for a lead by the contact's main phone and then by the
+number of the call, and stores the number of the call on a new lead. The CRM and Helpdesk tools require the respective Connect bridge lookup
 methods. Realtime prompts use `generate_reply` and pipeline prompts use
 `say`. The worker starts audio Egress when `record_calls` is enabled,
 closes the room at the time limit, and reports elapsed session seconds
