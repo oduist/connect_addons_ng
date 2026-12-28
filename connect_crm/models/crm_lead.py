@@ -10,12 +10,15 @@ from odoo.addons.connect.models.res_partner import strip_number, format_number
 logger = logging.getLogger(__name__)
 
 WITHHELD_CALLERS = ('s', 'anonymous', 'private', 'restricted', 'unavailable', 'withheld')
+# Twilio spells the label of a hidden caller on a phone keypad: ANONYMOUS,
+# RESTRICTED, BLOCKED, UNKNOWN and UNAVAILABLE.
+WITHHELD_NUMBERS = ('+266696687', '+7378742833', '+2562533', '+8656696', '+86282452253')
 
 
 def is_withheld_caller(number):
     """Tell a provider's label for a hidden number from a real caller."""
     label = number.strip().lower()
-    return 'unknown' in label or label in WITHHELD_CALLERS
+    return 'unknown' in label or label.lstrip('+') in WITHHELD_CALLERS or label in WITHHELD_NUMBERS
 
 
 class Lead(models.Model):
@@ -48,9 +51,15 @@ class Lead(models.Model):
         data = {
             'name': from_number,
             'phone': from_number,
+            # The default is the current user, here the webhook user. Salespeople
+            # with access to their own leads would not see the new lead.
+            'user_id': False,
         }
         if isinstance(default_values, dict):
             data.update(default_values)
+        if not any(data.get(name) for name in ('user_id', 'team_id', 'partner_id')):
+            # Odoo leaves an unassigned lead without a company, open to all of them.
+            data.setdefault('company_id', self.env.company.id)
         return self.create(data)
 
     @api.model_create_multi
@@ -87,6 +96,11 @@ class Lead(models.Model):
             except ValidationError:
                 continue
             call.lead = self
+        # sudo: messages of every user must move too, or later replies and
+        # delivery reports would look for a deleted lead.
+        self.env['connect.message'].sudo().search([
+            ('res_model', '=', self._name), ('res_id', 'in', opportunities.ids),
+        ]).write({'res_id': self.id})
 
     @api.depends('phone', 'mobile', 'country_id', 'partner_id.country_id', 'company_id.country_id')
     def _get_phone_normalized(self):
@@ -144,7 +158,7 @@ class Lead(models.Model):
         original = number
         number = strip_number(number)
         # Withheld callers are different people, so they share no lead.
-        if not number or is_withheld_caller(number) or len(number) <= MAX_EXTEN_LEN:
+        if not number or is_withheld_caller(original) or len(number) <= MAX_EXTEN_LEN:
             debug(self, '{} skip search'.format(number))
             return self.env['crm.lead']
         # A local number stripped of its zero can look like another country's

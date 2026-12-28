@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect CRM
 - **Technical:** `connect_crm`
-- **Version:** 19.0.1.0.10
+- **Version:** 19.0.1.0.11
 - **Depends:** `connect`, `crm`, `utm`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -116,7 +116,7 @@ first filled `mobile`.
 
 | Method | Description |
 |--------|-------------|
-| `create_record_from_message()` | `@api.model`: create a lead from an inbound message if no existing lead matches the number. Short codes and names that calls skip are matched exactly against `phone`/`mobile` |
+| `create_record_from_message()` | `@api.model`: create a lead from an inbound message if no existing lead matches the number. Short codes and names that calls skip are matched exactly against `phone`/`mobile`. The new lead has no salesperson unless the default values set one, and belongs to the current company |
 | `_get_phone_normalized()` | Compute: normalize phone/mobile using partner phone normalization |
 | `_get_connect_calls_count()` | Group visible calls by linked record for this user |
 | `get_lead_by_number()` | Search open leads by phone/mobile (E.164 in the company country, then as received, then +prefix, then stripped). Skips extensions and labels of withheld callers |
