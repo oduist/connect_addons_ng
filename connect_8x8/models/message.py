@@ -203,11 +203,16 @@ class ConnectMessage(models.Model):
             # The note is posted as superuser, so check the sender first.
             compat.check_access(self.env[res_model].browse(res_id).exists(), 'read')
         recipient = to_e164(recipient)
+        Partner = self.env['res.partner']
+        found = Partner._find_partners_by_number(recipient)
+        # Several contacts can share the number. Keep the one written to.
+        partner = (found.filtered(
+            lambda rec: res_model == 'res.partner' and rec.id == res_id)
+            or Partner._select_partner_by_number(found, recipient))
         sender = outgoing_callerid or self._eightx8_default_sender(sender_user)
         client_message_id = 'odoo-{}'.format(uuid.uuid4())
         response = self.eightx8_client_send(
             recipient, sender, body, client_message_id)
-        partner = self.env['res.partner'].get_partner_by_number(recipient)
         status = response.get('status') or {}
         code = (status.get('code') or '').lower()
         if code == 'rejected':
