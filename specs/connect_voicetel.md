@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect VoiceTel
 - **Technical:** `connect_voicetel`
-- **Version:** 19.0.1.0.4
+- **Version:** 19.0.1.0.5
 - **Depends:** `connect`
 - **Python deps:** `voiceml` (the VoiceTel VoiceML SDK, PyPI `voiceml`)
 - **Application:** False
@@ -136,7 +136,8 @@ already holds; refuses one held by another tenant),
 `_import_sip_credentials_from_voicetel()` (links credentials to existing
 users by username and sets the password stored in Odoo; credentials without a
 Connect user are left alone), `create_domain()` (keeps the selected app),
-`update_voicetel_domain()`, `sync()`, `route_call(request, params)`
+`update_voicetel_domain()`, `sync()` (also creates the credentials missing for
+SIP-enabled users and deletes those of disabled users), `route_call(request, params)`
 (exten → `exten.render()`, `+E164` → `originate_external_call()`),
 `originate_external_call()`. A 409 / 21631 "domain taken" answer is handled
 like "already exists" and never re-creates. The label of a created domain is
@@ -162,14 +163,15 @@ computed `voice_url` (`/voicetel/webhook/number`), `voice_fallback_url`,
 (`/voicetel/webhook/message`, always set). Methods: `update_voicetel_number()`
 (IncomingPhoneNumbers update), `sync()` (materializes the paginated SDK
 iterator before updating webhooks and reconciling by SID, adopting a number
-entered by hand and preserving existing routes), `render()`, `route_call()` (by `Called`/`To`).
+entered by hand or known under a previous account's SID and preserving existing routes), `render()`, `route_call()` (by `Called`/`To`).
 
 ### exten.py — `connect.voicetel.exten`
 
 Copy of the Twilio extension (dst Reference over `connect.user`,
 `connect.voicetel.callflow`, `connect.voicetel.voiceml`; back-link
 `voicetel_exten` on the user). `_render_dst()` dispatches a user to
-`voicetel_render()`.
+`voicetel_render()`. The dialplan preview renders markup only; Python and
+`model.method` apps run during calls, never when a form is opened.
 
 ### callflow.py — `connect.voicetel.callflow`, `connect.voicetel.callflow_choice`
 
@@ -229,7 +231,7 @@ Field `voicetel_account_sid`. `voicetel_receive(params)` (inbound
 from `MessageStatus`/`SmsStatus`). A repeated `MessageSid` is stored once, and
 a late progress receipt does not replace a final status. Routing and chatter
 errors keep the message; a message that cannot be stored raises. `send()` (dispatcher override for key
-`voicetel`, SMS only), `voicetel_client_send()` (Messages create with the
+`voicetel`, SMS only, requires create access on `connect.message`), `voicetel_client_send()` (Messages create with the
 status callback, raises with the reason VoiceML gives), provider-aware `action_retry()` and `_check_retry_provider()`.
 `_owned_message_addresses()` adds VoiceTel numbers to the shared direction lookup.
 
@@ -323,7 +325,8 @@ and `res.users.get_voicetel_sip_user_config(uid)` answer. The UA registers to
 adds `;transport=ws` so OpenSIPS selects ICE and DTLS-SRTP for the WebRTC
 branch. If the browser lacks `navigator.mediaDevices.getUserMedia`, the
 phone warns the user and skips registration. The STUN server is optional and
-is passed to JsSIP as `pcConfig`. Transfer and forward use SIP REFER (no DTMF
+is passed to JsSIP as `pcConfig`. Calls are answered with audio only. A
+registration refused by a timeout or a server error is retried after 30 seconds. Transfer and forward use SIP REFER (no DTMF
 feature codes): the call stays on screen until the platform reports that the
 other side took it. `widgets/phone_field` uses the browser phone for
 click-to-call while it is registered and VoiceTel is the user's provider.

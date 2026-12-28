@@ -15,7 +15,7 @@ class Exten(models.Model):
     _description = 'VoiceTel Extension'
     _order = 'number'
 
-    name = fields.Char(compute='_get_name', copy=False)
+    name = fields.Char(compute='_get_name', search='_search_name', copy=False)
     number = fields.Char('Extension Number', required=True, copy=False)
     model = fields.Char('AppModel')
     model_friendly = fields.Char('Model', compute='_get_model_friendly', store=True, copy=False)
@@ -54,11 +54,19 @@ class Exten(models.Model):
         if field_name:
             dst[field_name] = exten
 
+    @api.model
+    def _search_name(self, operator, value):
+        # The search box and the record selector use this field.
+        return [('number', operator, value)]
+
     @api.depends('number', 'dst')
     def _get_name(self):
         for rec in self:
             try:
-                rec.name = "{} <{}>".format(rec.number, rec.dst.name if rec.dst else '')
+                # sudo: a colleague's connect.user is private, but every
+                # Connect user may see who an extension reaches.
+                dst = rec.sudo().dst
+                rec.name = "{} <{}>".format(rec.number, dst.name if dst else '')
             except Exception:
                 logger.exception('Exten name error:')
                 rec.name = 'See Odoo Error Log'
@@ -270,6 +278,10 @@ class Exten(models.Model):
         for rec in self:
             if not rec.dst:
                 rec.dialplan = ''
+                continue
+            if rec.dst._name == 'connect.voicetel.voiceml' and rec.dst.code_type != 'voiceml':
+                # Opening the form must not run code that can write records.
+                rec.dialplan = 'This VoiceML app runs only during a call.'
                 continue
             try:
                 result = rec.with_context(

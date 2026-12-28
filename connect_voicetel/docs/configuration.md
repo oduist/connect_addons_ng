@@ -36,13 +36,16 @@ Press **SYNC VOICETEL ACCOUNT** after saving. The sync:
 
 1. mirrors every VoiceML app as an Application on the account;
 2. creates the SIP domains defined in Odoo on the account (credential list
-   and registration/call mappings included) and updates existing ones;
+   and registration/call mappings included), updates existing ones and
+   creates the SIP credentials that enabled users still miss. Credentials
+   of disabled users are deleted;
 3. imports the account's phone numbers and sets the voice, SMS, fallback
    and status webhooks on non-ignored numbers to use **POST**;
 4. imports owned numbers and verified caller IDs as outgoing caller IDs.
 
 Records that exist only on the VoiceML account (domains, applications) are
-never imported. Repeating the sync keeps the routing of existing numbers.
+never imported. Repeating the sync keeps the routing of existing numbers,
+also after they moved to another VoiceML account.
 When numbers or verified caller IDs disappear from VoiceML, sync removes
 their local entries only. Caller IDs awaiting verification without a
 VoiceML SID stay in Odoo.
