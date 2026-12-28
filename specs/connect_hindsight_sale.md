@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Hindsight — Sale & Payment Behavior
 - **Technical:** `connect_hindsight_sale`
-- **Version:** 19.0.1.0.3
+- **Version:** 19.0.1.0.4
 - **Depends:** `connect_hindsight`, `sale`, `account`
 - **Python deps:** none
 - **Application:** False
