@@ -189,7 +189,7 @@ Here is the list of agents and their conditions for transfer:
             <field name="data_type">string</field>
             <field name="required">False</field>
             <field name="value_type">description</field>
-            <field name="description">Timezone offset in hours (e.g., -5 for EST, 2 for CEST). If not provided, uses user's timezone.</field>
+            <field name="description">IANA time zone such as Europe/Paris, or a whole-hour UTC offset such as 2. If not provided, uses the user's time zone.</field>
             <field name="tool" ref="agent_tool_get_available_slots"/>
         </record>
 
@@ -228,7 +228,7 @@ Here is the list of agents and their conditions for transfer:
             <field name="data_type">string</field>
             <field name="required">False</field>
             <field name="value_type">description</field>
-            <field name="description">Event name or title. If not provided, defaults to 'Unknowns'.</field>
+            <field name="description">Event name or title. If not provided, defaults to 'Customer appointment'.</field>
             <field name="tool" ref="agent_tool_create_event"/>
         </record>
 
@@ -255,7 +255,7 @@ Here is the list of agents and their conditions for transfer:
             <field name="data_type">string</field>
             <field name="required">False</field>
             <field name="value_type">description</field>
-            <field name="description">Timezone offset in hours (e.g., -5 for EST, 2 for CEST). If not provided, uses user's timezone.</field>
+            <field name="description">IANA time zone such as Europe/Paris, or a whole-hour UTC offset such as 2. If not provided, uses the user's time zone.</field>
             <field name="tool" ref="agent_tool_create_event"/>
         </record>
 
@@ -274,7 +274,7 @@ Here is the list of agents and their conditions for transfer:
         <!-- Elevenlabs Agent Tool: get_meetings -->
         <record id="agent_tool_get_meetings" model="connect.elevenlabs_agent_tool">
             <field name="name">calendar_get_meetings</field>
-            <field name="description">Get meetings for a specific partner/contact. Returns a list of meetings with details like name, start time, end time, organizer, location, and description.</field>
+            <field name="description">Get the caller's appointments booked by phone. Returns the ID, name, start and end time, time zone and organizer of each one. Times are local to the returned time zone.</field>
             <field name="tool_type">webhook</field>
             <field name="path">/connect_elevenlabs/get_meetings</field>
             <field name="method">POST</field>
