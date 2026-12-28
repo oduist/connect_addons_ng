@@ -30,10 +30,11 @@ class Settings(models.Model):
         default=lambda self: secrets.token_urlsafe(32),
     )
     display_pipecat_service_token = fields.Char(groups='connect.group_admin')
-    deepgram_api_key = fields.Char(groups='connect.group_admin')
+    # connect_livekit declares the Deepgram and ElevenLabs keys too, and
+    # connect_elevenlabs the second one. A weaker group here would replace
+    # their restriction and expose the key.
+    deepgram_api_key = fields.Char(groups='base.group_erp_manager')
     display_deepgram_api_key = fields.Char(groups='connect.group_admin')
-    # connect_elevenlabs declares this field too. A weaker group here would
-    # replace its restriction and expose the key.
     elevenlabs_api_key = fields.Char(groups='base.group_erp_manager')
     display_elevenlabs_api_key = fields.Char(groups='connect.group_admin')
     anthropic_api_key = fields.Char(groups='connect.group_admin')
