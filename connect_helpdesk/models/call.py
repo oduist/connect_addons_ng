@@ -3,6 +3,7 @@ import logging
 from psycopg2.extensions import TransactionRollbackError
 
 from odoo import api, fields, models
+from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.res_partner import strip_number
 from odoo.addons.connect.models.settings import debug, MAX_EXTEN_LEN
@@ -38,15 +39,38 @@ class HelpdeskCall(models.Model):
             vals = dict(vals, ticket_unlinked=not vals['ticket'])
         return super().write(vals)
 
+    def _get_origin_ticket(self):
+        """Return the ticket a click-to-call started from, if this call may use it."""
+        self.ensure_one()
+        tickets = self.env['helpdesk.ticket']
+        origin = self._get_origin_record()
+        if not origin or origin._name != 'helpdesk.ticket':
+            return tickets
+        try:
+            self._check_routed_document(origin)
+        except ValidationError:
+            return tickets
+        return origin
+
+    def _find_ticket(self):
+        """Return the ticket this call may be linked to automatically."""
+        self.ensure_one()
+        tickets = self._routed_business_model('helpdesk.ticket')
+        if self.ticket_unlinked:
+            return tickets
+        ticket = self._get_origin_ticket()
+        number = self._get_contact_number()
+        if number and not ticket:
+            ticket = tickets.get_ticket_by_number(number)
+        return ticket
+
     def _match_call_records(self):
         super()._match_call_records()
         call = self
         try:
             with self.env.cr.savepoint():
-                number = call._get_contact_number()
-                if number and not call.ticket and not call.ticket_unlinked:
-                    tickets = call._routed_business_model('helpdesk.ticket')
-                    ticket = tickets.get_ticket_by_number(number)
+                if not call.ticket:
+                    ticket = call._find_ticket()
                     if ticket:
                         debug(self, 'Call {} assign <{}> "{}"'.format(
                             call.id, ticket.id, ticket.name,
@@ -162,8 +186,8 @@ class HelpdeskCall(models.Model):
         self.ensure_one()
         number = self._get_contact_number()
         tickets = self._routed_business_model('helpdesk.ticket')
-        if number and not self.ticket and not self.ticket_unlinked:
-            ticket = tickets.get_ticket_by_number(number)
+        if not self.ticket:
+            ticket = self._find_ticket()
             if ticket:
                 self.ticket = ticket
         company = tickets.env.company if self.sudo().routing_company_id else False
