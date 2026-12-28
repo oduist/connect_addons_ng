@@ -21,8 +21,9 @@
                 <page name="hr" string="Employee">
                     <group>
                         <group>
-                            <field name="employee" groups="connect.group_admin" options="{'no_create': True}"/>
+                            <!-- Odoo 15 only hides nodes by group. The last one decides what is saved. -->
                             <field name="employee" groups="!connect.group_admin" readonly="1"/>
+                            <field name="employee" groups="connect.group_admin" options="{'no_create': True}"/>
                         </group>
                         <group>
                             <button name="unlink_employee" groups="connect.group_admin" type="object" string="Unlink" attrs="{'invisible': [('employee', '=', False)]}"/>
