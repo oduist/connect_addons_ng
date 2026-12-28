@@ -77,3 +77,6 @@ class TestInfobipAcl(InfobipTestCommon):
                       'whatsapp_template'):
             with self.assertRaises(AccessError):
                 self.env['connect.infobip.' + model].with_user(self.plain_user).sync()
+
+    def test_notes_cannot_be_posted_for_others_over_rpc(self):
+        self.assertTrue(getattr(type(self.sender).chatter_post, '_api_private', False))

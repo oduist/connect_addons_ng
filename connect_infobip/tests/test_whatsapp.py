@@ -54,3 +54,64 @@ class TestInfobipWhatsApp(InfobipTestCommon):
             with self.assertRaises(ValidationError):
                 self.second.send_whatsapp(recipient, 'hello', template=self.first_template)
             request.assert_not_called()
+
+    def _composer(self, **values):
+        return self.env['connect.infobip.whatsapp_composer'].create({
+            'whatsapp_sender_id': self.first.id, 'phone': '+1 555 000-3333',
+            'template_id': self.first_template.id, **values})
+
+    def test_placeholders_are_sent_by_number(self):
+        self.first_template.body = 'Hi {{2}}, order {{1}}'
+        composer = self._composer(template_variables='{"1": "SO1", "2": "Ann"}')
+        with patch.object(type(self.settings), '_infobip_api_request', autospec=True, return_value={
+                'messages': [{'messageId': 'wa-1', 'status': {'groupName': 'PENDING'}}]}) as request:
+            composer.action_send_whatsapp()
+        # autospec passes the settings record first.
+        payload = request.call_args.args[3]['messages'][0]
+        self.assertEqual(payload['to'], '15550003333')
+        self.assertEqual(
+            payload['content']['templateData']['body']['placeholders'], ['SO1', 'Ann'])
+        message = self.env['connect.message'].search([('message_sid', '=', 'wa-1')])
+        self.assertEqual(message.body, 'Hi Ann, order SO1')
+        self.assertEqual(message.to_number, '+15550003333')
+
+    def test_incomplete_or_invalid_variables_are_not_sent(self):
+        self.first_template.write({'body': 'Hi {{1}}', 'variables': '{"1": "Sample"}'})
+        with patch.object(type(self.settings), '_infobip_api_request', autospec=True) as request:
+            for variables in (False, '{"1": ""}', '["Ann"]', '{"1": '):
+                with self.assertRaises(ValidationError):
+                    self._composer(template_variables=variables).action_send_whatsapp()
+            request.assert_not_called()
+
+    def test_rejected_message_is_recorded_as_failed(self):
+        with patch.object(type(self.settings), '_infobip_api_request', autospec=True, return_value={
+                'messages': [{'messageId': 'wa-1', 'status': {
+                    'groupName': 'REJECTED', 'id': 6, 'description': 'Forbidden'}}]}):
+            message = self.first.send_whatsapp(
+                '+15550003333', 'hello', template=self.first_template)
+        self.assertEqual((message.status, message.has_error), ('rejected', True))
+
+    def test_reply_uses_the_number_the_customer_wrote_to(self):
+        self.first.is_default = True
+        values = self.env['connect.infobip.whatsapp_composer'].with_context(
+            infobip_reply_number=self.second.number).default_get(['whatsapp_sender_id'])
+        self.assertEqual(values['whatsapp_sender_id'], self.second.id)
+
+    def test_unlisted_review_status_does_not_lose_the_submission(self):
+        template = self.Template.create({
+            'name': 'new_template', 'sender_id': self.first.id, 'body': 'Hello'})
+        with patch.object(type(self.settings), '_infobip_api_request', autospec=True,
+                          return_value={'id': 77, 'status': 'IN_APPEAL'}):
+            template.create_in_infobip()
+        self.assertEqual((template.infobip_id, template.status), ('77', 'PENDING'))
+
+    def test_recipient_is_stored_in_international_form(self):
+        with patch.object(type(self.settings), '_infobip_api_request', autospec=True,
+                          return_value={'messages': [{'messageId': 'wa-1'}]}) as request:
+            message = self.first.send_whatsapp(
+                '1 (555) 000-3333', 'hello', template=self.first_template)
+            self.assertEqual(message.to_number, '+15550003333')
+            request.reset_mock()
+            with self.assertRaises(ValidationError):
+                self.first.send_whatsapp('020 7946 0018', 'hello', template=self.first_template)
+            request.assert_not_called()

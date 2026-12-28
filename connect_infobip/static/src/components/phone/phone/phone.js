@@ -12,6 +12,12 @@ import {useDebounced} from "@web/core/utils/timing"
 import {user} from "@web/core/user"
 
 const uid = user.userId
+const TOKEN_RETRY_DELAY = 15000
+const TOKEN_RETRY_MAX_DELAY = 300000
+// The SDK confirms its own hangup within 3 seconds.
+const HANGUP_TIMEOUT = 4000
+// Reported by the SDK for calls that ended normally.
+const QUIET_HANGUPS = ['NO_ERROR', 'NORMAL_HANGUP', 'ANSWERED_ELSEWHERE', 'CANCELLED']
 
 // Thin adapter exposing a Twilio-Device-like session API on top of an
 // infobip-rtc Call (ApplicationCall / IncomingApplicationCall), so the
@@ -24,6 +30,9 @@ class InfobipSession {
         this.handlers = {}
         this.accepted = false
         this.ended = false
+        // Dialed or answered here, so a failure concerns this user.
+        this.engaged = false
+        this.finished = new Promise((resolve) => { this._resolveFinished = resolve })
         this.customParameters = new Map()
         for (const [name, value] of Object.entries(customData || {})) {
             this.customParameters.set(name, value)
@@ -46,16 +55,12 @@ class InfobipSession {
         call.on('hangup', (event) => {
             if (!this.ended) {
                 this.ended = true
+                this._resolveFinished()
                 this._emit(this.accepted ? 'disconnect' : 'cancel', event)
             }
         })
-        call.on('error', (event) => {
-            console.warn('Infobip call error:', event)
-            if (!this.ended) {
-                this.ended = true
-                this._emit(this.accepted ? 'disconnect' : 'cancel', event)
-            }
-        })
+        // Not the end of the call: the SDK reports fatal errors as a hangup.
+        call.on('error', (event) => console.warn('Infobip call error:', event))
     }
 
     _attachStream(event) {
@@ -74,6 +79,7 @@ class InfobipSession {
     }
 
     accept() {
+        this.engaged = true
         this.call.accept()
     }
 
@@ -89,20 +95,21 @@ class InfobipSession {
         this.call.hangup()
     }
 
+    // The SDK media methods are asynchronous and reject when they fail.
     mute(flag = true) {
-        this.call.mute(flag)
+        return this.call.mute(flag)
     }
 
     unmute() {
-        this.call.mute(false)
+        return this.call.mute(false)
     }
 
     sendDigits(key) {
-        this.call.sendDTMF(key)
+        return this.call.sendDTMF(key)
     }
 
     sendDTMF(sequence) {
-        this.call.sendDTMF(sequence)
+        return this.call.sendDTMF(sequence)
     }
 
     refer(destination) {
@@ -194,6 +201,7 @@ export class Phone extends Component {
         this.sipRegistered = false
         this.lastActiveTab = this.tabs.phone
         this.session = null
+        this.closingSession = null
         this.userAgent = null
         this.call_id = null
         this.call_popup_is_enabled = false
@@ -213,10 +221,11 @@ export class Phone extends Component {
         this.id = Math.floor(Math.random() * 1000000)
         this.windows = [this.id]
         this.sipSessions = []
-        this.suppressBroadcastChannel = false
         this.lastTokenRefresh = 0
         this.refreshAfterCall = false
         this.tokenRefreshTimer = null
+        this.tokenRetryTimer = null
+        this.tokenRetryDelay = TOKEN_RETRY_DELAY
         this.ringtoneAudio = null
     }
 
@@ -235,9 +244,7 @@ export class Phone extends Component {
             }
         }
 
-        this.debounceEnterPhoneNumber = useDebounced((ev) => {
-            this._onEnterPhoneNumber(ev)
-        }, 400)
+        this.debounceSearchPhoneNumber = useDebounced(() => this._searchPhoneNumber(), 400)
 
         onWillStart(async () => {
             await loadJS('/connect_infobip/static/src/lib/infobip.rtc.js')
@@ -355,7 +362,6 @@ export class Phone extends Component {
                 } else if (event === "tbcEndCall") {
                     // console.log("tbcEndCall")
                     if (self.session) {
-                        self.suppressBroadcastChannel = true
                         self.session.disconnect()
                     }
                     self.state.phone_status = self.status.ended
@@ -468,14 +474,21 @@ export class Phone extends Component {
         if (!this.state.inCall) {
             this.state.isContactList = false
             this.state.callPhoneNumber = props.phone
-            await this.searchPartner(props.phone)
+            try {
+                await this.searchPartner(props.phone)
+            } catch (error) {
+                console.warn("Infobip contact lookup failed", error)
+                this.state.isPartner = false
+                this.state.callerId = {phoneNumber: props.phone}
+            }
             if (this.state.inCall || this.session) return
             try {
                 await this.makeCall(props)
             } catch (error) {
                 this.state.phone_status = this.status.ended
                 await this.endCall()
-                this.notification.add(String(error), {title: "Infobip", type: "danger"})
+                const message = error?.data?.message || error?.message || String(error)
+                this.notification.add(message, {title: "Infobip", type: "danger"})
             }
         }
     }
@@ -490,10 +503,16 @@ export class Phone extends Component {
         // fresh token and re-initialize the client.
         const now = (new Date()).getTime()
         if (now - this.lastTokenRefresh < 10000) {
+            this._retryTokenRefresh()
             return
         }
         this.lastTokenRefresh = now
-        const token_data = await this.orm.call('connect.user', 'get_infobip_client_token')
+        let token_data
+        try {
+            token_data = await this.orm.call('connect.user', 'get_infobip_client_token')
+        } catch (error) {
+            token_data = {error}
+        }
         if (token_data.token) {
             // Disconnecting the SDK terminates any active call. Defer
             // replacement even if a call arrived while fetching the token.
@@ -503,13 +522,32 @@ export class Phone extends Component {
             }
             this.token = token_data.token
             this.tokenExpiration = token_data.expiration
+            // Detach the old client first: its own disconnect is not a failure.
+            const oldAgent = this.userAgent
+            this.userAgent = null
             try {
-                this.userAgent.disconnect()
+                oldAgent?.disconnect()
             } catch (e) {
                 console.warn(e)
             }
             this.initUserAgent()
+        } else if (token_data.error) {
+            console.warn('Infobip token refresh failed:', token_data.error)
+            this._retryTokenRefresh()
         }
+    }
+
+    _retryTokenRefresh() {
+        // Without a retry one failed request leaves the phone offline
+        // until the page is reloaded.
+        if (this.tokenRetryTimer) {
+            return
+        }
+        this.tokenRetryTimer = setTimeout(() => {
+            this.tokenRetryTimer = null
+            this.updateToken()
+        }, this.tokenRetryDelay)
+        this.tokenRetryDelay = Math.min(this.tokenRetryDelay * 2, TOKEN_RETRY_MAX_DELAY)
     }
 
     _scheduleTokenRefresh() {
@@ -541,23 +579,33 @@ export class Phone extends Component {
             console.error('infobip-rtc SDK is not loaded')
             return
         }
-        self.userAgent = api.createInfobipRtc(self.token, {debug: false})
+        let agent
+        try {
+            // Throws when the browser has no WebRTC, e.g. on a plain HTTP page.
+            agent = api.createInfobipRtc(self.token, {debug: false})
+        } catch (error) {
+            console.error('Infobip web phone is unavailable:', error)
+            return
+        }
+        self.userAgent = agent
 
-        self.userAgent.on('connected', () => {
+        agent.on('connected', () => {
             self.sipRegistered = true
+            self.tokenRetryDelay = TOKEN_RETRY_DELAY
         })
 
-        self.userAgent.on('disconnected', (event) => {
+        agent.on('disconnected', (event) => {
+            if (self.userAgent !== agent) return
             console.log('Infobip RTC disconnected:', event)
             self.sipRegistered = false
             self.updateToken().then()
         })
 
-        self.userAgent.on('reconnecting', () => {
+        agent.on('reconnecting', () => {
             self.sipRegistered = false
         })
 
-        self.userAgent.on('reconnected', () => {
+        agent.on('reconnected', () => {
             self.sipRegistered = true
         })
 
@@ -569,10 +617,10 @@ export class Phone extends Component {
                 incomingCall.decline()
             }
         }
-        self.userAgent.on('incoming-application-call', onIncoming)
-        self.userAgent.on('incoming-webrtc-call', onIncoming)
+        agent.on('incoming-application-call', onIncoming)
+        agent.on('incoming-webrtc-call', onIncoming)
 
-        self.userAgent.connect()
+        agent.connect()
         self._scheduleTokenRefresh()
     }
 
@@ -619,48 +667,14 @@ export class Phone extends Component {
             // A caller can hang up while the partner lookup is pending.
             session.on("accept", async function (data) {
                 // console.log('incoming -> accept: ', data)
+                if (self.session !== session) return
                 self._stopRingtone()
-                self.createCallCounter(phoneNumber)
+                self.createCallCounter()
                 self.state.phone_status = self.status.accepted
                 await self.setCallStatus("Answered")
             })
-            session.on("disconnect", async function (data) {
-                // console.log('incoming -> ended: ', data)
-                self._stopRingtone()
-                self.state.phone_status = self.status.ended
-                await self.setCallStatus("Canceled")
-                await self.endCall()
-                self.session = null
-                if (self.suppressBroadcastChannel) {
-                    self.suppressBroadcastChannel = false
-                } else {
-                    self.bc.postMessage({event: "tbcEndCall"})
-                }
-            })
-            session.on("cancel", async function (data) {
-                // console.log('incoming -> failed: ', data)
-                self._stopRingtone()
-                self.state.phone_status = self.status.ended
-                await self.setCallStatus("Canceled")
-                const index = self.sipSessions.indexOf(self.id)
-                self.sipSessions.splice(index, 1)
-                const params = {id: self.id, action: 'pop'}
-                self.bc.postMessage({event: 'tbcSipSession', params})
-                self.session = null
-                await self.endCall()
-            })
-            session.on("reject", async function (data) {
-                // console.log('incoming -> reject')
-                self._stopRingtone()
-                self.state.phone_status = self.status.ended
-                await self.setCallStatus("Rejected")
-                const index = self.sipSessions.indexOf(self.id)
-                self.sipSessions.splice(index, 1)
-                const params = {id: self.id, action: 'pop'}
-                self.bc.postMessage({event: 'tbcSipSession', params})
-                self.session = null
-                await self.endCall()
-            })
+            session.on("disconnect", (event) => self._finishSession(session, event))
+            session.on("cancel", (event) => self._finishSession(session, event))
 
             self.state.callPhoneNumber = phoneNumber
 
@@ -740,12 +754,12 @@ export class Phone extends Component {
             // agent's own phone rings first (auto-answered here) and Odoo
             // bridges the destination; the incoming leg drives the UI.
             self.state.inCall = false
-            try {
-                await self.orm.call('connect.settings', 'originate_call',
-                    [phoneNumber], {auto_answer: true})
-            } catch (e) {
-                console.error(e)
-                self.state.phone_status = self.status.ended
+            // prepareCall() reports a refused request to the user.
+            await self.orm.call('connect.settings', 'originate_call',
+                [props.phone], {auto_answer: true})
+            if (!self.session) {
+                // The agent leg has not reached this browser yet, or rings the
+                // external phone. Give the keypad back instead of waiting.
                 await self.endCall()
             }
             return
@@ -753,45 +767,59 @@ export class Phone extends Component {
         // Dial the Calls configuration application so the call arrives as
         // CALL_RECEIVED and Odoo keeps control of the routing
         // (extensions, caller ID) and the ledger — ADR-036.
+        if (self.closingSession) {
+            // The SDK refuses a new call until the previous one has ended.
+            const attempt = self.dialAttempt = {}
+            await Promise.race([
+                self.closingSession.finished,
+                new Promise((resolve) => setTimeout(resolve, HANGUP_TIMEOUT)),
+            ])
+            // The user can hang up or answer another call meanwhile.
+            if (self.dialAttempt !== attempt || !self.state.inCall || self.session) return
+            self.closingSession = null
+        }
         const options = api.ApplicationCallOptions.builder()
             .setAudio(true)
             .setCustomData({dialed_number: phoneNumber.replace('+', '')})
             .build()
         const call = self.userAgent.callApplication(self.callsConfigId, options)
-        self.session = new InfobipSession(call)
+        const session = new InfobipSession(call)
+        session.engaged = true
+        self.session = session
 
-        self.session.on("accept", async function () {
+        session.on("accept", async function () {
             // console.log('outgoing -> accepted: ', data)
-            self.createCallCounter(phoneNumber)
+            if (self.session !== session) return
+            self.createCallCounter()
             self.state.phone_status = self.status.accepted
             await self.setCallStatus("Answered")
             const params = self.getJsonCallData()
             self.bc.postMessage({event: "tbcAnswerCall", params})
         })
-        self.session.on("disconnect", async function () {
-            // console.log('outgoing -> ended: ', data)
-            self.state.phone_status = self.status.ended
-            await self.setCallStatus('Disconnect')
-            await self.endCall()
-            self.session = null
-            if (self.suppressBroadcastChannel) {
-                self.suppressBroadcastChannel = false
-            } else {
-                self.bc.postMessage({event: "tbcEndCall"})
-            }
-        })
-        self.session.on("cancel", async function () {
-            // console.log('outgoing -> ended: ', data)
-            self.state.phone_status = self.status.ended
-            await self.setCallStatus('Cancel')
-            await self.endCall()
-            self.session = null
-            if (self.suppressBroadcastChannel) {
-                self.suppressBroadcastChannel = false
-            } else {
-                self.bc.postMessage({event: "tbcEndCall"})
-            }
-        })
+        session.on("disconnect", (event) => self._finishSession(session, event))
+        session.on("cancel", (event) => self._finishSession(session, event))
+    }
+
+    _releaseSession() {
+        const session = this.session
+        this.session = null
+        if (session) this.closingSession = session
+        return session
+    }
+
+    async _finishSession(session, event) {
+        // The user may have ended this call already and started another one.
+        if (this.session !== session) return
+        this.session = null
+        this._stopRingtone()
+        this.state.phone_status = this.status.ended
+        const reason = event?.errorCode
+        if (session.engaged && reason && !QUIET_HANGUPS.includes(reason.name)) {
+            this.notification.add(reason.description || reason.name || "The call failed.",
+                {title: "Infobip", type: "warning"})
+        }
+        this.bc.postMessage({event: "tbcEndCall"})
+        await this.endCall()
     }
 
     startCall() {
@@ -912,15 +940,14 @@ export class Phone extends Component {
         return `/web/image?model=res.users&field=avatar_128&id=${userId}`
     }
 
-    createCallCounter(phoneNumber) {
+    createCallCounter() {
         const self = this
+        clearInterval(self.callDurationTimerInstance)
         self.callDuration = 0
         self.state.callDurationTime = '00:00:00'
         self.callDurationTimerInstance = setInterval(() => {
             self.callDuration += 1
-            if (self.state.callerId.phoneNumber === phoneNumber) {
-                self.state.callDurationTime = new Date((self.callDuration) * 1000).toISOString().substring(11, 19)
-            }
+            self.state.callDurationTime = new Date((self.callDuration) * 1000).toISOString().substring(11, 19)
         }, 1000)
     }
 
@@ -941,6 +968,7 @@ export class Phone extends Component {
                 this.state.isKeypad = false
                 this.state.isDialingPanel = true
                 this.state.isContacts = false
+                this.state.isFavorites = false
                 this.state.isCalls = false
                 this.state.activeTab = this.tabs.phone
                 this.bus.trigger('busTraySetState', {isDisplay: this.state.isDisplay, inCall: this.state.inCall})
@@ -957,13 +985,14 @@ export class Phone extends Component {
     }
 
     _onClickMakeCall(ev) {
-        if (this.state.phoneNumber) {
-            this.state.callPhoneNumber = this.state.phoneNumber.replace(/\(|\)|-| /gm, '')
+        // Read the field itself: the debounced search may not have run yet.
+        const phone = this.phoneInput.el.value.replace(/[().\s-]/g, '')
+        if (/^\+?[0-9*#]+$/.test(phone)) {
             this.state.phoneNumber = ''
             this.phoneInput.el.value = this.state.phoneNumber
-            this.prepareCall({phone: this.state.callPhoneNumber})
+            this.prepareCall({phone})
         } else {
-            this.notify("The phone call has no number!", {sticky: false})
+            this.notification.add("Enter a number or choose a contact.", {title: "Connect", type: "info"})
         }
     }
 
@@ -1025,6 +1054,7 @@ export class Phone extends Component {
     _onClickDialingPanel(ev) {
         this.state.activeTab = this.tabs.phone
         this.state.isContacts = false
+        this.state.isFavorites = false
         this.state.isTransfer = false
         this.state.isForward = false
         this.state.isCalls = false
@@ -1035,6 +1065,7 @@ export class Phone extends Component {
     _onClickKeypad(ev) {
         this.state.activeTab = this.tabs.phone
         this.state.isContacts = false
+        this.state.isFavorites = false
         this.state.isTransfer = false
         this.state.isForward = false
         this.state.isCalls = false
@@ -1063,16 +1094,21 @@ export class Phone extends Component {
         this.bus.trigger('busContactSetState', {isForward: true, isContactMode: true})
     }
 
-    _onClickMicrophoneMute(ev) {
-        if (this.session) {
-            if (this.state.isMicrophoneMute) {
-                this.session.mute(false)
-            } else {
-                this.session.mute(true)
-            }
+    async _onClickMicrophoneMute(ev) {
+        const session = this.session
+        if (!session) return
+        const mute = !this.state.isMicrophoneMute
+        try {
+            await session.mute(mute)
+        } catch (error) {
+            // Never show a muted microphone that still transmits.
+            console.warn('Infobip mute failed:', error)
+            this.notification.add("The microphone state did not change. Try again.", {title: "Infobip", type: "danger"})
+            return
         }
-        this.state.isMicrophoneMute = !this.state.isMicrophoneMute
-        this.bc.postMessage({event: "tbcMicrophoneMute", params: {mute: this.state.isMicrophoneMute}})
+        if (this.session !== session) return
+        this.state.isMicrophoneMute = mute
+        this.bc.postMessage({event: "tbcMicrophoneMute", params: {mute}})
     }
 
     _onClickSoundMute(ev) {
@@ -1084,10 +1120,9 @@ export class Phone extends Component {
 
 
     async _onClickEndCall(ev) {
-        if (this.session) {
-            this.suppressBroadcastChannel = true
-            this.session.disconnect()
-        }
+        // The systray button also hangs up a call that is still ringing here.
+        if (this.state.inIncoming) return this._onClickRejectIncoming(ev)
+        this._releaseSession()?.disconnect()
         this.bc.postMessage({event: "tbcEndCall"})
         this.state.phone_status = this.status.ended
         await this.endCall()
@@ -1097,9 +1132,9 @@ export class Phone extends Component {
     }
 
     _onClickAcceptIncoming(ev) {
-        if (this.session) {
-            this.session.accept()
-        }
+        if (!this.session) return
+        this._stopRingtone()
+        this.session.accept()
         const params = this.getJsonCallData()
         this.bc.postMessage({event: "tbcAnswerCall", params})
         this.state.phone_status = this.status.accepted
@@ -1108,10 +1143,8 @@ export class Phone extends Component {
     }
 
     async _onClickRejectIncoming(ev) {
-        if (this.session) {
-            this.suppressBroadcastChannel = true
-            this.session.reject()
-        }
+        this._stopRingtone()
+        this._releaseSession()?.reject()
         this.bc.postMessage({event: "tbcEndCall"})
         this.state.inIncoming = false
         await this.endCall()
@@ -1133,7 +1166,7 @@ export class Phone extends Component {
                 this.bc.postMessage({event: "tbcDtmf", params: {key: ev.target.textContent}})
             }
         } else {
-            this.state.phoneNumber += ev.target.textContent
+            this.state.phoneNumber = this.phoneInput.el.value + ev.target.textContent
             this.phoneInput.el.value = this.state.phoneNumber
         }
         this.phoneInput.el.focus()
@@ -1141,7 +1174,7 @@ export class Phone extends Component {
 
     _onClickBackSpace(ev) {
         setFocus(this.phoneInput.el)
-        this.state.phoneNumber = this.state.phoneNumber.slice(0, -1)
+        this.state.phoneNumber = this.phoneInput.el.value.slice(0, -1)
         this.phoneInput.el.value = this.state.phoneNumber
         if (this.state.isContactList) {
             this.bus.trigger('busContactSearchQuery', {searchQuery: this.phoneInput.el.value})
@@ -1151,26 +1184,27 @@ export class Phone extends Component {
 
     sendDTMF(key) {
         const validDTMF = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '#']
-        if (validDTMF.includes(key)) {
+        if (this.session && validDTMF.includes(key)) {
             // dialTone(key)
-            this.session.sendDigits(key)
+            this.session.sendDigits(key).catch((error) => console.warn('Infobip DTMF failed:', error))
         }
     }
 
-
-    _onEnterPhoneNumber(ev) {
+    _onKeyupPhoneNumber(ev) {
+        // Not debounced: each digit typed during a call is a separate tone.
         if (this.state.inCall) {
             this.sendDTMF(ev.key)
-        } else {
-            if (ev.key === "Enter") {
-                this._onClickMakeCall()
-            } else {
-                this.state.phoneNumber = this.phoneInput.el.value
-                this.state.isContactList = this.state.phoneNumber !== ''
-                this.bus.trigger('busContactSetState', {isContact: true})
-                this.bus.trigger('busContactSearchQuery', {searchQuery: this.phoneInput.el.value})
-            }
+        } else if (ev.key === "Enter") {
+            this._onClickMakeCall()
         }
+    }
+
+    _searchPhoneNumber() {
+        if (this.state.inCall) return
+        this.state.phoneNumber = this.phoneInput.el.value
+        this.state.isContactList = this.state.phoneNumber !== ''
+        this.bus.trigger('busContactSetState', {isContact: true})
+        this.bus.trigger('busContactSearchQuery', {searchQuery: this.state.phoneNumber})
     }
 
     _createPartner() {

@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 import logging
 
+from psycopg2.extensions import TransactionRollbackError
+
 from odoo import fields, models, api
 
 from odoo.addons.connect.models.settings import debug
-from .settings import MAX_EXTEN_LEN, strip_number
 
 logger = logging.getLogger(__name__)
 
@@ -36,10 +37,13 @@ class Call(models.Model):
         """Voice webhook dispatcher (ADR-036).
 
         Always returns True: errors are logged, never raised, so Infobip
-        gets a 200 and does not retry-storm a failing handler.
+        gets a 200 and does not retry-storm a failing handler. Only a
+        database conflict is raised: Odoo replays the request then.
         """
         try:
             self._dispatch_infobip_voice_event(event, kind)
+        except TransactionRollbackError:
+            raise
         except Exception:
             logger.exception('Infobip voice event error:')
         return True
@@ -49,7 +53,8 @@ class Call(models.Model):
         Channel = self.env['connect.channel']
         etype = (event.get('type') or event.get('event') or '').upper()
         call = Channel._infobip_event_call(event)
-        call_id = event.get('callId') or call.get('id')
+        call_id = (event.get('callId') or call.get('id')
+                   or call.get('callId'))
         debug(self, 'Infobip voice event {} for {}'.format(etype, call_id))
         if call_id:
             # Serialize all handlers of one leg: concurrent webhook workers
@@ -73,8 +78,10 @@ class Call(models.Model):
             error_data = None
             if etype == 'CALL_FAILED':
                 code = self._infobip_error_code(event)
+                # The call has not failed while another step can still ring.
                 if (code.get('name')
-                        and code['name'].upper() not in BENIGN_FAILURES):
+                        and code['name'].upper() not in BENIGN_FAILURES
+                        and not channel.parent_channel._infobip_has_next_step()):
                     error_data = {
                         'error_code': code.get('name') or code.get('id'),
                         'error_message': code.get('description'),
@@ -97,10 +104,12 @@ class Call(models.Model):
             if dialog_id:
                 parent = Channel.sudo().search([
                     ('infobip_dialog_id', '=', dialog_id),
-                    ('infobip_route_user', '!=', False),
+                    ('parent_channel', '=', False),
                 ], limit=1)
-                if parent:
+                if parent.infobip_route_user:
                     parent._infobip_advance_ring(dialog_id=dialog_id)
+                elif parent:
+                    parent._infobip_bridge_failed()
             return
 
         if etype == 'SAY_FINISHED':
@@ -110,7 +119,8 @@ class Call(models.Model):
                 channel._infobip_hangup()
             return
 
-        if etype in ('CALL_RECORDING_FINISHED', 'DIALOG_RECORDING_FINISHED',
+        if etype in ('CALL_RECORDING_READY', 'DIALOG_RECORDING_READY',
+                     'CALL_RECORDING_FINISHED', 'DIALOG_RECORDING_FINISHED',
                      'RECORDING_FINISHED'):
             self.env['connect.recording']._on_infobip_recording(event)
             return
@@ -137,9 +147,15 @@ class Call(models.Model):
     @api.model
     def _infobip_maybe_advance_parent(self, event, channel):
         """Advance the parent's ring machine when a routing child leg
-        failed (no answer / busy / declined)."""
+        failed (no answer / busy / declined). A leg with a single
+        destination has nothing left to ring."""
         parent = channel.parent_channel
-        if not parent or not parent.infobip_route_user:
+        if not parent:
+            return
+        if not parent.infobip_route_user:
+            # A canceled child means that the caller hung up.
+            if channel.status != 'canceled':
+                parent._infobip_bridge_failed()
             return
         custom = (self.env['connect.channel']._infobip_event_call(event)
                   .get('customData') or {})
@@ -165,14 +181,20 @@ class Call(models.Model):
             return
         sids = [sid for sid in (
             dialog.get('parentCallId'), dialog.get('childCallId'),
+            (dialog.get('parentCall') or {}).get('id'),
+            (dialog.get('childCall') or {}).get('id'),
             event.get('callId')) if sid]
         channels = self.env['connect.channel'].sudo().search(
             [('sid', 'in', sids)])
-        if channels:
-            channels.write({'infobip_dialog_id': dialog_id})
-            calls = channels.mapped('call')
-            if calls:
-                calls.write({'infobip_dialog_id': dialog_id})
+        # A late event of an earlier ring step must not replace the current
+        # dialog, or its failure would skip a step.
+        channels.filtered(
+            lambda leg: not leg.infobip_dialog_id
+            and not leg.infobip_hangup_after_say
+        ).write({'infobip_dialog_id': dialog_id})
+        channels.filtered(
+            lambda leg: leg.infobip_dialog_id == dialog_id
+        ).mapped('call').write({'infobip_dialog_id': dialog_id})
 
     @api.model
     def _infobip_route_internal(self, event):
@@ -208,9 +230,6 @@ class Call(models.Model):
             channel._infobip_start_user_ring(exten.dst)
             return
         # External number: dial out with the agent's caller ID.
-        dest = strip_number(dialed)
-        if len(dest) > MAX_EXTEN_LEN:
-            dest = '+{}'.format(dest)
         if caller_user and caller_user.infobip_outgoing_callerid:
             callerId = caller_user.infobip_outgoing_callerid.number
         else:
@@ -220,6 +239,8 @@ class Call(models.Model):
                 'No outgoing caller ID is configured. Goodbye!')
             return
         try:
+            dest = self.env['connect.settings']._infobip_dial_number(
+                dialed, caller_user.sudo().user.company_id.country_id.code)
             channel._infobip_create_dialog(
                 endpoint={'type': 'PHONE', 'phoneNumber': dest},
                 from_=callerId,
@@ -228,6 +249,8 @@ class Call(models.Model):
                 record=caller_user.record_calls if caller_user else False,
                 called=dest,
             )
+        except TransactionRollbackError:
+            raise
         except Exception as e:
             logger.warning(
                 'Web phone external dial failed for %s: %s', channel.sid, e)

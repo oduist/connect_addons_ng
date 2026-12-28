@@ -114,17 +114,19 @@ export class Contacts extends Component {
     searchPartner() {
         if (this.contactSearch !== searching.all && this.contactSearch !== searching.partners) return
         const self = this
-        if (self.searchQuery) {
+        const query = self.searchQuery
+        if (query) {
             self.orm.searchRead(
                 "res.partner",
                 [
-                    '|', ['phone_mobile_search', '=ilike', `%${self.searchQuery}%`],
-                    ['name', '=ilike', `%${self.searchQuery}%`],
+                    '|', ['phone_mobile_search', '=ilike', `%${query}%`],
+                    ['name', '=ilike', `%${query}%`],
                 ],
                 ['id', 'name', 'email', 'phone_sanitized'],
                 {order: 'name asc', limit: 10}
             ).then((records) => {
-                self.state.partners = records
+                // A slower answer to an earlier query must not replace this one.
+                if (self.searchQuery === query) self.state.partners = records
             })
         } else {
             self.state.partners = []
@@ -134,9 +136,10 @@ export class Contacts extends Component {
     searchUser() {
         if (this.contactSearch !== searching.all && this.contactSearch !== searching.extensions) return
         const self = this
-        if (self.searchQuery) {
-            self.orm.call("connect.user", "search_directory", [self.searchQuery]).then((records) => {
-                self.state.users = records
+        const query = self.searchQuery
+        if (query) {
+            self.orm.call("connect.user", "search_directory", [query]).then((records) => {
+                if (self.searchQuery === query) self.state.users = records
             })
         } else {
             self.state.users = []
