@@ -77,14 +77,18 @@ class ConnectMessage(models.Model):
         values = self._eightx8_inbound_values(payload)
         from_number = values.get('from_number')
         to_number = values.get('to_number')
-        partner = self.env['res.partner'].get_partner_by_number(from_number)
-        if partner:
-            values['partner'] = partner.id
+        Partner = self.env['res.partner']
+        found = Partner._find_partners_by_number(from_number)
         # Thread on the last message exchanged with this correspondent.
         last_message = self.env['connect.message'].search([
             ('from_number', '=', to_number),
             ('to_number', '=', from_number),
         ], order='create_date desc', limit=1)
+        # Several contacts can share the number. The one written to replies.
+        partner = ((found & last_message.sudo().partner)
+                   or Partner._select_partner_by_number(found, from_number))
+        if partner:
+            values['partner'] = partner.id
         target_msg = last_message
         valid_target = False
         if (target_msg and target_msg.res_id
