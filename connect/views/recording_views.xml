@@ -4,7 +4,7 @@
         <field name="name">connect.recording.tree</field>
         <field name="model">connect.recording</field>
         <field name="arch" type="xml">
-            <tree default_order="id desc">
+            <tree default_order="id desc" create="false">
                 <field name="call"/>
                 <field name="caller_number"/>
                 <field name="called_number"/>
@@ -21,7 +21,7 @@
         <field name="name">connect.recording.form</field>
         <field name="model">connect.recording</field>
         <field name="arch" type="xml">
-            <form>
+            <form create="false">
                 <header>
                     <button name="get_transcript" type="object" string="Transcribe" groups="connect.group_admin"
                             class="btn-primary" icon="fa-microphone"/>

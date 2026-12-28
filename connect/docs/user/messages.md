@@ -3,8 +3,8 @@
 ## Viewing Messages
 
 Navigate to **Connect > Twilio > Messages > Messages** (or **Connect > Bird >
-Messages > Messages** with the Bird integration) to see all SMS and WhatsApp
-messages. Both menus open the same shared message ledger.
+Messages > Messages** with the Bird integration) to see SMS and WhatsApp
+messages. These menus open the same shared message ledger.
 
 Each message shows:
 
@@ -62,11 +62,12 @@ in Connect.
 | **Delivered** | Message delivered to the recipient's device. |
 | **Read** | Recipient read the message (WhatsApp only). |
 | **Failed** | Message could not be sent. |
-| **Undeliverable** | Carrier could not deliver the message. |
+| **Undelivered** or **Undeliverable** | Carrier could not deliver the message. |
+| **Received** | Incoming message. |
 
 ## Retrying Failed Messages
 
-If a message fails, click the **Retry** button on the message record to attempt resending.
+If a message has the status **Failed**, click the **Retry** button on the message record to attempt resending.
 
 ## Incoming Messages
 
