@@ -247,7 +247,9 @@ class InfobipWhatsappSender(models.Model):
 
         # Create connect.message record mirroring ConnectMessage.send
         sender_user = self.env.user
-        partner = self.env['res.partner'].get_partner_by_number(recipient)
+        partner = Message._infobip_find_partner(
+            recipient, self.env['res.partner'].browse(
+                res_id if res_model == 'res.partner' else []))
         msg_vals = {
             'message_type': 'WhatsApp',
             'to_number': recipient,

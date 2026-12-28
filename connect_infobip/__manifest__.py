@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Infobip',
-    'version': '15.0.1.2.11',
+    'version': '15.0.1.2.12',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',

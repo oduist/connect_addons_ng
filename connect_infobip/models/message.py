@@ -78,6 +78,15 @@ class ConnectMessage(models.Model):
         return re.sub(r'^00', '+', re.sub(r'[\s().-]', '', number))
 
     @api.model
+    def _infobip_find_partner(self, number, preferred=None):
+        """Contact with this number. Several contacts can share it: the
+        preferred one, to whom or from whom we write, wins."""
+        Partner = self.env['res.partner']
+        found = Partner._find_partners_by_number(number)
+        return (found & (preferred or Partner).sudo()
+                )[:1] or Partner._select_partner_by_number(found, number)
+
+    @api.model
     def _infobip_message_values(self, result):
         """Map one inbound SMS result to connect.message values."""
         return {
@@ -166,9 +175,6 @@ class ConnectMessage(models.Model):
                 return existing
         from_number = values.get('from_number')
         to_number = values.get('to_number')
-        partner = self.env['res.partner'].get_partner_by_number(from_number)
-        if partner:
-            values.update({'partner': partner.id})
         # Determine parent and target: thread on the last message
         # exchanged with this correspondent.
         last_message = self.env['connect.message'].search(
@@ -180,6 +186,11 @@ class ConnectMessage(models.Model):
             order='create_date desc',
             limit=1,
         )
+        # The contact we wrote to is the one who replies.
+        partner = self._infobip_find_partner(
+            from_number, last_message.sudo().partner)
+        if partner:
+            values.update({'partner': partner.id})
         target_msg = last_message
         valid_target = False
         if (
@@ -287,10 +298,12 @@ class ConnectMessage(models.Model):
                 .browse(target_msg.res_id)
             )
             if obj.exists() and hasattr(obj, 'message_post'):
-                # The text comes from outside: format() escapes it.
+                # The text comes from outside: format() escapes it. The space
+                # ends a URL: Odoo makes links in an SMS body and would take
+                # the markup after a query string into the link.
                 body = Markup(
                     "<div class='d-flex flex-row px-1'>"
-                    "<span class='px-1'>{}</span></div>"
+                    "<span class='px-1'>{} </span></div>"
                 ).format(values.get('body') or '')
                 if message.media_url:
                     body = Markup(
@@ -451,7 +464,9 @@ class ConnectMessage(models.Model):
             sender = number.number
         result = self._infobip_client_send(recipient, sender, body)
         self._infobip_lock_sent(result['messageId'])
-        partner = self.env['res.partner'].get_partner_by_number(recipient)
+        partner = self._infobip_find_partner(
+            recipient, self.env['res.partner'].browse(
+                res_id if res_model == 'res.partner' else []))
         status_info = result.get('status') or {}
         group = (status_info.get('groupName') or '').lower()
         message_data.update(
@@ -505,7 +520,8 @@ class ConnectMessage(models.Model):
         chatter = obj.with_context(
             mail_create_nosubscribe=True
         ).message_post(
-            body=(Markup('{}<br/>').format(message.body or '')
+            # The space ends a URL, which Odoo turns into a link.
+            body=(Markup('{} <br/>').format(message.body or '')
                   + self._infobip_message_link(message)),
             subtype_id=self.env.ref('mail.mt_note').id,
             message_type=message.message_type,
