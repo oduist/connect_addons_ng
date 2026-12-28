@@ -10,6 +10,7 @@ from psycopg2.extensions import TransactionRollbackError
 
 from odoo import models, fields, api, SUPERUSER_ID, release
 from odoo.exceptions import AccessError, ValidationError
+from odoo.tools import config as odoo_config
 
 from odoo.addons.connect.models.res_partner import format_number
 
@@ -24,6 +25,7 @@ BIRD_MESSAGE_STATUS_MAP = {
     'rejected': 'failed',
     'expired': 'failed',
 }
+BIRD_PENDING_STATUSES = ('sent', 'queued', 'scheduled')
 BIRD_FAILED_STATUSES = ('undelivered', 'failed', 'rejected', 'expired')
 # Receipts can arrive out of order. A status never moves back.
 BIRD_STATUS_RANK = {
@@ -241,7 +243,12 @@ class ConnectMessage(models.Model):
                                         template_params=None):
         """Create the ledger record and post to the target chatter."""
         sender_user = self.env.user
-        partner = self.env['res.partner'].get_partner_by_number(recipient)
+        Partner = self.env['res.partner']
+        found = Partner._find_partners_by_number(recipient)
+        # Several contacts can share the number. Keep the one written to.
+        partner = (found.filtered(
+            lambda rec: res_model == 'res.partner' and rec.id == res_id)
+            or Partner._select_partner_by_number(found, recipient))
         from_number = (self._bird_address(res.get('from'))
                        or self._bird_address(res.get('business'))
                        or (number.number if number else ''))
@@ -273,6 +280,8 @@ class ConnectMessage(models.Model):
         if message:
             # A receipt visible before registration takes precedence over acceptance.
             vals['status'] = message.status
+        elif vals['status'] == 'failed':
+            vals.update(self._bird_error_values(res.get('last_error'), 'failed'))
         if vals['status'] in ('delivered', 'read'):
             vals['bird_template_params'] = False
         if message:
@@ -400,9 +409,6 @@ class ConnectMessage(models.Model):
                     first.get('mime_type') or first.get('content_type') or ''),
                 'num_media': len(media),
             })
-        partner = self.env['res.partner'].get_partner_by_number(from_number)
-        if partner:
-            values.update({'partner': partner.id})
         # Thread into the latest conversation with this correspondent.
         last_message = self.env['connect.message'].sudo().search(
             [
@@ -413,6 +419,19 @@ class ConnectMessage(models.Model):
                 ('to_number', '=', from_number),
             ],
             order='create_date desc, id desc', limit=1)
+        if last_message.bird_status_only:
+            # A receipt that overtook the send is a second row without the
+            # record, until the cron merges it into the sent message.
+            last_message = last_message.search([
+                ('bird_message_id', '=', last_message.bird_message_id),
+                ('bird_status_only', '=', False)], limit=1) or last_message
+        Partner = self.env['res.partner']
+        found = Partner._find_partners_by_number(from_number)
+        # Several contacts can share the number. The one written to replies.
+        partner = ((found & last_message.partner)
+                   or Partner._select_partner_by_number(found, from_number))
+        if partner:
+            values.update({'partner': partner.id})
         target_msg = False
         valid_target = False
         # The module that owns the target model may have been uninstalled.
@@ -602,7 +621,7 @@ class ConnectMessage(models.Model):
             if not receipt:
                 continue
             sent = self.sudo().browse(sent_id)
-            if (sent.status in ('queued', 'sent', 'scheduled')
+            if (sent.status in BIRD_PENDING_STATUSES
                     and BIRD_STATUS_RANK.get(receipt.status, 0)
                     > BIRD_STATUS_RANK[sent.status]):
                 self._apply_bird_message_object(sent, {
@@ -621,7 +640,7 @@ class ConnectMessage(models.Model):
         self._merge_bird_receipts(limit)
         messages = compat.oldest_unchecked(self.sudo(), [
             ('bird_message_id', '!=', False),
-            ('status', 'in', ('sent', 'queued', 'scheduled')),
+            ('status', 'in', BIRD_PENDING_STATUSES),
             ('direction', '=', 'outgoing'),
             ('create_date', '>', fields.Datetime.now() - timedelta(days=1)),
         ], 'bird_last_poll', 'id', limit)
@@ -629,6 +648,9 @@ class ConnectMessage(models.Model):
         if not settings.sudo().get_param('bird_access_key'):
             return True
         for message in messages:
+            # A webhook can finish a message while the earlier ones are polled.
+            if message.exists().status not in BIRD_PENDING_STATUSES:
+                continue
             if message.bird_message_id.startswith('wam_'):
                 path = '/whatsapp/messages/{}'.format(message.bird_message_id)
             else:
@@ -647,6 +669,11 @@ class ConnectMessage(models.Model):
             except Exception as e:
                 logger.exception('Bird status poll failed for %s: %s',
                                  message.bird_message_id, e)
+            # Keep the results when a slow poll is stopped, and do not make
+            # webhooks wait for the remaining requests. The test cursor
+            # forbids commit.
+            if not odoo_config['test_enable']:
+                self.env.cr.commit()
         return True
 
     def action_retry(self):
