@@ -25,8 +25,9 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
         if 'partner_id' in data and data['partner_id'] != '':
             partner_id = self._record_id(data['partner_id'])
             # Initiation can suggest a contact that is not on the call, such as
-            # the employee who dialed. It must not grant or block access.
-            if call.partner and partner_id != call.partner.id:
+            # the employee who dialed. It must not grant or block access, also
+            # when somebody adds the customer to the call later.
+            if call.partner and partner_id not in (call.partner | call.caller_user.partner_id).ids:
                 raise NotFound()
         return data, call
 

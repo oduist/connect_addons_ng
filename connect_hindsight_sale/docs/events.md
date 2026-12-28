@@ -28,7 +28,8 @@ Tracked order-line fields: `product_uom_qty`, `price_unit`, `discount`,
     order lines. Sections and notes are skipped. An order created in the `sale`
     or `done` state also produces the `confirmed` event below.
 
-    - **text** — e.g. `S00021 created for Acme Corp: 3 x Product A, 1 x Product B`
+    - **text** — e.g. `S00021 created for Acme Corp: 3 x Product A, 1 x Product B (Dozens)`
+      (the unit is named when it is not the product's own unit)
     - **data** — `amount_total`, `currency`, and a `lines` list
       (product, qty, uom, price_unit, discount, subtotal)
     - **tags** — base tags + `stage:<state>`, `via:sale.order`, `res:sale.order-<id>`

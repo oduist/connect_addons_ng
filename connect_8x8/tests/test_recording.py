@@ -165,3 +165,20 @@ class TestEightX8Recording(EightX8TestCommon):
                 {'sessionId': 'session-rec'})
         self.assertTrue(call.eightx8_recording_pending)
         self.assertEqual(call.eightx8_recording_attempts, 0)
+
+    def test_cron_keeps_every_call_and_takes_new_ones_first(self):
+        retried = self._recorded_call()
+        retried.eightx8_recording_attempts = 3
+        new = self.env['connect.call'].sudo().create({
+            'eightx8_session_id': 'session-new', 'direction': 'incoming',
+            'eightx8_session_status': 'COMPLETED', 'eightx8_recording_pending': True})
+        order = []
+        with patch.object(
+                Recording, '_eightx8_fetch_session_recordings', autospec=True,
+                side_effect=lambda _self, call: order.append(call) or (0, True)), patch(
+                'odoo.addons.connect_8x8.models.recording.config',
+                {'test_enable': False}), patch.object(self.env.cr, 'commit') as commit:
+            self.env['connect.recording'].sudo().eightx8_fetch_pending_recordings()
+        self.assertEqual(
+            [call for call in order if call in retried + new], [new, retried])
+        self.assertEqual(commit.call_count, len(order))

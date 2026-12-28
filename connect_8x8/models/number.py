@@ -119,9 +119,9 @@ class Number(models.Model):
         if number and number.destination:
             return number._render(request=request, params=params)
         # A number may also be routed through an extension carrying the
-        # number itself.
+        # number itself, with or without the plus.
         exten = self.env['connect.8x8.exten'].sudo().search(
-            [('number', '=', dialed)], limit=1)
+            [('number', 'in', [dialed, dialed.lstrip('+')])], limit=1)
         if exten:
             return exten._render(request=request, params=params)
         flow = Callflow()
