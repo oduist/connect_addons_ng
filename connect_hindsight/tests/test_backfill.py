@@ -116,6 +116,24 @@ class TestBackfill(MemoryCommon):
         job.with_user(cron_user).with_context(tz=False)._process_batch()
         self.assertEqual(job.processed, 1)
 
+    def test_cron_notices_a_job_cancelled_between_batches(self):
+        job = self._job()
+        self.env.flush_all()
+        batches = []
+
+        def process(record):
+            batches.append(record.id)
+            record.env.cr.execute(
+                "UPDATE connect_hindsight_backfill SET state = 'cancelled' WHERE id = %s",
+                [record.id])
+            return 1
+
+        with patch.object(type(job), "_process_batch", process), \
+                patch.object(self.env.cr, "commit"):
+            job._cron_run()
+        self.assertEqual(batches.count(job.id), 1)
+        self.assertEqual(job.state, "cancelled")
+
     def test_broken_message_is_skipped(self):
         self._historical_message()
         last = self.env["mail.message"].search([], order="id desc", limit=1)
