@@ -36,9 +36,13 @@ Methods:
   `dograh_service_token`, timeout 5 s) with
   `{provider: freeswitch, account_id, call_id: Caller-Unique-ID,
   from_number, to_number, direction: inbound}`. Returns the reply dict
-  (`websocket_url`, `workflow_run_id`) or None on any failure. A click-to-call
-  leg presents the dialed number, so `from_number` prefers the caller number in
-  `odoo_caller_id_number`.
+  (`websocket_url`, `workflow_run_id`) or None on any failure. `from_number`
+  is the presented caller ID, except on legs that FreeSWITCH originated. For a
+  click-to-call leg (`odoo_destination_number`) it is `odoo_caller_id_number`,
+  empty when the user has no number. A leg that a handset called and then
+  transferred presents the handset's outgoing number until it is routed
+  (`Channel-HIT-Dialplan=false`), so its callee number is used, in the form
+  dialed on the trunk.
 - `generate_dialplan(params, exten=None)` — private dst-Reference dispatch
   target. Success: renders `dialplan_dograh_agent` (answer →
   `uuid_audio_fork <ws_url> mono 16k dograh {} true true 16000` →
