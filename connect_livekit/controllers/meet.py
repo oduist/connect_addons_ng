@@ -32,6 +32,10 @@ class LivekitMeetController(http.Controller):
         return request.render('connect_livekit.meet_page', {
             'room_title': room.name,
             'guest_token': guest_token,
+            # Browsers cache static files for days. Load the new ones at once
+            # after an upgrade.
+            'version': request.env['ir.module.module'].sudo().search(
+                [('name', '=', 'connect_livekit')]).latest_version,
         })
 
     @http.route('/livekit/meet/<string:guest_token>/join',

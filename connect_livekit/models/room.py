@@ -141,9 +141,17 @@ class LivekitRoom(models.Model):
         self.ensure_one()
         if not self.egress_sid:
             raise ValidationError('No recording is running!')
-        self.env['connect.settings']._livekit_api_call(
-            'egress.stop_egress',
-            lk_api.StopEgressRequest(egress_id=self.egress_sid))
+        try:
+            self.env['connect.settings']._livekit_api_call(
+                'egress.stop_egress',
+                lk_api.StopEgressRequest(egress_id=self.egress_sid))
+        except ValidationError as e:
+            # LiveKit refuses to stop an Egress that has already ended. Its
+            # webhook was lost or is still on the way. Free the room.
+            if (not isinstance(e, LivekitNotFound)
+                    and '(failed_precondition,' not in str(e)):
+                raise
+            logger.warning('LiveKit stop_egress %s: %s', self.egress_sid, e)
         # A later guest must not restart a deliberately stopped recording.
         self.write({'egress_sid': False, 'record': False})
 

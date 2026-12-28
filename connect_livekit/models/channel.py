@@ -152,7 +152,9 @@ class Channel(models.Model):
         if etype == 'participant_left':
             duration = self._livekit_participant_duration(event, participant)
             if duration is not None:
-                params['duration'] = duration
+                # Ringing is not talk time.
+                params['duration'] = (
+                    duration if params['status'] == 'completed' else 0)
 
         channel = self.process_channel_event(params)
         if call and not call.channels:
