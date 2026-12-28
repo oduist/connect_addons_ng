@@ -1,7 +1,10 @@
 import logging
 from urllib.parse import urlencode, urljoin
 
+from jinja2.exceptions import TemplateError
+
 from odoo import api, fields, models
+from odoo.addons.connect.models.channel import CALL_END_STATUSES
 from odoo.addons.connect_twilio.models.twilio_api import request as twilio_request
 from odoo.exceptions import AccessError, UserError, ValidationError
 from twilio.twiml.voice_response import Dial, VoiceResponse
@@ -86,6 +89,10 @@ class ElevenLabsAgent(models.Model):
                 call_ref = str(channel.call.id)
                 if not channel.call.elevenlabs_agent:
                     channel.call.sudo().elevenlabs_agent = self.id
+                if channel.status not in CALL_END_STATUSES and channel.call.status in CALL_END_STATUSES:
+                    # A colleague's leg ended before the caller reached the agent, for example
+                    # after a forward. Tools and context accept only a live call.
+                    channel.call.sudo().status = 'in-progress'
         identifier = self.agent_uid
         if not identifier:
             response = VoiceResponse()
@@ -187,7 +194,8 @@ class ElevenLabsAgent(models.Model):
                     }
                 )
                 twilio_request("call transfer", client.calls(channel_sid).update, twiml=str(twiml))
-        except UserError as error:
+        except (UserError, TemplateError) as error:
+            # A broken TwiML template must not leave the agent without an answer.
             logger.warning("Agent transfer failed (%s)", type(error).__name__)
             return "The transfer was not confirmed. Apologize and offer to take a message."
         return "Transfer Successful"
