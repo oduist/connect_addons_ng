@@ -51,6 +51,44 @@ class TestInitiationPayload(TransactionCase):
         contacts.create({"name": "Same number", "phone": "+41795000992"})
         self.assertFalse(lookup("+41795000992", company))
 
+    def test_hidden_and_short_numbers_identify_nobody(self):
+        lookup = self.env["connect.call"]._elevenlabs_partner
+        for number in ("+266696687", "anonymous"):
+            self.env["res.partner"].create({"name": "Hidden " + number, "phone": number})
+            self.assertFalse(lookup(number, self.env.company))
+        # Odoo rejects such a short search. It must not fail the delivery.
+        self.assertFalse(lookup("12", self.env.company))
+
+    def test_language_override_requires_permission_and_empty_values_are_text(self):
+        self.env['res.partner'].create({'name': 'Language Caller', 'phone': '+15551110777', 'tz': False,
+                                        'lang': 'en_US'})
+        agent = self.env['connect.elevenlabs_agent'].sudo().create({
+            'name': 'Imported', 'agent_uid': 'agent_language_initiation', 'use_context': False})
+        args = dict(caller='+15551110777', called='+15559999999', agent_uid=agent.agent_uid)
+        payload = self._payload(**args)
+        self.assertEqual(payload['dynamic_variables']['partner_tz'], '')
+        self.assertNotIn('conversation_config_override', payload)
+        agent.use_context = True
+        self.assertEqual(self._payload(**args)['conversation_config_override'], {'agent': {'language': 'en'}})
+        agent.remote_details = '{"platform_settings": {}}'
+        self.assertNotIn('conversation_config_override', self._payload(**args))
+
+    def test_sip_call_finds_the_previous_conversation_by_the_dialled_number(self):
+        partner = self.env['res.partner'].create({'name': 'Repeat Caller', 'phone': '+15551110888'})
+        agent = self.env['connect.elevenlabs_agent'].sudo().create({
+            'name': 'SIP agent', 'agent_uid': 'agent_sip_history'})
+        values = {'partner': partner.id, 'elevenlabs_agent': agent.id, 'caller': partner.phone,
+                  'called': '+15559999999', 'direction': 'incoming'}
+        calls = self.env['connect.call'].sudo()
+        calls.create(dict(values, status='completed', elevenlabs_conversation_id='conv_sip_before'))
+        call = calls.create(dict(values, status='in-progress'))
+        self.env['connect.channel'].sudo().create({'call': call.id, 'sid': 'CAsiphistory'})
+        # ElevenLabs reports the DID as the caller and the agent ID as the called number.
+        dyn = self._payload(caller='+15559999999', called=agent.agent_uid, agent_uid=agent.agent_uid,
+                            call_ref=str(call.id), parent_sid='CAsiphistory')['dynamic_variables']
+        self.assertEqual((dyn['caller_number'], dyn['called_number']), (partner.phone, '+15559999999'))
+        self.assertEqual(dyn['previous_conversation_id'], 'conv_sip_before')
+
     def test_zero_retention_and_completed_native_call_have_no_personal_context(self):
         agent = self.env['connect.elevenlabs_agent'].sudo().create({
             'name': 'Private agent', 'agent_uid': 'agent_private_initiation', 'zero_retention': True})

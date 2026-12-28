@@ -2,6 +2,8 @@ import logging
 
 from odoo import models
 
+from .settings import notice
+
 logger = logging.getLogger(__name__)
 
 
@@ -12,4 +14,4 @@ class ElevenlabsSettings(models.Model):
         """Sync knowledge base documents from ElevenLabs"""
         result = self.env['connect.elevenlabs_knowledge'].sync_with_elevenlabs()
         logger.info('Synced knowledge from ElevenLabs: %s', result)
-        return True
+        return notice('%(total_found)s knowledge documents read, %(synced_count)s added.' % result)
