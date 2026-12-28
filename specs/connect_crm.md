@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect CRM
 - **Technical:** `connect_crm`
-- **Version:** 20.0.1.0.14
+- **Version:** 20.0.1.0.15
 - **Depends:** `connect`, `crm`, `utm`
 - **Application:** False
 - **License:** Business Source License 1.1
