@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect
 - **Technical:** `connect`
-- **Version:** 19.0.4.6.5
+- **Version:** 19.0.4.6.7
 - **Depends:** `base`, `mail`, `contacts`, `sms`, `resource`
 - **Python deps:** `phonenumbers`, `jinja2`, `httpx` (HTTP client used by settings), `openai` (for transcription - not Twilio-specific)
 - **Application:** True
@@ -85,14 +85,16 @@ for easy access from other models.
 | `reformat_numbers_button()` | Re-normalize partner phone numbers |
 | `action_open_system_parameters()` | UI action |
 | `get_openai_client()` | Create and return OpenAI client instance |
-| `_require_openai_key()` | Raise `ValidationError` when no OpenAI API key is configured |
+| `_require_openai_key()` | Raise `ValidationError` when OpenAI transcription is switched on without an API key |
 
 **Notes:**
 - `openai_api_key` and `get_openai_client()` live here because transcription is not
   tied to any specific telephony provider. Any integration module can use OpenAI
   for recording transcription.
-- `display_openai_api_key` uses protected field masking pattern (shows `****` unless
-  the user is in `base.group_erp_manager`).
+- `display_openai_api_key` uses the protected field masking pattern: a submitted value
+  moves to the real field and is replaced by asterisks. Clearing it removes the stored
+  secret, and a submitted placeholder is ignored. This applies to every entry in
+  `PROTECTED_FIELDS`.
 - `connect.settings` stays **one model** even with several providers installed:
   provider fields all live on the singleton, but each provider ships its own
   standalone settings form view + menu (no notebook-page injection into the core
@@ -170,7 +172,7 @@ Order: `id desc`
 | `_get_origin_record()` / `_assign_originate_origin()` | Resolve the origin; claim the calling PBX user's pending origin for an outgoing call whose `called` matches (called from `process_call_event()`) |
 | `create_partner_button()` | UI: create partner from call number |
 | `transfer_button()` | Legacy wizard, hidden from call history. Transfers run in the provider phone. |
-| `redial()` | Re-initiate call (calls originate on settings) |
+| `redial()` | Call the other party again through `originate_call()`. The user who placed an outgoing or internal call dials `called`, anyone else dials `caller`. |
 | `get_widget_calls()` | Return phone widget data including `has_contact_number`, which controls redial, Favorites and contact defaults. |
 | `_get_contact_number()` | Return the caller for incoming calls and the called party otherwise. Providers can return False for a display-only identity to skip partner and document phone matching and defaults. |
 | `get_widget_fields()` | Return field list for phone widget |
@@ -220,7 +222,7 @@ Order: `id desc`
 | Method | Description |
 |--------|-------------|
 | `_get_channel_numbers()` | Generic regex-based number parsing. Handles phone numbers, `whatsapp:` prefix stripping, and SIP/client URIs with or without a URI scheme via `connect.user.get_user_by_uri`. |
-| `process_channel_event(params)` | Create or update a channel from a normalized provider event, link its parent and resolve PBX users. When duplicate SIDs exist, both updates and parent links use the oldest row. On **update** it protects two values the originator knows better than the webhook does — see below. |
+| `process_channel_event(params)` | Create or update a channel from a normalized provider event, link its parent and resolve PBX users. When duplicate SIDs exist, updates, parent links and softphone controls use the oldest row. An update keeps stored values that a sparse event omits, remembers a late `parent_sid`, and ignores the status and duration of a progress event that arrives after the leg has ended. Such an event does not register the call again. On **update** it protects two values the originator knows better than the webhook does — see below. |
 | `_get_duration_human()` | Human-readable duration |
 | `get_softphone_recording_state(payload)` | Provider-dispatched RPC returning runtime recording support/state for the active softphone call. |
 | `start_softphone_recording(payload)` | Provider-dispatched RPC to start recording the active softphone call. |
@@ -383,7 +385,7 @@ Order: `id desc`
 | `_get_media_src(proxy_recordings)` | Audio source for the player: attachment URL when audio is stored on the record, else `/connect/recording/<id>` proxy or the raw `media_url` |
 | `get_attachment_media_url()` | `/web/content` URL for the stored `recording_attachment` (uses `recording_filename`) |
 | `_get_media_download_url()` | Provider URL to download the audio from now (default `media_url`). Called only by the proxy route and `_fetch_media_to`, never while rendering; providers with short-lived links override it (connect_telnyx) |
-| `_is_summarizable(transcript)` | False below `MIN_SUMMARY_WORDS` (8) words, timestamps ignored. `transcribe_recording()` skips the summary request and `update_transcript()` drops an incoming summary for such transcripts, so "too short to summarize" answers never reach a chatter |
+| `_is_summarizable(transcript)` | False below `MIN_SUMMARY_WORDS` (8) words, timestamps ignored. Two Chinese or Japanese characters count as one word. `transcribe_recording()` skips the summary request and `update_transcript()` drops an incoming summary for such transcripts, so "too short to summarize" answers never reach a chatter |
 | `_fetch_media_to(temp_file)` | Write the audio bytes into a temp file: decode `recording_attachment` if present, else download `_get_media_download_url()` with the provider’s `get_media_auth(url)` |
 | `create()` | Override: flags new recordings `transcription_pending` when `transcript_calls` is enabled (async queue, see Crons) |
 | `_compute_users()` | Combine caller, called, and answered Odoo users for list display |
@@ -536,13 +538,13 @@ Order: `id desc`
 
 | Method | Description |
 |--------|-------------|
-| `create_record_from_message()` | Create partner from incoming message data |
+| `create_record_from_message()` | Create partner from incoming message data. When contacts of several companies share the number, reuse a standalone contact |
 | `get_partner_by_number()` | Search partner by phone number via `phone_mobile_search`. Falls back to an E.164-normalized lookup (country from the main company) if the literal search returns nothing, so caller IDs delivered in local format still match partners stored in E.164 and vice versa. |
 | `_get_connect_calls_count()` | Compute call count |
 | `_get_connect_messages_count()` | Compute message count |
 | `_normalize_phone()` | Normalize phone number format |
 | `_get_country()` | Detect country from phone number |
-| `_phone_format()` | Override Odoo's phone formatting |
+| `_phone_format()` | Accept `fname` like later Odoo series; Odoo 16.0 only takes a number |
 | `api_get_partner()` | API endpoint for partner lookup by number |
 
 **Utility functions (module-level):**
@@ -640,8 +642,8 @@ Methods:
 - `generate_slots()` / `_cron_generate_slots()` — materialize
   `connect.schedule.slot` over a rolling horizon
   (`connect.schedule_slot_horizon_days` system parameter, default 60).
-  Regenerated by a daily cron and on any write to schedules, special days or
-  leaves.
+  Regenerated by a daily cron and on any write to schedules, special days,
+  leaves, calendars or their attendances.
 
 **`connect.schedule.special_day`** — `name`, `date`, `work_from`/`work_to`
 (floats, `from < to` enforced; full-day closures are leaves, not special
@@ -655,8 +657,10 @@ per date are allowed.
 first `<calendar>` view in the product (Connect → Availability).
 
 **resource_calendar_leaves.py** — `_inherit = 'resource.calendar.leaves'`:
-adds `prompt_message` (Text, played to callers during the leave) and slot
-regeneration hooks.
+adds `prompt_message` (Text, played to callers during the leave). It also holds
+the slot regeneration hooks of leaves, `resource.calendar` and its attendances.
+A leave without a calendar applies to every schedule, except those whose
+calendar belongs to another company.
 
 ---
 

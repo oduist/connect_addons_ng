@@ -1,5 +1,6 @@
 from odoo.addons.connect.compat import check_access, has_access
 import logging
+from psycopg2.extensions import TransactionRollbackError
 from markupsafe import escape
 from odoo import fields, models, api, release, SUPERUSER_ID
 from odoo.exceptions import AccessError, ValidationError
@@ -111,7 +112,9 @@ class Call(models.Model):
             try:
                 started = fields.Datetime.context_timestamp(rec, rec.started_at)
                 formatted_time = fields.Datetime.to_string(started)
-                rec.name = '{} {} call at {}'.format(rec.status, rec.direction, formatted_time).capitalize()
+                # A leg can be logged before the provider reports its status.
+                parts = [rec.status, rec.direction, 'call at', formatted_time]
+                rec.name = ' '.join(part for part in parts if part).capitalize()
             except Exception:
                 logger.exception('Call name compute error:')
                 rec.name = str(rec.id)
@@ -325,16 +328,26 @@ class Call(models.Model):
             call.company_id = (call.routing_company_id or call.partner.company_id
                                or call.caller_user.company_id or call.answered_user.company_id)
 
+    def _can_set_voicemail_url(self):
+        """The voicemail proxy fetches this URL from the server's network."""
+        user = self.env.user
+        return (self.env.su or user.has_group('connect.group_admin')
+                or user.has_group('connect.group_webhook'))
+
     @api.model_create_multi
     def create(self, vals_list):
         # A normal user's defaults cannot backdate events in reports.
         if not self.env.su:
             vals_list = [dict(vals, started_at=self.env.cr.now()) for vals in vals_list]
+        if not self._can_set_voicemail_url():
+            vals_list = [dict(vals, voicemail_url=False) for vals in vals_list]
         return super().create(vals_list)
 
     def write(self, vals):
         if 'started_at' in vals and not self.env.su:
             raise AccessError('Only the call event handler can set the start time.')
+        if 'voicemail_url' in vals and not self._can_set_voicemail_url():
+            raise AccessError('Only the call event handler can set the voicemail address.')
         result = super().write(vals)
         if {'routing_company_id', 'partner', 'caller_user', 'answered_user'} & vals.keys():
             # Linked channels and recordings inherit the call's company.
@@ -413,8 +426,9 @@ class Call(models.Model):
         channel.call.status = outcome.status
         channel.call.duration = root.duration
 
-        # Set called from 2nd leg for click2call external calls
-        if (channel.parent_channel
+        # Set called from 2nd leg for click2call external calls. A leg without
+        # a parsable destination must not erase the number that was dialed.
+        if (channel.called_number and channel.parent_channel
                 and channel.parent_channel.technical_direction == 'outbound-api'):
             channel.call.called = channel.called_number
 
@@ -449,7 +463,11 @@ class Call(models.Model):
         # Link an outgoing click-to-call to the record it was started from,
         # before the call is registered in any chatter.
         try:
-            channel.call._assign_originate_origin()
+            with self.env.cr.savepoint():
+                channel.call._assign_originate_origin()
+        except TransactionRollbackError:
+            # Odoo replays the whole event in a fresh transaction.
+            raise
         except Exception:
             logger.exception('Cannot assign the click-to-call origin')
 
@@ -458,7 +476,8 @@ class Call(models.Model):
             channel.call.sudo()._match_call_records()
 
         # Register call when ALL channels have ended
-        if ready and channel.status in CALL_END_STATUSES:
+        if (ready and channel.status in CALL_END_STATUSES
+                and not channel.env.context.get('connect_late_event')):
             all_ended = all(
                 ch.status in CALL_END_STATUSES
                 for ch in channel.call.channels
@@ -524,6 +543,8 @@ class Call(models.Model):
                     body=final_message,
                     partner_ids=[k.partner_id.id for k in notify_users]
                 )
+        except TransactionRollbackError:
+            raise
         except Exception:
             # logger.exception already attaches the traceback; passing the
             # exception as a % arg to a placeholder-free string raised a
@@ -532,18 +553,25 @@ class Call(models.Model):
 
     def register_call_post_message(self, obj, **kwargs):
         try:
-            obj.with_user(SUPERUSER_ID).with_context(mail_create_nosubscribe=False).message_post(**kwargs)
+            # A failed post must not abort the transaction that logs the call.
+            with self.env.cr.savepoint():
+                obj.with_user(SUPERUSER_ID).with_context(mail_create_nosubscribe=False).message_post(**kwargs)
+        except TransactionRollbackError:
+            raise
         except Exception:
             logger.exception('Register call error: ')
 
     def register_summary_to_rec(self, rec, summary):
         try:
-            if release.version_info[0] < 14:
-                rec.sudo(SUPERUSER_ID).message_post(body=summary)
-            else:
-                rec.with_user(SUPERUSER_ID).message_post(body=summary)
-        except Exception as e:
-            logger.error('Cannot register summary: %s', e)
+            with self.env.cr.savepoint():
+                if release.version_info[0] < 14:
+                    rec.sudo(SUPERUSER_ID).message_post(body=summary)
+                else:
+                    rec.with_user(SUPERUSER_ID).message_post(body=summary)
+        except TransactionRollbackError:
+            raise
+        except Exception:
+            logger.exception('Cannot register summary:')
 
     @api.constrains('summary')
     def register_call_summary(self):
@@ -569,8 +597,10 @@ class Call(models.Model):
         if number:
             context['default_phone'] = number
         if number and not self.partner:
-            partner = self.env['res.partner'].get_partner_by_number(number)
-            if partner:
+            # The lookup runs as superuser. Linking a contact the operator
+            # cannot read would hide the call from them as well.
+            partner = self.env['res.partner'].get_partner_by_number(number).with_env(self.env)
+            if partner and has_access(partner, 'read'):
                 self.sudo().partner = partner
         return {
             'type': 'ir.actions.act_window',
@@ -597,8 +627,12 @@ class Call(models.Model):
         # Return the provider result: URL-based providers (3CX) hand back
         # an ir.actions.act_url that the web client must execute; other
         # providers return a plain truthy value, which buttons ignore.
+        # The user who placed an internal call redials the colleague, not
+        # their own extension.
+        dialed = self.direction == 'outgoing' or (
+            self.direction == 'internal' and self.caller_user == self.env.user)
         return self.env['connect.settings'].originate_call(
-            number=self.called if self.direction == 'outgoing' else self.caller,
+            number=self.called if dialed else self.caller,
         )
 
     @api.model
