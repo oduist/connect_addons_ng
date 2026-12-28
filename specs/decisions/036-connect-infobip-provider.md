@@ -169,3 +169,12 @@ its `Audio` export would otherwise replace the browser's audio constructor.
   Numbers API SMS-forwarding and voice-action config schemas; the
   WhatsApp senders listing endpoint; the DLR `status.groupName`
   vocabulary; the Subscriptions API variant for auto-provisioning.
+
+## Amendment (2026-12-28): documented payloads
+
+Point 4 assumed that the platform ends only the failed child. Infobip's official
+clients document `childCallHangup` as true by default, which would also end the
+waiting caller. Dialogs therefore send `propagationOptions.childCallHangup:
+false`, and Odoo hangs up the parent when an answered child ends. Final call
+events carry `callLog`, and recording events are `*_RECORDING_READY`. A live
+account still has to confirm the event order between two ring steps.

@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
 """connect.settings Infobip extension tests: API client assembly, secret
 masking, webhook token/URLs (ADR-036)."""
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
+from ..controllers.token_auth import check_infobip_webhook_auth
 from .common import InfobipTestCommon, make_response
 
 REQUESTS_PATH = 'odoo.addons.connect_infobip.models.settings.requests.request'
@@ -74,6 +76,8 @@ class TestInfobipSettings(InfobipTestCommon):
         self.assertEqual(dial('1.202.555.0123'), '+12025550123')
         self.env['connect.infobip.exten'].create({'number': '0100'})
         self.assertEqual(dial('0100'), '0100')
+        self.env['connect.infobip.exten'].create({'number': '10001'})
+        self.assertEqual(dial('10001'), '10001')
         for number in ('020 7946 0018', '', False):
             with self.assertRaises(ValidationError):
                 dial(number)
@@ -137,3 +141,10 @@ class TestInfobipSettings(InfobipTestCommon):
                 self.settings._infobip_list_numbers()
         with patch(REQUESTS_PATH, return_value=make_response(json_data={'numbers': []})):
             self.assertEqual(self.settings._infobip_list_numbers(), [])
+
+    def test_malformed_authorization_header_is_refused(self):
+        self.settings.set_param('infobip_verify_requests', True)
+        request = SimpleNamespace(env=self.env, httprequest=SimpleNamespace(
+            headers={'Authorization': 'Basic \xe9'}, values={}))
+        with patch('odoo.addons.connect_infobip.controllers.token_auth.request', request):
+            self.assertFalse(check_infobip_webhook_auth())
