@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Account',
-    'version': '20.0.1.0.4',
+    'version': '20.0.1.0.5',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
