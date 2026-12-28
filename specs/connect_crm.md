@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect CRM
 - **Technical:** `connect_crm`
-- **Version:** 20.0.1.0.9
+- **Version:** 20.0.1.0.10
 - **Depends:** `connect`, `crm`, `utm`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -111,13 +111,13 @@ first filled `mobile`.
 
 | Method | Description |
 |--------|-------------|
-| `create_record_from_message()` | `@api.model`: create a lead from an inbound message if no existing lead matches the number |
+| `create_record_from_message()` | `@api.model`: create a lead from an inbound message if no existing lead matches the number. Short codes and names that calls skip are matched exactly against `phone`/`mobile` |
 | `_get_phone_normalized()` | Compute: normalize phone/mobile using partner phone normalization |
 | `_get_connect_calls_count()` | Group visible calls by linked record for this user |
 | `get_lead_by_number()` | Search open leads by phone/mobile (E.164 in the company country, then as received, then +prefix, then stripped). Skips extensions and labels of withheld callers |
 | `_prepare_customer_values()` | Override: copy `mobile` to a contact created from the lead |
 | `_merge_dependences()` | Override: move calls to the surviving lead, except routed calls of another company |
-| `_search_lead_by_number()` | Private: search active leads in open (non-won) stages by `phone_normalized`/`mobile_normalized` |
+| `_search_lead_by_number()` | Private: search active leads in open (non-won) stages by `phone_normalized`/`mobile_normalized`, or by the given fields |
 | `create()` | Override: set `source_id` from context `connect_call_id` if provided, and back-link the new lead onto that call |
 
 ---
@@ -159,7 +159,7 @@ File naming follows the core convention `*_views.xml`.
 
 ### crm_lead_views.xml
 - **Action** `connect_calls_lead_action`: window action showing calls for active lead
-- **Form extension** (`crm.crm_lead_view_form`): stat button showing `connect_calls_count` (fa-phone icon), and `mobile` when it is set
+- **Form extension** (`crm.crm_lead_view_form`): stat button showing `connect_calls_count` (phone icon), and `mobile` when it is set
 - **Search extension** (`crm.view_crm_case_leads_filter`): adds `phone` and `mobile` search fields
 
 ### call_views.xml
@@ -186,7 +186,7 @@ Access rules for `connect.group_webhook`:
 | Model | Read | Create | Write | Notes |
 |-------|------|--------|-------|-------|
 | `crm.lead` | ✓ | ✓ | ✓ | Webhook can create/update leads |
-| `mail.alias_domain` | ✓ | — | — | Read-only |
+| `mail.alias.domain` | ✓ | — | — | Read-only |
 | `crm.stage` | ✓ | — | — | Read-only |
 | `crm.team` | ✓ | — | — | Read-only |
 
