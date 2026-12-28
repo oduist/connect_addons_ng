@@ -94,6 +94,8 @@ class MemoryBackfill(models.Model):
                 if job.state != "running" or not job._process_batch():
                     break
                 self.env.cr.commit()  # persist progress, keep batches resumable
+                # Odoo 20 keeps the cache on commit. Notice a cancelled job.
+                self.env.invalidate_all()
 
     def action_run_now(self):
         self.ensure_one()
