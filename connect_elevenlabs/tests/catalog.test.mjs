@@ -35,6 +35,22 @@ test("required constants stay preselected", () => {
     assert.equal(body.force_instrumental, true);
 });
 
+test("changing a filter after paging starts from the first page", () => {
+    const form = open("list_tickets");
+    form.submit = () => {};
+    form.state.result = { next: { name: "cursor", value: "c2" } };
+    form.nextPage();
+    assert.equal(form.params().query.cursor, "c2");
+    form.state.result = { next: { name: "cursor", value: "c3" } };
+    form.nextPage();
+    assert.equal(form.params().query.cursor, "c3");
+    form.change("query.status", "open");
+    assert.equal(form.state.values["query.cursor"], undefined);
+    form.change("query.cursor", "typed");
+    form.change("query.status", "");
+    assert.equal(form.params().query.cursor, "typed");
+});
+
 test("group usage limits send numbers and keep the unlimited keyword", () => {
     const form = open("update_workspace_group_usage_limit");
     for (const { fields } of form.groups) {

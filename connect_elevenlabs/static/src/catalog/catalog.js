@@ -200,6 +200,7 @@ export class ApiCatalog extends Component {
         this.state.op = op;
         this.state.variant = variant;
         this.state.consent = {};
+        this.pageKey = null;
         this.state.values = {};
         this.state.nulls = {};
         this.state.version++;
@@ -261,6 +262,11 @@ export class ApiCatalog extends Component {
 
     change(key, value) {
         this.invalidateDraft();
+        if (this.pageKey && key !== this.pageKey) {
+            // The page reached with "Next page" belongs to the previous filters.
+            delete this.state.values[this.pageKey];
+            this.pageKey = null;
+        }
         this.state.values[key] = value;
     }
 
@@ -367,7 +373,9 @@ export class ApiCatalog extends Component {
 
     nextPage() {
         const { name, value } = this.state.result.next;
-        this.change("query." + name, String(value));
+        const key = "query." + name;
+        this.change(key, String(value));
+        this.pageKey = key;
         return this.submit();
     }
 }
