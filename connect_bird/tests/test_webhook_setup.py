@@ -87,9 +87,53 @@ class TestBirdWebhookSetup(BirdTestCommon):
         with patch_bird_request(mock):
             self.settings.setup_bird_webhooks()
             self.settings.setup_bird_webhooks()
-        self.assertEqual(len(mock.calls), 1)
+        self.assertEqual(
+            [call['payload']['status'] for call in mock.calls], ['active'] * 2)
         self.assertEqual(set(endpoint.events.split(', ')),
                          set(BIRD_WEBHOOK_EVENTS) | {'email.delivered'})
+
+    def test_setup_rotates_lost_secret(self):
+        # A second endpoint would duplicate every event.
+        Settings = self.env['connect.settings'].sudo()
+        Settings.set_param('bird_webhook_signing_key', False)
+        self.env['connect.bird.webhook'].search([]).unlink()
+        self.env['connect.bird.webhook'].create({
+            'sid': 'we-lost', 'url': 'https://odoo.example.com/bird/webhook',
+            'events': ', '.join(BIRD_WEBHOOK_EVENTS)})
+        mock = BirdApiMock({
+            ('POST', '/webhooks/we-lost/rotate-secret'): {'secret': 'whsec_bmV3'}})
+        with patch_bird_request(mock):
+            self.settings.setup_bird_webhooks()
+        self.assertFalse(mock.calls_to('POST', '/webhooks'))
+        self.assertEqual(Settings.get_param('bird_webhook_signing_key'), 'whsec_bmV3')
+        self.assertEqual(
+            Settings.get_param('display_bird_webhook_signing_key'), '*' * 10)
+
+    def test_setup_keeps_rotated_secret_when_update_fails(self):
+        Settings = self.env['connect.settings'].sudo()
+        Settings.set_param('bird_webhook_signing_key', False)
+        self.env['connect.bird.webhook'].search([]).unlink()
+        self.env['connect.bird.webhook'].create({
+            'sid': 'we-lost', 'url': 'https://odoo.example.com/bird/webhook'})
+        mock = BirdApiMock({
+            ('POST', '/webhooks/we-lost/rotate-secret'): {'secret': 'whsec_bmV3'},
+            ('PATCH', '/webhooks/we-lost'): False})
+        with patch_bird_request(mock), patch.object(
+                type(self.settings), 'connect_notify', autospec=True) as notify:
+            self.settings.setup_bird_webhooks()
+        self.assertTrue(notify.call_args.kwargs['warning'])
+        self.assertEqual(Settings.get_param('bird_webhook_signing_key'), 'whsec_bmV3')
+
+    def test_setup_resumes_paused_endpoint(self):
+        self.env['connect.bird.webhook'].search([]).unlink()
+        endpoint = self.env['connect.bird.webhook'].create({
+            'sid': 'we-paused', 'url': 'https://odoo.example.com/bird/webhook',
+            'status': 'paused', 'events': ', '.join(BIRD_WEBHOOK_EVENTS)})
+        mock = BirdApiMock({('PATCH', '/webhooks/we-paused'): lambda payload, params: payload})
+        with patch_bird_request(mock):
+            self.settings.setup_bird_webhooks()
+        self.assertEqual(endpoint.status, 'active')
+        self.assertFalse(mock.calls_to('POST', '/webhooks'))
 
     def _notification(self, mock):
         self.env['connect.bird.webhook'].search([]).unlink()
