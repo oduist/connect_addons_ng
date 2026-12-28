@@ -42,7 +42,13 @@
                     <separator string="Query"/>
                     <field name="query" readonly="1"/>
                     <separator string="Answer"/>
+                    <div class="alert alert-warning" role="alert"
+                         invisible="state != 'failed'">
+                        The memory service could not answer this request. Try again
+                        later or ask an administrator to check the gateway log.
+                    </div>
                     <field name="answer_text" readonly="1"
+                           invisible="state == 'failed'"
                            placeholder="Waiting for the memory service…"/>
                 </sheet>
             </form>
