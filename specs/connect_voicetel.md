@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect VoiceTel
 - **Technical:** `connect_voicetel`
-- **Version:** 20.0.1.0.7
+- **Version:** 20.0.1.0.8
 - **Depends:** `connect`
 - **Python deps:** `voiceml` (the VoiceTel VoiceML SDK, PyPI `voiceml`)
 - **Application:** False
@@ -112,7 +112,8 @@ tenant domain), `voicetel_render_voicemail()`,
 ID → default → username), `get_user_by_uri()` (matches `sip:user@host`
 only when `host` is one of this module's domains), `_voicetel_user_by_username()`
 (bare usernames, for VoiceML requests only: other providers look up their own
-bare names through `get_user_by_uri()`).
+bare names through `get_user_by_uri()`), `_voicetel_request_user(request)` (the
+username counts only on a leg a device placed; elsewhere `101` is an extension).
 
 ### res_users.py — `res.users` (inherit)
 
@@ -230,7 +231,8 @@ Field `voicetel_account_sid`. `voicetel_receive(params)` (inbound
 from `MessageStatus`/`SmsStatus`). A repeated `MessageSid` is stored once, and
 a late progress receipt does not replace a final status. Routing and chatter
 errors keep the message; a message that cannot be stored raises. An inbound text from a number
-several contacts share belongs to the contact last written to. `send()` (dispatcher override for key
+several contacts share belongs to the contact last written to. An outgoing text
+belongs to the contact of the record it was sent from. `send()` (dispatcher override for key
 `voicetel`, SMS only, requires create access on `connect.message`), `voicetel_client_send()` (Messages create with the
 status callback, raises with the reason VoiceML gives), provider-aware `action_retry()` and `_check_retry_provider()`.
 `_owned_message_addresses()` adds VoiceTel numbers to the shared direction lookup.

@@ -496,7 +496,7 @@ class Domain(models.Model):
     def originate_external_call(self, number, request, params=None):
         debug(self, "Outgoing call to %s" % number)
         users = self.env["connect.user"]
-        user = users._voicetel_request_user(request.get("Caller"))
+        user = users._voicetel_request_user(request)
         callerId = (user or users)._voicetel_outgoing_number()
         if not callerId:
             return "<Response><Say>You must select a default number for caller ID!</Say></Response>"
