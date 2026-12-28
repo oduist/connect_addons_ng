@@ -1,6 +1,9 @@
 import logging
 
+from psycopg2.extensions import TransactionRollbackError
+
 from odoo import api, fields, models
+from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import debug
 
@@ -33,31 +36,49 @@ class SaleCall(models.Model):
             vals = dict(vals, sale_order_unlinked=not vals['sale_order'])
         return super().write(vals)
 
-    def _find_open_sale_order(self):
-        """Return the open order this call may be linked to automatically."""
+    def _get_origin_sale_order(self):
+        """Return the order a click-to-call started from, if this call may use it."""
+        self.ensure_one()
+        orders = self.env['sale.order']
+        origin = self._get_origin_record()
+        if not origin or origin._name != 'sale.order':
+            return orders
+        try:
+            self._check_routed_document(origin)
+        except ValidationError:
+            return orders
+        return origin
+
+    def _find_sale_order(self):
+        """Return the order this call may be linked to automatically."""
         self.ensure_one()
         orders = self._routed_business_model('sale.order')
         if self.sale_order_unlinked:
             return orders
-        return orders.get_order_by_partner(self.partner)
+        return self._get_origin_sale_order() or orders.get_order_by_partner(self.partner)
 
     def _match_call_records(self):
         super()._match_call_records()
         call = self
         try:
-            if not call.sale_order and call.partner:
-                order = call._find_open_sale_order()
-                if order:
-                    debug(self, 'Call {} assign order <{}> "{}"'.format(
-                        call.id, order.id, order.name))
-                    call.sale_order = order
+            # A failed query must not abort the transaction that logs the call.
+            with self.env.cr.savepoint():
+                if not call.sale_order:
+                    order = call._find_sale_order()
+                    if order:
+                        debug(self, 'Call {} assign order <{}> "{}"'.format(
+                            call.id, order.id, order.name))
+                        call.sale_order = order
+        except TransactionRollbackError:
+            # Odoo retries the whole event in a fresh transaction.
+            raise
         except Exception:
             logger.exception('Sale call matching error:')
 
     def create_sale_order_button(self):
         self.ensure_one()
-        if not self.sale_order and self.partner:
-            order = self._find_open_sale_order()
+        if not self.sale_order:
+            order = self._find_sale_order()
             if order:
                 self.sale_order = order
         context = {}
