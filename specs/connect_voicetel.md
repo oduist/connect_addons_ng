@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect VoiceTel
 - **Technical:** `connect_voicetel`
-- **Version:** 19.0.1.0.8
+- **Version:** 19.0.1.0.9
 - **Depends:** `connect`
 - **Python deps:** `voiceml` (the VoiceTel VoiceML SDK, PyPI `voiceml`)
 - **Application:** False
@@ -243,6 +243,7 @@ status callback, raises with the reason VoiceML gives), provider-aware `action_r
 then `voicetel_download()`), `voicetel_download()` (Basic auth, 30 s
 timeout, stores `recording_attachment` + `recording_filename`; failures keep
 `media_url`), `_voicetel_media_url()`, `prepare_voicetel_data()`.
+The called user is the colleague who answered, also in a ring group.
 Zero-duration notifications for busy, failed, no-answer or canceled legs
 are ignored. Short completed calls still trigger a download.
 
