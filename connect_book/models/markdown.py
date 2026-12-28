@@ -18,16 +18,23 @@ import re
 
 from markupsafe import escape
 
-_HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+#: Closing hashes need a space before them, so "C#" keeps its own.
+_HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
 _HR_RE = re.compile(r"^\s*([-*_])(?:\s*\1){2,}\s*$")
 _UL_RE = re.compile(r"^(\s*)[-*+]\s+(.*)$")
 _OL_RE = re.compile(r"^(\s*)\d+[.)]\s+(.*)$")
-_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})\s*([\w+#.-]*)\s*$")
+_QUOTE_RE = re.compile(r"^\s*>")
+#: The language may be followed by options, such as ``yaml title="compose.yml"``.
+_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})\s*([\w+#.-]*)[^`]*$")
 _TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)+\|?\s*$")
 #: ``!!! warning "Do not do this"`` -- the quoted title is optional.
 _ADMONITION_RE = re.compile(r'^(\s*)!!!\s+([\w-]+)\s*(?:"(.*)")?\s*$')
 #: ``=== "Twilio"`` -- one tab of a content-tab group.
 _TAB_RE = re.compile(r'^(\s*)===\s+"(.*)"\s*$')
+
+#: A backslash escape or an inline code span, whichever starts first.
+_LITERAL_RE = re.compile(r"\\([!-/:-@\[-`{-~])|(?<!`)(`+)(?!`)(.+?)(?<!`)\2(?!`)")
+_TOKEN_RE = re.compile(r"\x00(\d+)\x00")
 
 #: Admonition kinds we style. Anything else still renders, as a plain note.
 _ADMONITION_KINDS = frozenset(
@@ -50,7 +57,7 @@ _MAX_BLOCK_DEPTH = 12
 #: Block constructs that end a list when they appear at or left of its indent.
 #: Without this, a fenced block or heading following a list with no blank line
 #: would be swallowed as a lazy continuation of the last item.
-_BLOCK_STARTERS = (_FENCE_RE, _HEADING_RE, _HR_RE, _ADMONITION_RE, _TAB_RE)
+_BLOCK_STARTERS = (_FENCE_RE, _HEADING_RE, _HR_RE, _QUOTE_RE, _ADMONITION_RE, _TAB_RE)
 
 
 def _safe_url(url):
@@ -166,10 +173,9 @@ def _consume_indented_body(lines, i, n, marker_indent):
             body.append("")
             i += 1
             continue
-        indent = len(line) - len(line.lstrip())
-        if indent <= marker_indent:
+        if _indent_of(line) <= marker_indent:
             break
-        body.append(line[marker_indent + 4:] if indent >= marker_indent + 4 else line.lstrip())
+        body.append(_dedent(line, marker_indent + 4))
         i += 1
     while body and not body[-1].strip():
         body.pop()
@@ -178,7 +184,7 @@ def _consume_indented_body(lines, i, n, marker_indent):
 
 def _consume_admonition(lines, i, n, match, depth=0):
     """Render a ``!!! kind "Title"`` block and its indented body."""
-    marker_indent = len(match.group(1))
+    marker_indent = _indent_of(lines[i])
     kind = match.group(2).lower()
     title = match.group(3)
     if kind not in _ADMONITION_KINDS:
@@ -206,7 +212,7 @@ def _consume_tabs(lines, i, n, depth=0):
         match = _TAB_RE.match(lines[i])
         if not match:
             break
-        marker_indent = len(match.group(1))
+        marker_indent = _indent_of(lines[i])
         body, i = _consume_indented_body(lines, i + 1, n, marker_indent)
         panels.append(
             '<div class="o_book_tab">'
@@ -223,13 +229,15 @@ def _consume_tabs(lines, i, n, depth=0):
 
 
 def _consume_fence(lines, i, n, fence):
-    marker = fence.group(1)[0]
+    marker = fence.group(1)
     lang = fence.group(2)
-    closing = re.compile(r"^\s*%s{3,}\s*$" % re.escape(marker))
+    # A longer fence can show a shorter one, so the length has to match too.
+    closing = re.compile(r"^\s*%s{%d,}\s*$" % (re.escape(marker[0]), len(marker)))
+    indent = _indent_of(lines[i])
     body = []
     i += 1
     while i < n and not closing.match(lines[i]):
-        body.append(lines[i])
+        body.append(_dedent(lines[i], indent))
         i += 1
     i += 1  # skip the closing fence
     cls = ' class="language-%s"' % lang if lang else ""
@@ -306,7 +314,9 @@ def _consume_list(lines, i, n, depth=0):
     """
     base_indent = _indent_of(lines[i])
     ordered = bool(_OL_RE.match(lines[i]))
+    start = int(re.match(r"\s*(\d+)", lines[i]).group(1)) if ordered else 1
     items = []
+    content_indent = None
     while i < n:
         line = lines[i]
 
@@ -331,17 +341,19 @@ def _consume_list(lines, i, n, depth=0):
                 # The kind flips: this is a new list, not another item.
                 break
             items.append([marker.group(2)])
+            content_indent = None
             i += 1
             continue
 
         if indent > base_indent:
-            # Content belonging to the current item: dedent one level and keep
-            # it verbatim for the recursive render.
+            # Content belonging to the current item: dedent it by the indent of
+            # the item's first nested line (two, three or four spaces are all
+            # common) so deeper lines keep their relative position.
             if not items:
                 break
-            items[-1].append(
-                line[base_indent + 4:] if indent >= base_indent + 4 else line.lstrip()
-            )
+            if content_indent is None:
+                content_indent = min(indent, base_indent + 4)
+            items[-1].append(_dedent(line, content_indent))
             i += 1
             continue
 
@@ -358,13 +370,21 @@ def _consume_list(lines, i, n, depth=0):
     rendered = "".join(
         "<li>%s</li>" % _render_item(item, depth) for item in items
     )
-    return "<%s>%s</%s>" % (tag, rendered, tag), i
+    attrs = ' start="%d"' % start if start != 1 else ""
+    return "<%s%s>%s</%s>" % (tag, attrs, rendered, tag), i
 
 
 def _indent_of(line):
     """Indentation width of ``line``, counting a tab as four spaces."""
     stripped = line.lstrip(" \t")
     return len(line[: len(line) - len(stripped)].replace("\t", "    "))
+
+
+def _dedent(line, width):
+    """Remove up to ``width`` columns of indentation from ``line``."""
+    if not width:
+        return line
+    return " " * max(0, _indent_of(line) - width) + line.lstrip(" \t")
 
 
 def _continues_list(line, base_indent):
@@ -389,34 +409,52 @@ def _render_item(item_lines, depth):
 
 def _inline(text):
     """Inline formatting. Escapes the text and inserts safe HTML."""
-    codes = []
+    tokens = []
 
-    def _stash(match):
-        codes.append(str(escape(match.group(1))))
-        return "\x00%d\x00" % (len(codes) - 1)
+    def _stash(html, plain=""):
+        tokens.append((html, plain))
+        return "\x00%d\x00" % (len(tokens) - 1)
 
-    # First stash the inline code so its contents are not formatted.
-    text = re.sub(r"`([^`]+)`", _stash, text)
+    def _stash_literal(match):
+        if match.group(1):
+            char = str(escape(match.group(1)))
+            return _stash(char, char)
+        code = match.group(3)
+        if len(code) > 2 and code[0] == code[-1] == " " and code.strip():
+            code = code[1:-1]
+        code = str(escape(code))
+        return _stash("<code>%s</code>" % code, code)
+
+    def _plain(value):
+        # Attribute values take the text of a token, never its markup.
+        return _TOKEN_RE.sub(lambda m: tokens[int(m.group(1))][1], value)
+
+    # First stash escaped characters and inline code so that neither is
+    # formatted. NUL delimits the tokens and cannot come from the source.
+    text = _LITERAL_RE.sub(_stash_literal, text.replace("\x00", ""))
     text = str(escape(text))
+    text = re.sub(r"&lt;kbd&gt;(.*?)&lt;/kbd&gt;", r"<kbd>\1</kbd>", text)
     # URLs are already HTML-escaped here; still validate their scheme so a
     # javascript:/data: link cannot execute when the HTML is injected via markup().
+    # Resolve tokens before the check, and stash the finished tags so an
+    # asterisk in a URL is not taken for emphasis.
     text = re.sub(
         r"!\[([^\]]*)\]\(([^)\s]+)\)",
-        lambda m: '<img src="%s" alt="%s"/>' % (_safe_url(m.group(2)), m.group(1)),
+        lambda m: _stash('<img src="%s" alt="%s"/>' % (
+            _safe_url(_plain(m.group(2))), _plain(m.group(1)))),
         text,
     )
     text = re.sub(
         r"\[([^\]]+)\]\(([^)\s]+)\)",
-        lambda m: '<a href="%s" target="_blank" rel="noreferrer noopener">%s</a>'
-        % (_safe_url(m.group(2)), m.group(1)),
+        lambda m: _stash('<a href="%s" target="_blank" rel="noreferrer noopener">'
+                         % _safe_url(_plain(m.group(2)))) + m.group(1) + "</a>",
         text,
     )
     # Handle bold before italic; leave underscores alone so we don't break
     # technical identifiers like res_partner or connect_book.
     text = re.sub(r"\*\*([^*]+?)\*\*", r"<strong>\1</strong>", text)
     text = re.sub(r"\*([^*]+?)\*", r"<em>\1</em>", text)
-    text = re.sub(r"\x00(\d+)\x00", lambda m: "<code>%s</code>" % codes[int(m.group(1))], text)
-    return text
+    return _TOKEN_RE.sub(lambda m: tokens[int(m.group(1))][0], text)
 
 
 def _slug(text):
