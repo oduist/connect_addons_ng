@@ -12,7 +12,7 @@ class UserCallflow(models.Model):
     """
     _name = 'connect.infobip.user_callflow'
     _description = 'Infobip User Callflow'
-    _order = 'prio'
+    _order = 'prio, id'
 
     user = fields.Many2one('connect.user', required=True, ondelete='cascade')
     prio = fields.Integer(required=True, default=1)

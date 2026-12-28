@@ -2,6 +2,7 @@
 import logging
 
 from odoo import fields, models, api
+from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import debug
 
@@ -80,7 +81,7 @@ class Number(models.Model):
         self.ensure_one()
         Settings = self.env['connect.settings']
         url = Settings._get_infobip_webhook_url('message')
-        base = '/numbers/1/numbers/{}/sms'.format(self.number_key)
+        base = '/numbers/2/numbers/{}/sms'.format(self.number_key)
         existing = Settings._infobip_api_request('GET', base)
         configs = (existing.get('configurations') or existing.get('results')
                    or [])
@@ -89,7 +90,7 @@ class Number(models.Model):
                 'type': 'HTTP_FORWARD',
                 'url': url,
                 'httpMethod': 'POST',
-                'contentType': 'application/json',
+                'contentType': 'JSON',
             },
         }
         current = None
@@ -99,7 +100,7 @@ class Number(models.Model):
                 break
         if current and current.get('key'):
             Settings._infobip_api_request(
-                'PUT', '{}/{}'.format(base, current['key']), payload)
+                'PUT', base, dict(payload, key=current['key']))
         else:
             Settings._infobip_api_request('POST', base, payload)
         debug(self, 'SMS forwarding for {} set to the Odoo webhook.'.format(
@@ -115,19 +116,24 @@ class Number(models.Model):
                         'left unset.'.format(self.phone_number),
                   level='warning')
             return
-        base = '/numbers/1/numbers/{}/voice'.format(self.number_key)
+        base = '/numbers/2/numbers/{}/voice'.format(self.number_key)
         payload = {
             'action': {
                 'type': 'FORWARD_TO_SUBSCRIPTION',
                 'callsConfigurationId': cfg,
             },
         }
-        Settings._infobip_api_request('POST', base, payload)
+        try:
+            Settings._infobip_api_request('POST', base, payload)
+        except ValidationError:
+            # A number has one voice action, so an existing one is updated.
+            Settings._infobip_api_request('PUT', base, payload)
         debug(self, 'Voice action for {} set to the Calls configuration.'.format(
             self.phone_number))
 
     def write(self, vals):
         if 'destination' in vals:
+            vals = dict(vals)
             keep = {'user': 'user', 'external': 'external_number'}.get(
                 vals['destination'])
             for field in ['user', 'external_number']:
@@ -152,6 +158,8 @@ class Number(models.Model):
             phone = number.get('number') or number.get('phoneNumber') or ''
             if phone and not phone.startswith('+'):
                 phone = '+{}'.format(phone)
+            if not number_key or not phone:
+                continue
             capabilities = number.get('capabilities') or []
             if isinstance(capabilities, dict):
                 capabilities = [k for k, v in capabilities.items() if v]
@@ -162,9 +170,9 @@ class Number(models.Model):
                     str(c).upper() for c in capabilities),
             }
             seen_keys.append(number_key)
-            rec = self.search([('number_key', '=', number_key)])
+            rec = self.search([('number_key', '=', number_key)], limit=1)
             if not rec:
-                rec = self.search([('phone_number', '=', phone)])
+                rec = self.search([('phone_number', '=', phone)], limit=1)
             if not rec:
                 vals['friendly_name'] = number.get('friendlyName') or ''
                 rec = self.with_context(skip_infobip_sync=True).create(vals)
@@ -176,6 +184,9 @@ class Number(models.Model):
             else:
                 rec.with_context(skip_infobip_sync=True).write(vals)
                 rec._update_infobip_number()
+        if len(seen_keys) != len(numbers):
+            # An incomplete list cannot establish which numbers were released.
+            return
         # Remove numbers that exist only in Odoo
         numbers_to_remove = self.search(
             [

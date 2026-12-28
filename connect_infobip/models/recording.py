@@ -3,7 +3,10 @@ import base64
 import json
 import logging
 
+from psycopg2.extensions import TransactionRollbackError
+
 from odoo import fields, models, api
+from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import debug
 
@@ -26,7 +29,7 @@ class Recording(models.Model):
 
     @api.model
     def _on_infobip_recording(self, event):
-        """Handle CALL/DIALOG_RECORDING_FINISHED: create the recording
+        """Handle CALL/DIALOG_RECORDING_READY: create the recording
         rows; the actual file download happens in infobip_fetch_pending."""
         self = self.sudo()
         debug(self, 'On Infobip recording: %s' % json.dumps(event, indent=2))
@@ -34,12 +37,24 @@ class Recording(models.Model):
         recording = (properties.get('recording')
                      or properties.get('callRecording')
                      or properties.get('dialogRecording') or {})
-        files = recording.get('files') or []
+        files = recording.get('files') or recording.get('composedFiles') or []
         if not files and recording.get('fileId'):
             files = [recording]
         call_id = event.get('callId') or recording.get('callId')
         dialog_id = (event.get('dialogId') or properties.get('dialogId')
                      or recording.get('dialogId'))
+        if files:
+            self._infobip_store_files(files, call_id, dialog_id, recording)
+            return True
+        # Without composition a dialog recording has separate files per leg.
+        for leg in recording.get('callRecordings') or []:
+            self._infobip_store_files(
+                leg.get('files') or [], leg.get('callId') or call_id,
+                dialog_id, leg)
+        return True
+
+    @api.model
+    def _infobip_store_files(self, files, call_id, dialog_id, recording):
         Channel = self.env['connect.channel']
         channel = Channel.search([('sid', '=', call_id)], limit=1) if call_id \
             else Channel
@@ -52,7 +67,7 @@ class Recording(models.Model):
             logger.warning(
                 'Infobip recording event without a known channel '
                 '(callId=%s, dialogId=%s).', call_id, dialog_id)
-            return True
+            return
         call = channel.call
         called_user = Channel.search(
             [
@@ -88,8 +103,8 @@ class Recording(models.Model):
             # transcription before the bytes are downloaded; the fetch
             # cron sets transcription_pending itself.
             self.with_context(skip_transcription=True).create(data)
-        return True
 
+    @api.private
     @api.model
     def infobip_fetch_pending(self, limit=10):
         """Cron: download pending recording files with the API key into
@@ -99,22 +114,29 @@ class Recording(models.Model):
         if not Settings.sudo().get_param('infobip_api_key'):
             return
         pending = self.sudo().search(
-            [('infobip_download_pending', '=', True)], limit=limit)
+            [('infobip_download_pending', '=', True)], order='id', limit=limit)
         transcript_calls = Settings.sudo().get_param('transcript_calls')
         for rec in pending:
             try:
                 data = Settings._infobip_api_request_raw(
                     'GET', '/calls/1/recordings/files/{}'.format(
                         rec.infobip_file_id))
+                if not data:
+                    raise ValidationError('The recording file is empty.')
                 rec.write({
                     'recording_attachment': base64.b64encode(data),
                     'recording_filename': '{}.wav'.format(
                         rec.infobip_file_id),
                     'infobip_download_pending': False,
-                    'transcription_pending': bool(transcript_calls),
+                    'transcription_pending': bool(
+                        transcript_calls and rec._auto_transcribe()),
                 })
                 debug(self, 'Infobip recording {} downloaded ({} bytes).'.format(
                     rec.id, len(data)))
+            except TransactionRollbackError:
+                # Another transaction changed the row. The next run retries.
+                self.env.cr.rollback()
+                continue
             except Exception as e:
                 attempts = rec.infobip_download_attempts + 1
                 vals = {'infobip_download_attempts': attempts}

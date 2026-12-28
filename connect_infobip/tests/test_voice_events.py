@@ -3,9 +3,13 @@
 idempotency guards, ring-step advance (ADR-036). All HTTP is mocked."""
 from unittest.mock import patch
 
+import requests
+from jinja2.exceptions import SecurityError
+from psycopg2.extensions import TransactionRollbackError
+
 from odoo.tests import tagged
 
-from .common import InfobipTestCommon, make_response
+from .common import InfobipTestCommon, call_log_event, make_response
 
 REQUESTS_PATH = 'odoo.addons.connect_infobip.models.settings.requests.request'
 
@@ -330,3 +334,251 @@ class TestInfobipVoiceEvents(InfobipTestCommon):
             self.assertEqual(payload['from'], callerid.number)
             self.assertEqual(channel.technical_direction, 'outbound-api')
             self.assertEqual(channel.called, '+15550002222')
+
+    def _failed(self, sid, error='BUSY', **custom):
+        return call_status_event(
+            sid, 'CALL_FAILED', direction='OUTBOUND', error_name=error, custom=custom or None)
+
+    def _said_and_answered(self, request):
+        return [c.args[1].rsplit('/', 1)[-1] for c in request.call_args_list]
+
+    def test_failed_forwarding_answers_the_caller_once(self):
+        self.number.with_context(skip_infobip_sync=True).write({
+            'destination': 'external', 'external_number': '+15550007777'})
+        Call = self.env['connect.call']
+        with patch(REQUESTS_PATH) as request:
+            request.return_value = make_response(json_data={
+                'id': 'dlg-1', 'childCallId': 'child-1'})
+            Call._on_infobip_voice_event(call_received_event(), 'received')
+            Call._on_infobip_voice_event(self._failed('child-1', parent_sid='call-1'))
+            Call._on_infobip_voice_event({
+                'type': 'DIALOG_FAILED', 'properties': {'dialog': {'id': 'dlg-1'}}})
+        self.assertEqual(self._said_and_answered(request), ['dialogs', 'answer'])
+
+    def test_late_dialog_event_does_not_skip_a_ring_step(self):
+        self.connect_user.write({
+            'infobip_phone_enabled': True, 'infobip_phone_number': '+15550004444'})
+        Call = self.env['connect.call']
+        with patch(REQUESTS_PATH) as request:
+            request.return_value = make_response(json_data={
+                'id': 'dlg-1', 'childCallId': 'child-1'})
+            Call._on_infobip_voice_event(call_received_event(), 'received')
+            request.return_value = make_response(json_data={
+                'id': 'dlg-2', 'childCallId': 'child-2'})
+            Call._on_infobip_voice_event(
+                self._failed('child-1', 'NO_ANSWER', parent_sid='call-1', route_step='0'))
+            dialog = {'id': 'dlg-1', 'parentCallId': 'call-1', 'childCallId': 'child-1'}
+            for etype in ('DIALOG_CREATED', 'DIALOG_FAILED'):
+                Call._on_infobip_voice_event({
+                    'type': etype, 'properties': {'dialog': dialog}})
+        channel = self.env['connect.channel'].search([('sid', '=', 'call-1')])
+        self.assertEqual(channel.infobip_dialog_id, 'dlg-2')
+        self.assertEqual(channel.infobip_route_step, 1)
+        self.assertEqual(self._said_and_answered(request), ['dialogs', 'dialogs'])
+
+    def test_database_conflict_is_replayed(self):
+        Call = self.env['connect.call']
+        with patch.object(type(Call), '_dispatch_infobip_voice_event',
+                          autospec=True, side_effect=TransactionRollbackError):
+            with self.assertRaises(TransactionRollbackError):
+                Call._on_infobip_voice_event(call_received_event(), 'received')
+
+    def test_stale_check_ignores_404_inside_call_id(self):
+        channel = self.env['connect.channel'].create({
+            'sid': 'leg-404', 'infobip_leg': True, 'status': 'in-progress'})
+        self.env.cr.execute(
+            "UPDATE connect_channel SET create_date = now() - interval '2 days' WHERE id = %s",
+            [channel.id])
+        channel.invalidate_recordset()
+        Channel = self.env['connect.channel']
+        with patch(REQUESTS_PATH, side_effect=requests.ConnectionError('/calls/leg-404')):
+            Channel.infobip_close_stale()
+        self.assertEqual(channel.status, 'in-progress')
+        with patch(REQUESTS_PATH, return_value=make_response(status_code=404)):
+            Channel.infobip_close_stale()
+        self.assertEqual(channel.status, 'completed')
+
+    def test_voicemail_prompt_is_sandboxed(self):
+        self.connect_user.voicemail_prompt = '{{ user.name }}'
+        self.assertEqual(
+            self.connect_user.infobip_render_voicemail_prompt(), self.connect_user.name)
+        self.connect_user.voicemail_prompt = '{{ user.env.cr }}'
+        with self.assertRaises(SecurityError):
+            self.connect_user.infobip_render_voicemail_prompt()
+
+    def test_identity_is_restored_and_fits(self):
+        self.connect_user.infobip_identity = False
+        self.assertTrue(self.connect_user.infobip_identity)
+        user = self._create_connect_user('a' * 80, infobip_webrtc_enabled=True)
+        self.assertLessEqual(len(user.infobip_identity), 64)
+
+    def _receive_call(self):
+        """An inbound call that rings the user as leg child-1."""
+        with patch(REQUESTS_PATH) as request:
+            request.return_value = make_response(json_data={
+                'id': 'dlg-1', 'childCall': {'id': 'child-1'}})
+            self.env['connect.call']._on_infobip_voice_event(
+                call_received_event(), 'received')
+        return self.env['connect.channel'].search([('sid', '=', 'call-1')])
+
+    def test_final_events_read_the_call_log(self):
+        channel = self._receive_call()
+        Call = self.env['connect.call']
+        child = channel.search([('sid', '=', 'child-1')])
+        with patch(REQUESTS_PATH, return_value=make_response()):
+            Call._on_infobip_voice_event(call_log_event(
+                'child-1', 'CALL_FAILED', direction='OUTBOUND',
+                errorCode={'id': 1, 'name': 'BUSY'}))
+        self.assertEqual(child.status, 'busy')
+        self.assertFalse(channel.call.has_error)
+        Call._on_infobip_voice_event(call_log_event(
+            'call-1', 'CALL_FINISHED', duration=37))
+        self.assertEqual(channel.duration, 37)
+        self.assertEqual(channel.call.duration, 37)
+
+    def test_technical_failure_in_call_log_is_reported(self):
+        channel = self._receive_call()
+        with patch(REQUESTS_PATH, return_value=make_response()):
+            self.env['connect.call']._on_infobip_voice_event(call_log_event(
+                'child-1', 'CALL_FAILED', direction='OUTBOUND',
+                errorCode={'name': 'DESTINATION_NOT_FOUND', 'description': 'No device'}))
+        self.assertEqual(channel.call.error_code, 'DESTINATION_NOT_FOUND')
+        self.assertEqual(channel.call.error_message, 'No device')
+
+    def test_failed_step_is_not_a_call_error_while_another_rings(self):
+        self.connect_user.write({
+            'infobip_phone_enabled': True, 'infobip_phone_number': '+15550004444'})
+        channel = self._receive_call()
+        with patch(REQUESTS_PATH) as request:
+            request.return_value = make_response(json_data={
+                'id': 'dlg-2', 'childCall': {'id': 'child-2'}})
+            self.env['connect.call']._on_infobip_voice_event(call_log_event(
+                'child-1', 'CALL_FAILED', direction='OUTBOUND',
+                errorCode={'name': 'DESTINATION_UNAVAILABLE'}))
+        self.assertFalse(channel.call.has_error)
+        self.assertEqual(channel.infobip_route_step, 1)
+
+    def test_recording_ready_events(self):
+        channel = self._receive_call()
+        child = channel.search([('sid', '=', 'child-1')])
+        Call = self.env['connect.call']
+        events = [
+            {'type': 'CALL_RECORDING_READY', 'callId': 'call-1', 'properties': {
+                'recording': {'callId': 'call-1', 'files': [{'id': 'file-1', 'duration': 5}]}}},
+            {'type': 'DIALOG_RECORDING_READY', 'dialogId': 'dlg-1', 'properties': {
+                'recording': {'dialogId': 'dlg-1', 'composedFiles': [],
+                              'callRecordings': [
+                                  {'callId': 'call-1', 'files': [{'id': 'file-2'}]},
+                                  {'callId': 'child-1', 'files': [{'id': 'file-3'}]}]}}},
+            {'type': 'DIALOG_RECORDING_READY', 'dialogId': 'dlg-1', 'properties': {
+                'recording': {'dialogId': 'dlg-1', 'composedFiles': [{'id': 'file-4'}],
+                              'callRecordings': [
+                                  {'callId': 'child-1', 'files': [{'id': 'file-5'}]}]}}},
+        ]
+        for event in events + events:
+            Call._on_infobip_voice_event(event)
+        recordings = self.env['connect.recording'].search(
+            [('call', '=', channel.call.id)], order='id')
+        self.assertEqual(
+            recordings.mapped('infobip_file_id'), ['file-1', 'file-2', 'file-3', 'file-4'])
+        self.assertEqual(recordings[2].channel, child)
+        self.assertEqual(
+            (recordings - recordings[2]).channel, channel)
+        self.assertEqual(recordings[0].duration, 5)
+        self.assertTrue(all(recordings.mapped('infobip_download_pending')))
+
+    def test_empty_recording_is_downloaded_again(self):
+        recording = self.env['connect.recording'].with_context(
+            skip_transcription=True).create({
+                'sid': 'file-9', 'infobip_file_id': 'file-9', 'infobip_download_pending': True})
+        # Only this recording: other rows would also reach the mock.
+        self.env['connect.recording'].search([
+            ('infobip_download_pending', '=', True), ('id', '!=', recording.id),
+        ]).infobip_download_pending = False
+        with patch(REQUESTS_PATH) as request, patch.object(self.env.cr, 'commit'):
+            request.return_value = make_response(content=b'')
+            self.env['connect.recording'].infobip_fetch_pending()
+            self.assertTrue(recording.infobip_download_pending)
+            self.assertEqual(recording.infobip_download_attempts, 1)
+            request.return_value = make_response(content=b'RIFF')
+            self.env['connect.recording'].infobip_fetch_pending()
+        self.assertEqual(request.call_args.kwargs['headers']['Accept'], '*/*')
+        self.assertFalse(recording.infobip_download_pending)
+        self.assertTrue(recording.recording_attachment)
+
+    def test_duration_limit_is_set_on_the_dialog(self):
+        self.settings.set_param('call_duration_limit', 600)
+        with patch(REQUESTS_PATH) as request:
+            request.return_value = make_response(json_data={'id': 'dlg-1'})
+            self.env['connect.call']._on_infobip_voice_event(
+                call_received_event(), 'received')
+        payload = request.call_args.kwargs['json']
+        self.assertEqual(payload['maxDuration'], 600)
+        self.assertNotIn('maxDuration', payload['childCallRequest'])
+
+    def test_dialog_event_with_nested_legs(self):
+        channel = self._receive_call()
+        channel.infobip_dialog_id = False
+        self.env['connect.call']._on_infobip_voice_event({
+            'type': 'DIALOG_ESTABLISHED', 'dialogId': 'dlg-1',
+            'properties': {'dialog': {
+                'id': 'dlg-1', 'parentCall': {'id': 'call-1'},
+                'childCall': {'id': 'child-1'}}}})
+        self.assertEqual(channel.infobip_dialog_id, 'dlg-1')
+        self.assertEqual(channel.call.infobip_dialog_id, 'dlg-1')
+
+    def _callerid(self):
+        callerid = self.env['connect.infobip.outgoing_callerid'].create({
+            'number': '+15550001111', 'friendly_name': 'Main'})
+        self.connect_user.write({
+            'originate_provider': 'infobip', 'infobip_outgoing_callerid': callerid.id})
+        return callerid
+
+    def test_originate_keeps_the_leg_logged_by_a_webhook(self):
+        self._callerid()
+        with patch(REQUESTS_PATH) as request, patch.object(
+                type(self.settings), '_infobip_leg_logged', autospec=True, return_value=True):
+            request.return_value = make_response(json_data={'id': 'agent-2'})
+            self.settings.originate_call('+15550002222', user=self.connect_user.user)
+        self.assertFalse(self.env['connect.channel'].search([('sid', '=', 'agent-2')]))
+
+    def test_extension_call_rings_external_phone_from_owned_number(self):
+        callerid = self._callerid()
+        target = self._create_connect_user('ib_voiceuser3')
+        for number, user in (('8301', self.connect_user), ('8302', target)):
+            self.env['connect.infobip.exten'].create({
+                'number': number, 'model': 'connect.user', 'res_id': user.id})
+        self.connect_user.write({
+            'infobip_webrtc_enabled': False, 'infobip_phone_enabled': True,
+            'infobip_phone_number': '+15550004444'})
+        with patch(REQUESTS_PATH) as request:
+            request.return_value = make_response(json_data={'id': 'agent-3'})
+            self.settings.originate_call('8302', user=self.connect_user.user)
+        payload = request.call_args.kwargs['json']
+        self.assertEqual(payload['endpoint']['type'], 'PHONE')
+        self.assertEqual(payload['from'], callerid.number)
+
+    def test_repeated_established_does_not_dial_after_a_failed_bridge(self):
+        channel = self.env['connect.channel'].create({
+            'sid': 'agent-4', 'infobip_leg': True, 'status': 'in-progress',
+            'infobip_originate_dest': '+15550002222', 'infobip_hangup_after_say': True})
+        with patch(REQUESTS_PATH) as request:
+            channel._infobip_on_established()
+        request.assert_not_called()
+
+    def test_empty_voicemail_prompt_uses_the_default_text(self):
+        self.connect_user.write({
+            'voicemail_enabled': True, 'voicemail_prompt': '{% if false %}x{% endif %} '})
+        channel = self._receive_call()
+        with patch(REQUESTS_PATH, return_value=make_response()):
+            channel._infobip_ring_exhausted()
+        self.assertIn('unavailable', channel.infobip_pending_say)
+
+    def test_equal_priorities_ring_in_a_fixed_order(self):
+        self.connect_user.write({
+            'infobip_phone_enabled': True, 'infobip_phone_number': '+15550004444',
+            'infobip_phone_priority': '1'})
+        steps = self.env['connect.infobip.user_callflow'].search(
+            [('user', '=', self.connect_user.id)])
+        self.assertEqual(steps.ids, sorted(steps.ids))
+        self.assertEqual(self.env['connect.infobip.user_callflow']._order, 'prio, id')
