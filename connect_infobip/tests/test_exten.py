@@ -75,20 +75,20 @@ class TestInfobipExten(InfobipTestCommon):
         with self.assertRaises(ValidationError):
             second.write({
                 'model': 'connect.user', 'res_id': self.connect_user.id})
-            self.env.flush_all()
+            self.env['base'].flush()
         self.env.cache.invalidate()
         self.assertEqual(self.connect_user.infobip_exten, self.exten)
 
     def test_moving_an_extension_releases_the_previous_user(self):
         other = self._create_connect_user('ib_extenuser2')
         self.exten.write({'model': 'connect.user', 'res_id': other.id})
-        self.env.flush_all()
+        self.env['base'].flush()
         self.assertFalse(self.connect_user.infobip_exten)
         self.assertEqual(other.infobip_exten, self.exten)
 
     def test_clearing_the_destination_releases_the_user(self):
         self.exten.write({'model': False, 'res_id': False})
-        self.env.flush_all()
+        self.env['base'].flush()
         self.assertFalse(self.connect_user.infobip_exten)
 
     def test_create_extension_action(self):

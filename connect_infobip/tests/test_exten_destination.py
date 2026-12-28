@@ -1,3 +1,4 @@
+from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
 from .common import InfobipTestCommon
@@ -5,6 +6,11 @@ from .common import InfobipTestCommon
 
 @tagged('post_install', '-at_install')
 class TestInfobipExtensionDestination(InfobipTestCommon):
+
+    def test_search_by_name_uses_the_number(self):
+        Exten = self.env['connect.infobip.exten']
+        exten = Exten.create({'number': '8391'})
+        self.assertEqual(Exten.search([('name', 'ilike', '8391')]), exten)
 
     def test_write_after_read_moves_the_extension_in_the_same_transaction(self):
         first = self._create_connect_user('infobip_dst_first')
@@ -43,3 +49,16 @@ class TestInfobipExtensionDestination(InfobipTestCommon):
         self.env.cache.invalidate()
         self.assertEqual([line.dst for line in lines], employees)
         self.assertEqual([employee.infobip_exten for employee in employees], list(lines))
+
+    def test_copy_takes_the_next_free_number(self):
+        user = self._create_connect_user('infobip_dst_copy')
+        line = self.env['connect.infobip.exten'].create({
+            'number': '0899', 'model': 'connect.user', 'res_id': user.id})
+        self.env['connect.infobip.exten'].create({'number': '0900'})
+        spare = line.copy()
+        self.assertEqual(spare.number, '0901')
+        self.assertFalse(spare.dst)
+        self.assertEqual(user.infobip_exten, line)
+        named = self.env['connect.infobip.exten'].create({'number': 'front'})
+        with self.assertRaises(ValidationError):
+            named.copy()

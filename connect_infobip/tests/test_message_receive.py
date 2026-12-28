@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """Inbound SMS / WhatsApp webhooks and delivery reports."""
+from unittest.mock import patch
+
 from odoo.tests import tagged
 
 from .common import InfobipTestCommon
@@ -162,3 +164,91 @@ class TestInfobipMessageReceive(InfobipTestCommon):
         incoming = Message.search([('message_sid', '=', 'in-1')])
         self.assertTrue(incoming.res_id)
         self.assertNotEqual(incoming.res_id, other.id)
+
+    def test_inbound_text_is_escaped_and_new_contact_is_linked(self):
+        self.env['connect.message']._infobip_receive(
+            self._inbound_event(text='1 <b>2</b>'))
+        message = self.env['connect.message'].search([('message_sid', '=', 'in-1')])
+        self.assertEqual(message.partner.id, message.res_id)
+        note = self.env['mail.message'].search([('connect_message', '=', message.id)])
+        self.assertEqual(note.author_id, message.partner)
+        self.assertIn('&lt;b&gt;2&lt;/b&gt;', note.body)
+
+    def test_failed_routing_keeps_the_message(self):
+        def fail(records, *args, **kwargs):
+            records.env.cr.execute('SELECT 1/0')
+
+        with patch.object(type(self.env['res.partner']), 'create_record_from_message',
+                          autospec=True, side_effect=fail), \
+                self.assertLogs('odoo.addons.connect_infobip.models.message', level='WARNING'), \
+                self.assertLogs('odoo.sql_db', level='ERROR'):
+            self.env['connect.message']._infobip_receive(self._inbound_event())
+        message = self.env['connect.message'].search([('message_sid', '=', 'in-1')])
+        self.assertTrue(message)
+        self.assertFalse(message.res_id)
+
+    def test_whatsapp_button_reply_keeps_its_title(self):
+        values = self.env['connect.message']._infobip_whatsapp_values({
+            'messageId': 'wa-2', 'from': '15550002222', 'to': '15550001111',
+            'message': {'type': 'INTERACTIVE_BUTTON_REPLY', 'id': '1', 'title': 'Yes'}})
+        self.assertEqual(values['body'], 'Yes')
+
+    def test_late_pending_report_keeps_the_final_status(self):
+        message = self.env['connect.message'].sudo().create({
+            'message_type': 'sms', 'from_number': '+15550001111',
+            'to_number': '+15550002222', 'status': 'sent', 'message_sid': 'dlr-3'})
+        for group in ('DELIVERED', 'PENDING'):
+            self.env['connect.message']._infobip_process_delivery_report({
+                'results': [{'messageId': 'dlr-3', 'status': {'groupName': group}}]})
+        self.assertEqual(message.status, 'delivered')
+
+    def test_failure_reason_and_note_come_from_the_right_sender(self):
+        senders = self.env['connect.infobip.whatsapp_sender'].create([
+            {'number': '+15550001110'}, {'number': '+15550001111'}])
+        partner = self.env['res.partner'].create({'name': 'Customer'})
+        message = self.env['connect.message'].sudo().create({
+            'message_type': 'WhatsApp', 'from_number': senders[1].number,
+            'to_number': '+15550002222', 'status': 'sent', 'message_sid': 'dlr-4',
+            'res_model': 'res.partner', 'res_id': partner.id})
+        event = {'results': [{
+            'messageId': 'dlr-4',
+            'status': {'groupName': 'REJECTED', 'id': 6, 'description': 'Network is forbidden'},
+            'error': {'id': 0, 'name': 'NO_ERROR', 'description': 'No Error'}}]}
+        # Infobip can repeat a report.
+        for _attempt in range(2):
+            self.env['connect.message']._infobip_process_delivery_report(event)
+        self.assertEqual((message.error_code, message.error_message),
+                         ('6', 'Network is forbidden'))
+        note = self.env['mail.message'].search([
+            ('model', '=', 'res.partner'), ('res_id', '=', partner.id),
+            ('message_type', '=', 'WhatsApp')])
+        self.assertEqual(len(note), 1)
+        self.assertEqual(note.notification_ids.sms_number, senders[1].number)
+
+    def test_webhook_user_can_process_messages_and_reports(self):
+        self.env['connect.infobip.message_configuration'].create({
+            'number': self.number.id, 'default_values': "{'name': 'Web lead'}"})
+        Message = self.env['connect.message'].with_user(
+            self.env.ref('connect.user_connect_webhook'))
+        # The first message creates the contact, the reply follows the thread.
+        Message._infobip_receive(self._inbound_event())
+        received = self.env['connect.message'].search([('message_sid', '=', 'in-1')])
+        self.assertEqual(received.partner.name, 'Web lead')
+        self.env['connect.infobip.whatsapp_sender'].create({'number': '+15550001111'})
+        sent = self.env['connect.message'].sudo().create({
+            'message_type': 'WhatsApp', 'from_number': '+15550001111',
+            'to_number': '+15550002222', 'status': 'sent', 'message_sid': 'wa-out',
+            'res_model': 'res.partner', 'res_id': received.partner.id})
+        Message._infobip_receive_whatsapp({'results': [{
+            'messageId': 'wa-in', 'from': '15550002222', 'to': '15550001111',
+            'message': {'type': 'TEXT', 'text': 'Hello'}}]})
+        reply = self.env['connect.message'].search([('message_sid', '=', 'wa-in')])
+        self.assertEqual(reply.res_id, received.partner.id)
+        self.assertTrue(self.env['mail.message'].search_count(
+            [('connect_message', '=', reply.id)]))
+        Message._infobip_process_delivery_report({'results': [{
+            'messageId': 'wa-out', 'status': {'groupName': 'UNDELIVERABLE'}}]})
+        self.assertEqual(sent.status, 'undeliverable')
+        self.assertTrue(self.env['mail.message'].search_count([
+            ('model', '=', 'res.partner'), ('res_id', '=', received.partner.id),
+            ('body', 'ilike', 'Failed to send this WhatsApp message')]))

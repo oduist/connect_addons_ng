@@ -1,0 +1,304 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import {readFileSync} from "node:fs"
+import {EventEmitter} from "node:events"
+import {runInNewContext} from "node:vm"
+
+/** The OWL 1 namespace used by Odoo 15 components. */
+const owl = {
+    Component: class {}, tags: {xml: () => ""},
+    hooks: {useState: (value) => value, useRef: () => ({el: null}), onWillStart() {}, onMounted() {}},
+}
+
+function load(path, result, extra = {}) {
+    const source = readFileSync(new URL("../static/src/" + path, import.meta.url), "utf8")
+        .replace(/^import .*$/gm, "").replace(/^export /gm, "")
+    return runInNewContext(source + "\n" + result, {
+        owl, ConnectBrand: {}, Calls: {}, Contacts: {}, Favorites: {},
+        user: {userId: 7}, setFocus() {}, _t: (text) => text,
+        console: {log() {}, warn() {}, error() {}},
+        document: {getElementById: () => null, location: {pathname: "/web"}},
+        setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {}, ...extra,
+    })
+}
+
+class FakeCall extends EventEmitter {
+    log = []
+    active = true
+    emit(name, ...args) {
+        if (name === "hangup") this.active = false
+        return super.emit(name, ...args)
+    }
+    from() { return "+12025550101" }
+    accept() { this.log.push("accept") }
+    decline() { this.log.push("decline") }
+    hangup() { this.log.push("hangup") }
+    async mute(flag) { this.log.push(`mute ${flag}`) }
+    async sendDTMF(key) { this.log.push(key) }
+}
+
+class FakeAgent extends EventEmitter {
+    calls = []
+    connect() {}
+    disconnect() { this.emit("disconnected", {reason: "USER_DISCONNECT"}) }
+    callApplication() {
+        if (this.calls.at(-1)?.active) throw new Error("Call already in progress.")
+        const call = new FakeCall()
+        this.calls.push(call)
+        return call
+    }
+}
+
+function setup({orm = async () => ({}), extra = {}} = {}) {
+    const agents = []
+    const timers = []
+    const builder = {
+        setAudio() { return this }, setCustomData() { return this }, build() { return {} },
+    }
+    const InfobipRTC = {
+        ApplicationCallOptions: {builder: () => builder},
+        createInfobipRtc() { agents.push(new FakeAgent()); return agents.at(-1) },
+    }
+    const Phone = load("components/phone/phone/phone.js", "Phone", {
+        window: {InfobipRTC},
+        setTimeout: (callback, delay) => { timers.push({callback, delay}); return timers.length },
+        ...extra,
+    })
+    const notices = []
+    const phone = Object.assign(Object.create(Phone.prototype), {
+        id: 1, session: null, sipSessions: [], callsConfigId: "cfg", token: "t",
+        callStatus: {Failed: "failed"}, phoneInput: {el: {value: "", focus() {}}},
+        tabs: {phone: "phone"}, lastActiveTab: "phone",
+        status: {accepted: "accepted", ended: "ended"},
+        closingSession: null, lastTokenRefresh: 0, tokenRetryTimer: null, tokenRetryDelay: 15000,
+        state: {isActive: true, isDisplay: true, isDisplayLastState: true, isSoundMute: true,
+            inCall: false, inIncoming: false, callerId: {}, phoneNumber: ""},
+        bc: {postMessage() {}}, bus: {trigger() {}}, orm: {call: orm},
+        notify() {}, notification: {add: (text) => notices.push(text)},
+        searchPartner: async function (number) { this.state.callerId = {phoneNumber: number} },
+    })
+    phone.initUserAgent()
+    return {phone, agents, timers, notices}
+}
+
+const flush = () => new Promise((resolve) => setImmediate(resolve))
+
+test("Enter dials the whole number even before the search has run", () => {
+    const {phone} = setup()
+    const dialed = []
+    phone.prepareCall = ({phone: number}) => dialed.push(number)
+    phone.phoneInput.el.value = "+1 (202) 555-0144"
+    phone._onKeyupPhoneNumber({key: "Enter"})
+    assert.deepEqual(dialed, ["+12025550144"])
+})
+
+test("a typed name is not dialed", () => {
+    const {phone, notices} = setup()
+    phone.prepareCall = () => assert.fail("dialed a name")
+    phone.phoneInput.el.value = "John"
+    phone._onClickMakeCall()
+    assert.equal(phone.phoneInput.el.value, "John")
+    assert.equal(notices.length, 1)
+})
+
+test("every digit typed during a call is sent once", async () => {
+    const {phone, agents} = setup()
+    await phone.prepareCall({phone: "+12025550144"})
+    for (const key of ["1", "2", "2", "Shift", "#"]) phone._onKeyupPhoneNumber({key})
+    phone._searchPhoneNumber()
+    assert.deepEqual(agents[0].calls[0].log, ["1", "2", "2", "#"])
+})
+
+test("the call timer runs for a number typed without a plus", async () => {
+    let tick
+    const {phone, agents} = setup({extra: {setInterval: (callback) => { tick = callback }}})
+    await phone.prepareCall({phone: "12025550144"})
+    agents[0].calls[0].emit("established", {})
+    tick()
+    assert.equal(phone.state.callDurationTime, "00:00:01")
+})
+
+test("a failed mute does not show a muted microphone", async () => {
+    const {phone, agents, notices} = setup()
+    await phone.prepareCall({phone: "101"})
+    const call = agents[0].calls[0]
+    call.mute = async () => { throw new Error("reconnecting") }
+    await phone._onClickMicrophoneMute()
+    assert.ok(!phone.state.isMicrophoneMute)
+    assert.equal(notices.length, 1)
+    delete call.mute
+    await phone._onClickMicrophoneMute()
+    assert.equal(phone.state.isMicrophoneMute, true)
+})
+
+test("late events from a finished call leave the next call alone", async () => {
+    const {phone, agents} = setup()
+    await phone.prepareCall({phone: "101"})
+    await phone._onClickEndCall()
+    // The SDK refuses a second call until it confirms the hangup.
+    const redial = phone.prepareCall({phone: "102"})
+    await flush()
+    assert.equal(agents[0].calls.length, 1)
+    agents[0].calls[0].emit("hangup", {errorCode: {name: "NO_ERROR"}})
+    await redial
+    const [first, second] = agents[0].calls
+    assert.deepEqual(first.log, ["hangup"])
+    assert.equal(phone.state.inCall, true)
+    assert.equal(phone.session.call, second)
+})
+
+test("a refused call shows its reason and a normal hangup does not", async () => {
+    const {phone, agents, notices} = setup()
+    await phone.prepareCall({phone: "101"})
+    agents[0].calls[0].emit("hangup", {errorCode: {name: "DEVICE_FORBIDDEN", description: "No microphone"}})
+    await flush()
+    assert.deepEqual(notices, ["No microphone"])
+    assert.equal(phone.state.inCall, false)
+    await phone.prepareCall({phone: "101"})
+    agents[0].calls[1].emit("established", {})
+    agents[0].calls[1].emit("hangup", {errorCode: {name: "NORMAL_HANGUP", description: "Ended"}})
+    await flush()
+    assert.equal(notices.length, 1)
+    assert.equal(phone.session, null)
+})
+
+test("hanging up while a redial waits cancels it", async () => {
+    const {phone, agents, notices} = setup()
+    await phone.prepareCall({phone: "101"})
+    await phone._onClickEndCall()
+    const redial = phone.prepareCall({phone: "102"})
+    await flush()
+    await phone._onClickEndCall()
+    agents[0].calls[0].emit("hangup", {errorCode: {name: "NO_ERROR"}})
+    await redial
+    assert.equal(agents[0].calls.length, 1)
+    assert.equal(phone.state.inCall, false)
+    assert.deepEqual(notices, [])
+})
+
+test("an SDK error that does not end the call keeps it on screen", async () => {
+    const {phone, agents} = setup()
+    await phone.prepareCall({phone: "101"})
+    agents[0].calls[0].emit("established", {})
+    agents[0].calls[0].emit("error", {errorCode: {name: "MEDIA_ERROR"}})
+    await flush()
+    assert.equal(phone.state.inCall, true)
+    assert.equal(phone.session.call, agents[0].calls[0])
+})
+
+test("an incoming call explains a failed answer, not a missed call", async () => {
+    const {phone, notices} = setup()
+    const missed = new FakeCall()
+    await phone._handleIncoming(missed, {From: "12025550101"})
+    missed.emit("hangup", {errorCode: {name: "NO_ANSWER", description: "Not answered"}})
+    await flush()
+    assert.deepEqual(notices, [])
+    const blocked = new FakeCall()
+    await phone._handleIncoming(blocked, {From: "12025550101"})
+    phone._onClickAcceptIncoming()
+    blocked.emit("hangup", {errorCode: {name: "DEVICE_FORBIDDEN", description: "No microphone"}})
+    await flush()
+    assert.deepEqual(notices, ["No microphone"])
+    assert.equal(phone.session, null)
+})
+
+test("the systray button declines a call that is still ringing", async () => {
+    const {phone} = setup()
+    const call = new FakeCall()
+    await phone._handleIncoming(call, {From: "12025550101"})
+    assert.equal(phone.state.inIncoming, true)
+    await phone._onClickEndCall()
+    assert.deepEqual(call.log, ["decline"])
+    assert.equal(phone.session, null)
+})
+
+test("a failed REST dial shows the server reason and frees the keypad", async () => {
+    const {phone, notices} = setup({orm: async () => {
+        throw Object.assign(new Error("Odoo Server Error"), {data: {message: "No outgoing caller ID"}})
+    }})
+    phone.viaRest = true
+    await phone.prepareCall({phone: "101"})
+    assert.deepEqual(notices, ["No outgoing caller ID"])
+    assert.equal(phone.state.isDialingPanel, false)
+})
+
+test("a lost connection is retried until a token arrives", async () => {
+    let answer = {error: "offline"}
+    const {phone, agents, timers} = setup({orm: async () => answer})
+    agents[0].emit("disconnected", {})
+    await flush()
+    assert.equal(timers.length, 1)
+    assert.equal(timers[0].delay, 15000)
+    answer = {token: "new"}
+    phone.lastTokenRefresh = 0
+    timers[0].callback()
+    await flush()
+    assert.equal(agents.length, 2)
+    // Replacing the client must not count as another lost connection.
+    assert.equal(timers.length, 1)
+})
+
+test("the web client does not wait for the Infobip token", async () => {
+    for (const [answer, shown] of [
+        [async () => ({token: "t"}), true], [async () => ({token: false}), false],
+        [async () => { throw new Error("offline") }, false],
+    ]) {
+        const added = {}
+        const registry = {category: () => ({add: (name, value) => { added[name] = value }})}
+        const service = load("js/main.js", "phoneService", {
+            registry, EventBus: class {}, PhoneSysTray: {}, Phone: {},
+            document: {location: {pathname: "/web"}},
+        })
+        assert.equal(service.start({}, {orm: {call: answer}}), undefined)
+        // Odoo 15 reads the main components only once, so the host is there at once.
+        const {ready} = added.connectInfobipPhone.props
+        assert.equal(Boolean(await ready), shown)
+        assert.equal("connectInfobipPhoneSysTray" in added, shown)
+    }
+})
+
+test("a slower answer to an earlier search is dropped", async () => {
+    const Contacts = load("components/phone/contacts/contacts.js", "Contacts")
+    const pending = []
+    const contacts = Object.assign(Object.create(Contacts.prototype), {
+        contactSearch: "all", state: {partners: [], users: []},
+        orm: {searchRead: () => new Promise((resolve) => pending.push(resolve)), call: async () => []},
+    })
+    contacts._contactSearchQuery({searchQuery: "Jo"})
+    contacts._contactSearchQuery({searchQuery: "John"})
+    pending[1]([{id: 2}])
+    pending[0]([{id: 1}])
+    await flush()
+    assert.deepEqual(contacts.state.partners, [{id: 2}])
+})
+
+test("a saved phone number offers WhatsApp to Connect users only", async () => {
+    const jquery = (html, options) => ({html, ...options, append() { return this },
+        on(name, handler) { this[name] = handler; return this }})
+    const render = async (values, isConnectUser = true) => {
+        let field
+        load("widgets/phone_field/phone_field.js", "", {
+            $: jquery, basicFields: {FieldPhone: {}}, fieldRegistry: {get() {}},
+            user: {hasGroup: async () => isConnectUser},
+            ConnectPhone: {include: (methods) => { field = methods }},
+        })
+        const links = []
+        Object.assign(field, {
+            value: "+12025550101", res_id: 9, model: "res.partner", viewType: "form",
+            _super() {}, $el: {add(link) { links.push(link); return this }},
+            do_action(action) { this.opened = action }, ...values,
+        })
+        await field._renderReadonly()
+        return {field, links}
+    }
+    const {field, links} = await render()
+    assert.equal(links.length, 1)
+    links[0].click({preventDefault() {}, stopPropagation() {}})
+    assert.equal(field.opened.res_model, "connect.infobip.whatsapp_composer")
+    assert.deepEqual({...field.opened.context},
+        {active_model: "res.partner", active_id: 9, default_phone: "+12025550101"})
+    for (const values of [{value: false}, {res_id: false}, {viewType: "list"}]) {
+        assert.equal((await render(values)).links.length, 0)
+    }
+    assert.equal((await render({}, false)).links.length, 0)
+})
