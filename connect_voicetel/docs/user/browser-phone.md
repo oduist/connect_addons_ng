@@ -15,7 +15,8 @@ your administrator has enabled the browser phone on your Connect user.
   once: desk phone, VoiceML Phone app and this browser phone.
 
 During a call: **mute**, **DTMF** keypad, **forward** (the other party is
-handed over to the number you enter) and **hang up**. The call stays on your
+handed over to the number or contact you enter; Enter sends a short number
+as an extension, exactly as typed) and **hang up**. The call stays on your
 screen until the other side takes it. If the forward fails, you keep the call.
 
 ## Settings
