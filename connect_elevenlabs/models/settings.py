@@ -182,7 +182,8 @@ class ElevenLabsSettings(models.Model):
             try:
                 with self.env.cr.savepoint():
                     method()
-            except ProviderError as error:
+            except ValidationError as error:
+                # One unreadable catalog must not discard the others.
                 messages.append(str(error))
         return notice('\n'.join(messages) or 'Import complete.', 'warning' if messages else 'success')
 
@@ -212,6 +213,8 @@ class ElevenLabsSettings(models.Model):
         client = self._elevenlabs_api()
         url = rec.elevenlabs_post_call_url
         existing = client.request('get_workspace_webhooks_route')['webhooks']
+        # Earlier versions could leave several endpoints for this URL. Check the one in use first.
+        existing.sort(key=lambda hook: hook['webhook_id'] != rec.elevenlabs_post_call_webhook_id)
         for hook in existing:
             if hook['webhook_url'] != url:
                 continue

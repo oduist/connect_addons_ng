@@ -316,7 +316,7 @@ class TestEightX8Messaging(EightX8TestCommon):
             self.env, login='eightx8_portal', groups='base.group_portal')
         employee = new_test_user(self.env, login='eightx8_no_role')
         with patch.object(Settings, 'eightx8_sms_request', autospec=True) as api, \
-                patch.object(Settings, '_get_message_provider', autospec=True,
+                patch.object(type(self.env['connect.settings']), '_get_message_provider', autospec=True,
                              return_value='8x8'):
             for user in (portal, employee):
                 with self.assertRaises(AccessError):
