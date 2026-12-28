@@ -60,7 +60,7 @@
     .al_search {
         position:relative; margin-left:auto; width:300px; z-index:2;
         > div:first-child { padding:0 !important; }
-        input { border-radius:10px; height:38px; padding:0 12px; font-size:14px; }
+        input { border-radius:10px; height:38px; padding:0 12px; font-size:14px; color:var(--text); background:var(--surface); }
         .o_connect_book_toc {
             display:none; position:absolute; top:44px; width:100%; max-height:50vh;
             border:1px solid var(--edge); border-radius:10px; background:var(--surface);

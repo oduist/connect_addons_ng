@@ -124,6 +124,15 @@ class TestVonageVoiceRouting(VonageTestCommon):
         self.assertEqual(ncco[0]['eventType'], 'synchronous')
         self.assertNotIn('from', ncco[0])
 
+    def test_web_phone_number_is_normalized_or_refused(self):
+        self.env['connect.vonage.outgoing_callerid'].search([]).unlink()
+        self.env['connect.vonage.outgoing_callerid'].create({
+            'friendly_name': 'Main', 'number': '+15550001111', 'is_default': True})
+        ncco = self._client_call('4402079460958', uuid='leg-zero')
+        self.assertEqual(ncco[-1]['endpoint'][0]['number'], '442079460958')
+        self.assertEqual(
+            self._actions(self._client_call('#31#442079460958', uuid='leg-code')), ['talk'])
+
     def test_gather_timeout_stays_in_the_accepted_range(self):
         flow = self.env['connect.vonage.callflow'].create({
             'name': 'Slow', 'gather_input': True})

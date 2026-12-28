@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from unittest.mock import patch
 
+from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
 from odoo.addons.connect_bird.models.settings import (
@@ -109,6 +110,23 @@ class TestBirdWebhookSetup(BirdTestCommon):
         self.assertEqual(
             Settings.get_param('display_bird_webhook_signing_key'), '*' * 10)
 
+    def test_setup_does_not_add_endpoint_when_rotation_fails(self):
+        self.env['connect.settings'].sudo().set_param('bird_webhook_signing_key', False)
+        self.env['connect.bird.webhook'].search([]).unlink()
+        self.env['connect.bird.webhook'].create({
+            'sid': 'we-lost', 'url': 'https://odoo.example.com/bird/webhook'})
+        calls = []
+
+        def request(records, method, path, payload=None, raise_exc=True, **kwargs):
+            calls.append(path)
+            if raise_exc:
+                raise ValidationError('Bird API error: too many secrets')
+            return False
+
+        with patch_bird_request(request), self.assertRaises(ValidationError):
+            self.settings.setup_bird_webhooks()
+        self.assertEqual(calls, ['/webhooks/we-lost/rotate-secret'])
+
     def test_setup_keeps_rotated_secret_when_update_fails(self):
         Settings = self.env['connect.settings'].sudo()
         Settings.set_param('bird_webhook_signing_key', False)
@@ -147,3 +165,27 @@ class TestBirdWebhookSetup(BirdTestCommon):
     def test_setup_warns_without_secret(self):
         mock = BirdApiMock(default={'id': 'we-3', 'events': BIRD_WEBHOOK_EVENTS})
         self.assertIn('no signing secret', self._notification(mock))
+
+    def test_setup_rotates_when_the_url_returns(self):
+        # The stored secret belongs to the endpoint registered in between.
+        Settings = self.env['connect.settings'].sudo()
+        Params = self.env['ir.config_parameter'].sudo()
+        Settings.set_param('bird_webhook_signing_key', False)
+        self.env['connect.bird.webhook'].search([]).unlink()
+        secrets = iter(['whsec_YQ==', 'whsec_Yg=='])
+        ids = iter(['we-a', 'we-b'])
+        mock = BirdApiMock({
+            ('POST', '/webhooks'): lambda payload, params: {
+                'id': next(ids), 'secret': next(secrets), 'status': 'active',
+                'events': payload['events']},
+            ('POST', '/webhooks/we-a/rotate-secret'): {'secret': 'whsec_Yw=='},
+            ('PATCH', '/webhooks/we-a'): lambda payload, params: payload,
+        })
+        with patch_bird_request(mock):
+            for host in ('odoo', 'other', 'odoo', 'odoo'):
+                Params.set_param('connect.api_url', 'https://%s.example.com' % host)
+                self.settings.invalidate_cache()
+                self.settings.setup_bird_webhooks()
+        self.assertEqual(len(mock.calls_to('POST', '/webhooks')), 2)
+        self.assertEqual(len(mock.calls_to('POST', '/webhooks/we-a/rotate-secret')), 1)
+        self.assertEqual(Settings.get_param('bird_webhook_signing_key'), 'whsec_Yw==')

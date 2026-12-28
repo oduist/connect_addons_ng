@@ -65,11 +65,11 @@ class PipecatController(http.Controller):
         if not agent or not agent.active:
             return self._json({'error': 'not_found'}, status=404)
         settings = request.env['connect.settings'].sudo()
+        # The password fields keep spaces around a pasted key. The provider
+        # clients reject such a header, and their error text contains the key.
         api_keys = {
-            'openai': settings.get_param('openai_api_key') or '',
-            'deepgram': settings.get_param('deepgram_api_key') or '',
-            'elevenlabs': settings.get_param('elevenlabs_api_key') or '',
-            'anthropic': settings.get_param('anthropic_api_key') or '',
+            provider: (settings.get_param(provider + '_api_key') or '').strip()
+            for provider in ('openai', 'deepgram', 'elevenlabs', 'anthropic')
         }
         return self._json({
             'id': agent.id,

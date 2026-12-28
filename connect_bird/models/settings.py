@@ -253,6 +253,13 @@ class Settings(models.Model):
             'display_bird_webhook_signing_key': '*' * len(secret),
         })
 
+    @api.model
+    def _mark_replaced_bird_webhooks(self, endpoint):
+        """Only the secret of one endpoint is stored. The setup needs a new
+        secret when the API URL returns to the address of another one."""
+        self.env['connect.bird.webhook'].search(
+            [('id', '!=', endpoint.id)]).write({'status': 'replaced'})
+
     def setup_bird_webhooks(self):
         """Register the single webhook endpoint (idempotent).
 
@@ -269,14 +276,16 @@ class Settings(models.Model):
         existing = self.env['connect.bird.webhook'].search(
             [('url', '=', url)], limit=1)
         rotated = False
-        if existing.sid and not self.sudo().get_param('bird_webhook_signing_key'):
+        if existing.sid and (
+                existing.status == 'replaced'
+                or not self.sudo().get_param('bird_webhook_signing_key')):
             # A second endpoint would leave the first one sending every event
-            # with a secret that is no longer known.
+            # with a secret that is no longer known. An error stops the setup.
             rotated = self._bird_request(
-                'POST', '/webhooks/{}/rotate-secret'.format(existing.sid),
-                raise_exc=False)
-            if rotated and rotated.get('secret'):
+                'POST', '/webhooks/{}/rotate-secret'.format(existing.sid))
+            if rotated.get('secret'):
                 self._store_bird_signing_key(rotated['secret'])
+                self._mark_replaced_bird_webhooks(existing)
         if existing and self.sudo().get_param('bird_webhook_signing_key'):
             subscribed = [name.strip() for name in (existing.events or '').split(',')
                           if name.strip()]
@@ -323,7 +332,9 @@ class Settings(models.Model):
         if existing:
             existing.write(values)
         else:
-            self.env['connect.bird.webhook'].create(values)
+            existing = self.env['connect.bird.webhook'].create(values)
+        if secret:
+            self._mark_replaced_bird_webhooks(existing)
         events = res.get('events') or []
         problems = []
         if not secret:
@@ -467,7 +478,8 @@ class Settings(models.Model):
             'status': 'initiated',
             'caller_pbx_user_id': connect_user.id,
         })
-        if partner_id and not ch.partner:
+        # Several contacts can share the number. Keep the one that was called.
+        if partner_id and (res_model == 'res.partner' or not ch.partner):
             ch.partner = partner_id
         self.env['connect.call'].sudo().process_call_event(ch)
         if ch.call:

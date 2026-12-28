@@ -16,8 +16,9 @@ class ElevenLabsSettings(models.Model):
             except ValidationError:
                 skipped.append(user.name)
                 continue
-            if user.voicemail_prompt_file._on_hold():
+            if user.voicemail_prompt_file._needs_attention():
                 skipped.append(user.name)
         if skipped:
-            return notice('Check the IVR prompts on hold, then try again. Skipped: %s.' % ', '.join(skipped), 'warning')
+            return notice('Check the IVR prompts on hold or failed, then try again. Skipped: %s.'
+                          % ', '.join(skipped), 'warning')
         return notice('Changed prompts queued.')

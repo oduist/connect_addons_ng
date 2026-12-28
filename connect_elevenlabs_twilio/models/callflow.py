@@ -117,6 +117,6 @@ class ElevenLabsCallflow(models.Model):
                 continue
             files = (callflow.prompt_message_file | callflow.invalid_input_message_file
                      | callflow.voicemail_prompt_file)
-            if files._on_hold():
+            if files._needs_attention():
                 skipped.append(callflow.name)
         return skipped
