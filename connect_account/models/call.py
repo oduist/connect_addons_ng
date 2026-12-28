@@ -26,16 +26,32 @@ class AccountCall(models.Model):
             else:
                 super(AccountCall, rec)._get_ref()
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        calls = super().create(vals_list)
+        # The invoice can also come from a context default.
+        calls._check_invoice_access(calls.sudo().invoice)
+        return calls
+
     def write(self, vals):
         if 'invoice' in vals:
+            invoice = self.env['account.move'].browse(vals['invoice'] or [])
+            if any(call.invoice != invoice for call in self.sudo()):
+                self._check_invoice_access(invoice)
             vals = dict(vals, invoice_unlinked=not vals['invoice'])
-        elif vals.get('partner'):
+        elif 'partner' in vals:
             # The summary must not reach the invoice of a contact that somebody corrected.
             stale = self._get_calls_with_foreign_invoice(vals['partner'])
             if stale:
                 super(AccountCall, stale).write(dict(vals, invoice=False))
                 return super(AccountCall, self - stale).write(vals)
         return super().write(vals)
+
+    def _check_invoice_access(self, invoices):
+        # Not a constraint: Odoo 19 runs constraints as superuser. Call events
+        # also run as superuser, and their lookup already scopes the invoice.
+        if invoices and not self.env.su:
+            invoices.with_env(self.env).check_access('read')
 
     def _mail_track(self, tracked_fields, initial_values):
         # Odoo names the old invoice with the rights of the user who removed it.
@@ -95,12 +111,9 @@ class AccountCall(models.Model):
     def _check_invoice(self):
         for call in self.filtered('invoice'):
             invoice = call.invoice
-            # Call events run as superuser in the webhook user's company. Their
-            # lookup and _check_invoice_company() already scope the invoice.
-            other_company = not self.env.su and invoice.company_id not in self.env.companies
-            if (other_company or not invoice._is_open_customer_invoice()
+            if (not invoice._is_open_customer_invoice()
                     or (call.partner and invoice.partner_id != call.partner)):
-                raise ValidationError('Select an open customer invoice for this contact and company.')
+                raise ValidationError('Select an open customer invoice for this contact.')
 
     def unlink_invoice(self):
         self.ensure_one()
