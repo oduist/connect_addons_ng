@@ -22,9 +22,15 @@ class Task(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        recs = super().create(vals_list)
-        if self.env.context.get('connect_call_id') and recs:
-            call = self.env['connect.call'].browse(self.env.context['connect_call_id'])
+        call_id = self.env.context.get('connect_call_id')
+        if not call_id:
+            return super().create(vals_list)
+        # Subtasks are created inside this call. Without the key in their
+        # context they cannot take the link that belongs to the main task.
+        recs = super(Task, self.with_context(connect_call_id=False)).create(vals_list)
+        recs = recs.with_env(self.env)
+        if recs:
+            call = self.env['connect.call'].browse(call_id)
             if not call.task:
                 call.task = recs[0]
         return recs

@@ -10,14 +10,16 @@ Matching runs inside `connect.call.process_call_event()` — the hook every prov
 calls when a call is created — right after the core has recorded the call and
 resolved its partner. The lookup tries a task first, then falls back to a project:
 
-1. If the call already has a task or a project, nothing happens (a manual assignment
-   is never overwritten).
+1. If the call already has a task or a project, or somebody removed the
+   link, nothing happens (a manual choice is never overwritten).
 2. Otherwise, if the call has a **partner**, the module searches for that partner's
-   most recent **open task** — a task whose kanban stage is **not folded** (i.e. not
-   a Done/Cancelled-style stage). If found, it is attached to the call's `task`
-   field.
+   most recent **open task** — a task whose kanban stage is **not folded** and
+   whose state is not Done or Cancelled. If found, it is attached to the call's `task` field.
 3. If no open task exists, the module searches for that partner's most recent
    **project** and attaches it to the call's `project` field.
+
+When the called number belongs to a company, only records of that company and shared
+records are matched. A record of another company cannot be linked to such a call.
 
 A call therefore ends up with a `task` **or** a `project`, never both.
 
@@ -34,11 +36,13 @@ On the **Connect call form**:
 
 - The **Project** notebook page shows the linked task and project and an **Unlink**
   button (visible whenever either is set). Unlink clears **both** fields.
+  Later events of the same call do not restore a link removed this way or by clearing
+  the field.
 - A **Task** stat button (tasks icon) opens the linked task, or — if none is linked
   yet — a new **New Task** form pre-filled with the caller as customer and a name
-  like *"Call from &lt;caller&gt;"*. A brand-new task created this way is
-  back-linked onto the call automatically (the call id travels in the form context
-  and `project.task.create()` reads it).
+  like *"Call from &lt;caller&gt;"*, or *"Call to &lt;number&gt;"* for an outgoing call.
+  A brand-new task created this way is back-linked onto the call automatically (the
+  call id travels in the form context and `project.task.create()` reads it).
 
 The call list gains optional `Task` and `Project` columns (right of `Partner`).
 
@@ -52,7 +56,7 @@ The module extends `connect.recording` with `task` and `project` fields. When a
 recording is created, it inherits the call's link — the call's task if it has one,
 otherwise the call's project. Both the task form and the project form show a
 **Recorded Calls** notebook page listing those recordings (start time, caller,
-called number, and an inline player).
+called number, and an inline player). The page is visible to Connect users only.
 
 ## Call summaries
 
