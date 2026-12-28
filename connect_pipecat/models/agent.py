@@ -66,7 +66,7 @@ class PipecatAgent(models.Model):
         if not self.active:
             return ''
         settings = self.env['connect.settings'].sudo()
-        ws_url = settings.get_pipecat_ws_url()
+        ws_url = settings._get_pipecat_ws_url()
         service_token = settings.get_param('pipecat_service_token') or ''
         if not ws_url or not service_token:
             return ''

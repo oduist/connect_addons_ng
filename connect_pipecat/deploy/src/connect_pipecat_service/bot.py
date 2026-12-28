@@ -202,6 +202,11 @@ def _build_llm(config: dict[str, Any]):
             api_key=item['api_key'],
             settings=AnthropicLLMService.Settings(
                 model=item['model'], system_instruction=instruction,
+                # Pipecat runs only the last of several tools in one reply. A
+                # transfer followed by end_call would hang up on the caller.
+                extra={'tool_choice': {
+                    'type': 'auto', 'disable_parallel_tool_use': True,
+                }},
             ),
         )
     raise ValueError('Unsupported LLM provider: {}'.format(item['provider']))
@@ -283,7 +288,8 @@ async def _summarize(config: dict[str, Any], transcript: str) -> str:
                 'anthropic-version': '2023-06-01',
             },
             json={
-                'model': item['model'], 'max_tokens': 700,
+                # Newer models think by default, and that counts as output.
+                'model': item['model'], 'max_tokens': 4096,
                 'messages': [{'role': 'user', 'content': prompt}],
             },
         )
@@ -440,8 +446,6 @@ async def _run_session(websocket: WebSocket, state: CallState):
             logger.exception('Could not summarize call %s', call_uuid)
             summary = ''
         try:
-            await odoo.post_call_result(
-                call_uuid, transcript, summary, transferred=state.transferred,
-            )
+            await odoo.post_call_result(call_uuid, transcript, summary)
         except Exception:
             logger.exception('Could not persist call result for %s', call_uuid)

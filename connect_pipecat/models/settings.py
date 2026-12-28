@@ -3,9 +3,12 @@ import secrets
 import httpx
 
 from odoo import fields, models
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.addons.connect.models.settings import PROTECTED_FIELDS
 
+# mod_audio_fork builds the Basic auth header in a 128-byte buffer. A longer
+# token does not fit, and the sidecar then rejects every call.
+SERVICE_TOKEN_MAX_LEN = 82
 
 for _field in (
     'display_pipecat_service_token',
@@ -53,9 +56,13 @@ class Settings(models.Model):
                 token,
                 label='Pipecat Service Token',
             )
+            if len(token) > SERVICE_TOKEN_MAX_LEN:
+                raise ValidationError(
+                    'Pipecat Service Token must be at most {} characters long.'.format(
+                        SERVICE_TOKEN_MAX_LEN))
         return super().write(vals)
 
-    def get_pipecat_ws_url(self):
+    def _get_pipecat_ws_url(self):
         base = (self.sudo().get_param('pipecat_sidecar_url') or '').strip()
         if base.startswith('https://'):
             return 'wss://' + base[8:]
@@ -63,7 +70,7 @@ class Settings(models.Model):
             return 'ws://' + base[7:]
         return base
 
-    def get_pipecat_http_url(self):
+    def _get_pipecat_http_url(self):
         base = (self.sudo().get_param('pipecat_sidecar_url') or '').strip()
         if base.startswith('wss://'):
             return 'https://' + base[6:]
@@ -75,7 +82,7 @@ class Settings(models.Model):
         self.ensure_one()
         if not self.env.su and not self.env.user.has_group('connect.group_admin'):
             raise AccessError('Connect administrator access is required.')
-        url = self.get_pipecat_http_url().rstrip('/')
+        url = self._get_pipecat_http_url().rstrip('/')
         token = self.sudo().get_param('pipecat_service_token') or ''
         if not url or not token:
             self.pipecat_status = 'NOT CONFIGURED'

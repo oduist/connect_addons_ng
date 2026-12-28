@@ -3,7 +3,7 @@ from odoo.addons.connect import compat
 import json
 from unittest import mock
 
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import new_test_user, tagged
 from odoo.tests.common import HttpCase, TransactionCase
 
@@ -62,6 +62,13 @@ class TestPipecatAgent(TransactionCase):
         self.assertEqual(settings.pipecat_service_token, 't' * 24)
         settings.write({'display_pipecat_service_token': '*' * 24})
         self.assertEqual(settings.pipecat_service_token, 't' * 24)
+
+    def test_service_token_fits_the_basic_auth_header(self):
+        settings = self.settings.search([], limit=1)
+        settings.write({'display_pipecat_service_token': 'a' * 82})
+        self.assertEqual(settings.pipecat_service_token, 'a' * 82)
+        with self.assertRaises(ValidationError):
+            settings.write({'display_pipecat_service_token': 'b' * 83})
 
     def test_malformed_sidecar_url_reports_down(self):
         settings = self.settings.search([], limit=1)
