@@ -96,9 +96,10 @@ class TestDograhOriginate(DograhTestCommon):
     def test_originate_replaces_extension_callerid(self):
         self.env['connect.freeswitch.outgoing_callerid'].create({
             'friendly_name': 'Main', 'number': '+37167777777', 'is_default': True})
-        for number in ('9001', '91[0-9]{2}', 'sales'):
+        for number in ('9001', '91[0-9]{2}', 'Sales', 'front-desk', '20000001'):
             self._create_extension(self._create_agent(), number)
-        for from_number in ('9001', '9101', 'sales'):
+        # Dograh lowers the case and adds a + to longer numbers.
+        for from_number in ('9001', '9101', 'sales', 'front-desk', '+20000001'):
             with self.subTest(from_number=from_number):
                 result, status, _ = self._originate(from_number=from_number)
                 self.assertIsNone(status)
