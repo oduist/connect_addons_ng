@@ -36,7 +36,10 @@ room's **Public URL** with the participants.
 ## Recordings
 
 If **Record Meeting** was enabled, the recording appears under **Connect >
-Recordings** shortly after the meeting ends. It contains audio only. When
+Recordings** after the room closes, by default 5 minutes after the last
+participant leaves. The recording can end with this silence. An organizer with
+access to the room form can use **Close Room** to finish at once. The recording
+contains audio only. When
 transcription is turned on for your workspace, the recording is transcribed
 and summarized automatically.
 
@@ -48,7 +51,8 @@ to resume in a new recording.
 
 When your administrator enables the LiveKit web phone, open the phone
 icon to dial a number. **Cancel** also works while the call is connecting.
-If the phone cannot join the call, it displays a warning and returns to
+A call that you cancel before the other side answers appears as canceled in the
+call history. If the phone cannot join the call, it displays a warning and returns to
 idle. **In call** appears when the other side answers. If the phone is
 open in several browser tabs, answering in one tab stops the ringing in
 the others. Clicking a phone number in Odoo during a call ends that call
