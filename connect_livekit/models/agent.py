@@ -241,11 +241,22 @@ class LivekitAgent(models.Model):
             Lead = self.env["crm.lead"].sudo()
             lead = Lead.get_lead_by_number(phone) if phone else Lead
             if not lead:
-                lead = Lead.create({
+                vals = {
                     "name": title,
-                    "phone": phone,
                     "partner_id": partner.id if partner else False,
-                })
+                    # The default is the current user, here the webhook user.
+                    # Salespeople would not find the lead among unassigned ones.
+                    "user_id": False,
+                }
+                if not partner:
+                    vals.update({
+                        "phone": phone, "company_id": self.env.company.id})
+                elif partner._normalize_phone(phone) != partner._normalize_phone(
+                        partner.phone):
+                    # Odoo copies the lead's phone to the contact. Keep the
+                    # contact's main number.
+                    vals["mobile"] = phone
+                lead = Lead.create(vals)
             if note:
                 lead.message_post(
                     body=escape(note), subtype_xmlid="mail.mt_note")
