@@ -81,3 +81,18 @@ test("a link the Book cannot follow leaves the URL alone", async () => {
     assert.ok(prevented);
     assert.deepEqual(web.router.updates, []);
 });
+
+test("Enter that confirms an input method leaves the article open", async () => {
+    const app = await open({});
+    app.state.search = "calls";
+    let prevented = false;
+    const ev = {key: "Enter", isComposing: true, preventDefault: () => { prevented = true; }};
+    app.lastQuery = "calls";
+    app.lastMatches = [{id: "connect", pages: [{id: "connect/user/calls.md"}]}];
+    app.onSearchKey(ev);
+    assert.equal(app.state.activeId, null);
+    assert.equal(prevented, false);
+    app.onSearchKey({...ev, isComposing: false});
+    assert.equal(app.state.activeId, "connect/user/calls.md");
+    assert.ok(prevented);
+});
