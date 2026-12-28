@@ -5,7 +5,7 @@ from unittest.mock import patch
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import new_test_user, tagged
 
-from .common import InfobipTestCommon, make_response
+from .common import InfobipTestCommon, count_locks, make_response
 
 REQUESTS_PATH = 'odoo.addons.connect_infobip.models.settings.requests.request'
 
@@ -82,6 +82,19 @@ class TestInfobipMessageSend(InfobipTestCommon):
         self.assertEqual(payload['from'], '15550001111')
         self.assertEqual(payload['destinations'][0]['to'], '15550002222')
         self.assertIn('/infobip/webhook/message_status', payload['notifyUrl'])
+
+    def test_delivery_report_waits_for_the_sent_message(self):
+        with patch(REQUESTS_PATH, return_value=self._send_response()):
+            self.env['connect.message'].send('+15550002222', 'Hello!')
+        self.assertEqual(count_locks(self.env.cr, 'msg-1'), 1)
+        sender = self.env['connect.infobip.whatsapp_sender'].create({'number': '+15550004444'})
+        self.env['connect.message'].sudo().create({
+            'message_type': 'WhatsApp', 'status': 'received',
+            'from_number': '+15550002222', 'to_number': sender.number})
+        with patch(REQUESTS_PATH, return_value=make_response(
+                json_data={'messageId': 'wa-lock'})):
+            sender.send_whatsapp('+15550002222', 'Hello!')
+        self.assertEqual(count_locks(self.env.cr, 'wa-lock'), 1)
 
     def test_send_rejected_marks_error(self):
         with patch(REQUESTS_PATH) as mock_request:
@@ -178,6 +191,16 @@ class TestInfobipMessageSend(InfobipTestCommon):
         with patch(REQUESTS_PATH, return_value=self._send_response()):
             message.action_retry()
         self.assertTrue(self.env['connect.message'].search([('message_sid', '=', 'msg-1')]))
+
+    def test_retry_does_not_link_a_deleted_record(self):
+        partner = self.env['res.partner'].create({'name': 'Customer'})
+        message = self._failed_sms(res_model='res.partner', res_id=partner.id)
+        partner.unlink()
+        with patch(REQUESTS_PATH, return_value=self._send_response()):
+            message.action_retry()
+        retried = self.env['connect.message'].search([('message_sid', '=', 'msg-1')])
+        self.assertTrue(retried)
+        self.assertFalse(retried.res_model or retried.res_id)
 
     def test_sms_from_the_ledger_continues_on_the_linked_record(self):
         partner = self.env['res.partner'].create({'name': 'Customer'})
