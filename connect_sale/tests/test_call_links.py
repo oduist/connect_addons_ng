@@ -119,3 +119,18 @@ class TestCallLinks(ConnectSaleTestCommon):
                           autospec=True, side_effect=TransactionRollbackError), \
                 self.assertRaises(TransactionRollbackError):
             call._match_call_records()
+
+    def test_summary_is_saved_when_the_order_is_not_readable(self):
+        self.Settings.set_param('register_summary', True)
+        agent = new_test_user(
+            self.env, login='sale_summary_agent', groups='base.group_user,connect.group_user')
+        call = self._create_call(
+            partner=self.partner.id, sale_order=self.order.id, answered_user=agent.id)
+        self.env.invalidate_all()
+        with self.mock_connect_reload_view():
+            call.with_user(agent).summary = '<p>Send the offer.</p>'
+        for record in (self.order, self.partner):
+            self.assertEqual(self.env['mail.message'].search_count([
+                ('model', '=', record._name), ('res_id', '=', record.id),
+                ('body', 'ilike', 'Send the offer'),
+            ]), 1, record._name)
