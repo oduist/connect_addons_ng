@@ -8,16 +8,18 @@ button, recordings, and the two shared settings that influence it.
 
 Matching runs inside `connect.call.process_call_event()` — the hook every provider
 calls for each call event — after the core has updated the call and
-resolved its partner. The lookup tries a task first, then falls back to a project:
+resolved its partner:
 
 1. If the call already has a task or a project, or somebody removed the
    link, nothing happens (a manual choice is never overwritten).
-2. Otherwise, if the call has a **partner**, the module searches for that partner's
+2. A call started from a task or project links to that record. A private task is
+   never linked automatically.
+3. Otherwise, if the call has a **partner**, the module searches for that partner's
    most recent **open task** — a task whose kanban stage is **not folded** and
    whose state is not Done or Cancelled. Tasks of a
    project without stages also count as open. Private tasks without a stage are
    skipped. If found, it is attached to the call's `task` field.
-3. If no open task exists, the module searches for that partner's most recent
+4. If no open task exists, the module searches for that partner's most recent
    **project** and attaches it to the call's `project` field.
 
 When the called number belongs to a company, only records of that company and shared
