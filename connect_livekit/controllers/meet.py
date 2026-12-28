@@ -57,6 +57,9 @@ class LivekitMeetController(http.Controller):
             display_name = display_name or 'Guest'
         room._ensure_livekit_room()
         if room.record and not room.egress_sid:
+            # Outside the try: a serialization failure must reach Odoo,
+            # which retries the request.
+            room._lock_recording()
             try:
                 room.action_start_recording()
             except Exception as e:

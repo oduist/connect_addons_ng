@@ -3,6 +3,7 @@ from unittest.mock import MagicMock
 from odoo.tests import tagged
 from odoo.exceptions import ValidationError
 
+from ..models.settings import LivekitNotFound
 from .common import LivekitTestCommon
 
 
@@ -67,3 +68,41 @@ class TestLivekitRoom(LivekitTestCommon):
         self.assertEqual(found, room)
         self.assertFalse(
             self.env['connect.livekit.room']._get_room_by_guest_token('nope'))
+
+    def test_unlink_closes_active_room(self):
+        room = self.env['connect.livekit.room'].create(
+            {'name': 'Demo', 'state': 'active'})
+        room_name = room.room_name
+        with self.mock_api() as api:
+            room.unlink()
+        self.assertEqual(api.call_args.args[0], 'room.delete_room')
+        self.assertEqual(api.call_args.args[1].room, room_name)
+
+    def test_unsaved_room_has_no_public_url(self):
+        room = self.env['connect.livekit.room'].new({'name': 'Demo'})
+        self.assertFalse(room.public_url)
+
+    def test_recreated_room_ignores_the_old_finish_event(self):
+        room = self.env['connect.livekit.room'].create(
+            {'name': 'Demo', 'state': 'active', 'sid': 'RM_old'})
+        with self.mock_api(return_value=MagicMock(sid='RM_new')):
+            room._ensure_livekit_room()
+        self.assertEqual(room.sid, 'RM_new')
+        finished = {'event': 'room_finished',
+                    'room': {'name': room.room_name, 'sid': 'RM_old'}}
+        self.env['connect.call']._on_livekit_webhook(finished)
+        self.assertEqual(room.state, 'active')
+        finished['room']['sid'] = 'RM_new'
+        self.env['connect.call']._on_livekit_webhook(finished)
+        self.assertEqual(room.state, 'finished')
+
+    def test_close_keeps_room_open_when_livekit_refuses(self):
+        room = self.env['connect.livekit.room'].create(
+            {'name': 'Demo', 'state': 'active'})
+        with self.mock_api(side_effect=ValidationError('refused')):
+            with self.assertRaises(ValidationError):
+                room.action_close()
+        self.assertEqual(room.state, 'active')
+        with self.mock_api(side_effect=LivekitNotFound('gone')):
+            room.action_close()
+        self.assertEqual(room.state, 'finished')

@@ -8,6 +8,7 @@
     "use strict";
 
     let room = null;
+    let leaving = false;
 
     function el(tag, className, parent) {
         const node = document.createElement(tag);
@@ -55,31 +56,49 @@
         });
     }
 
-    function buildControls(root, grid) {
+    function buildControls(root) {
         const bar = el("div", "lk-controls", root);
+        const local = room.localParticipant;
+        // Labels follow the real device state: a guest may join without a
+        // camera or refuse access to the microphone.
+        const refresh = function () {
+            micBtn.textContent = local.isMicrophoneEnabled ? "Mute" : "Unmute";
+            camBtn.textContent = local.isCameraEnabled ? "Camera Off" : "Camera On";
+        };
+        const toggle = async function (change) {
+            try {
+                await change();
+            } catch (err) {
+                console.error("LiveKit: device is not available", err);
+            }
+            refresh();
+        };
         const micBtn = el("button", "lk-btn", bar);
-        micBtn.textContent = "Mute";
-        micBtn.onclick = async function () {
-            const enabled = room.localParticipant.isMicrophoneEnabled;
-            await room.localParticipant.setMicrophoneEnabled(!enabled);
-            micBtn.textContent = enabled ? "Unmute" : "Mute";
+        micBtn.onclick = function () {
+            return toggle(function () {
+                return local.setMicrophoneEnabled(!local.isMicrophoneEnabled);
+            });
         };
         const camBtn = el("button", "lk-btn", bar);
-        camBtn.textContent = "Camera Off";
-        camBtn.onclick = async function () {
-            const enabled = room.localParticipant.isCameraEnabled;
-            await room.localParticipant.setCameraEnabled(!enabled);
-            camBtn.textContent = enabled ? "Camera On" : "Camera Off";
+        camBtn.onclick = function () {
+            return toggle(function () {
+                return local.setCameraEnabled(!local.isCameraEnabled);
+            });
         };
         const leaveBtn = el("button", "lk-btn lk-btn-leave", bar);
         leaveBtn.textContent = "Leave";
         leaveBtn.onclick = async function () {
+            leaving = true;
             await room.disconnect();
-            root.innerHTML = "";
-            const bye = el("div", "lk-status", root);
-            bye.textContent = "You left the meeting.";
+            showStatus(root, "You left the meeting.");
         };
-        return bar;
+        refresh();
+        return refresh;
+    }
+
+    function showStatus(root, text) {
+        root.innerHTML = "";
+        el("div", "lk-status", root).textContent = text;
     }
 
     async function join(root, guestToken, displayName) {
@@ -101,6 +120,7 @@
         }
         const data = await resp.json();
 
+        let connected = false;
         const grid = el("div", "lk-grid", root);
         room = new LivekitClient.Room({ adaptiveStream: true, dynacast: true });
         room
@@ -118,17 +138,28 @@
             })
             .on(LivekitClient.RoomEvent.LocalTrackPublished, function (pub, participant) {
                 if (pub.track && pub.track.kind === "video") {
+                    // A full reconnect publishes the same track again.
+                    detachTrack(pub.track);
                     attachTrack(grid, pub.track, participant);
                 }
             })
             .on(LivekitClient.RoomEvent.Disconnected, function () {
-                status.textContent = "Disconnected.";
+                // A failed connect() also emits this event and is reported
+                // by the join form.
+                if (connected && !leaving) {
+                    showStatus(root, "Disconnected.");
+                }
             });
 
         await room.connect(data.ws_url, data.token);
+        connected = true;
         status.remove();
-        buildControls(root, grid);
+        const refreshControls = buildControls(root);
         ensureTile(grid, room.localParticipant);
+        // ParticipantConnected fires only for people who join later.
+        room.remoteParticipants.forEach(function (participant) {
+            ensureTile(grid, participant);
+        });
         try {
             await room.localParticipant.enableCameraAndMicrophone();
         } catch (err) {
@@ -139,6 +170,7 @@
                 console.error("LiveKit: no media devices available", err2);
             }
         }
+        refreshControls();
     }
 
     function buildJoinForm(root, guestToken, roomTitle) {
@@ -154,8 +186,7 @@
         const go = function () {
             join(root, guestToken, input.value.trim()).catch(function (err) {
                 console.error("LiveKit join failed", err);
-                const status = el("div", "lk-status", root);
-                status.textContent = "Connection failed: " + err.message;
+                showStatus(root, "Connection failed: " + err.message);
             });
         };
         btn.onclick = go;
