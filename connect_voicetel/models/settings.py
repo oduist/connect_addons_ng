@@ -230,11 +230,17 @@ class Settings(models.Model):
         if self._get_originate_provider(user) != 'voicetel':
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user, **kwargs)
-        number = strip_number(number)
-        if not number:
-            raise ValidationError("Enter a phone number to call!")
-        if len(number) > MAX_EXTEN_LEN:
-            number = "+{}".format(number)
+        # Extension 0100 is not extension 100, and extensions can be longer
+        # than MAX_EXTEN_LEN.
+        dialed = re.sub(r"[\s().-]", "", number) if isinstance(number, str) else ""
+        if not (dialed.isdecimal() and self.env["connect.voicetel.exten"].search_count(
+                [("number", "=", dialed)], limit=1)):
+            dialed = strip_number(dialed)
+            if not dialed:
+                raise ValidationError("Enter a phone number to call!")
+            if len(dialed) > MAX_EXTEN_LEN:
+                dialed = "+{}".format(dialed)
+        number = dialed
         client = self.get_voicetel_client()
         partner_id = False
         obj = self.env[res_model].browse(res_id) if res_model and res_id else False
