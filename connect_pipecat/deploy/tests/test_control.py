@@ -4,7 +4,21 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
+from pipecat.frames.frames import (
+    FunctionCallFromLLM,
+    LLMContextFrame,
+    LLMFullResponseEndFrame,
+    LLMFullResponseStartFrame,
+    LLMTextFrame,
+    TTSAudioRawFrame,
+)
+from pipecat.processors.filters.identity_filter import IdentityFilter
+from pipecat.services.llm_service import LLMService
+from pipecat.services.settings import LLMSettings, TTSSettings
+from pipecat.services.tts_service import TTSService
+from starlette.websockets import WebSocketState
 
+from connect_pipecat_service import bot
 from connect_pipecat_service.bot import CallState, run_call
 from connect_pipecat_service.odoo_client import OdooClient
 
@@ -73,5 +87,129 @@ async def test_delayed_cdr_and_no_transfer_replay():
             with pytest.raises(RuntimeError):
                 await client.transfer('leg', 1)
             assert send.await_count == 1
+            # Odoo itself waits up to 60 seconds for each FreeSWITCH command.
+            assert send.await_args.kwargs['timeout'] > 180
     finally:
         await client.close()
+
+
+class FakeWebSocket:
+    """An open media connection that closes when the test says so."""
+
+    client_state = application_state = WebSocketState.CONNECTED
+    headers = {}
+
+    def __init__(self):
+        self.closed = asyncio.Event()
+        self.audio_bytes = 0
+
+    async def receive(self):
+        await self.closed.wait()
+        return {'type': 'websocket.disconnect'}
+
+    async def send_bytes(self, data):
+        self.audio_bytes += len(data)
+
+    async def send_text(self, data):
+        pass
+
+    async def close(self, *args, **kwargs):
+        self.closed.set()
+
+
+class FakeTTS(TTSService):
+    async def run_tts(self, text, context_id):
+        # One second of speech.
+        yield TTSAudioRawFrame(b'\1' * 32000, self.sample_rate, 1, context_id=context_id)
+
+
+@pytest.mark.asyncio
+async def test_greeting_is_transcribed_once():
+    odoo = AsyncMock()
+    odoo.hangup.return_value = {'ok': True}
+    odoo.get_agent.return_value = {
+        'greeting': 'Hello there', 'max_duration': 2,
+        'stt': {'api_key': 'x'}, 'llm': {'api_key': 'x'}, 'tts': {'api_key': 'x'},
+    }
+    tts = FakeTTS(push_start_frame=True, push_stop_frames=True, settings=TTSSettings(
+        model=None, voice=None, language=None))
+    with patch.object(bot, '_build_stt', return_value=IdentityFilter()), \
+            patch.object(bot, '_build_llm', return_value=IdentityFilter()), \
+            patch.object(bot, '_build_tts', return_value=tts), \
+            patch.object(bot, '_summarize', new_callable=AsyncMock, return_value=''):
+        await asyncio.wait_for(run_call(FakeWebSocket(), 'leg', 1, odoo), 30)
+    assert odoo.post_call_result.await_args.args[1] == 'Agent: Hello there'
+
+
+class GoodbyeLLM(LLMService):
+    async def process_frame(self, frame, direction):
+        await super().process_frame(frame, direction)
+        if not isinstance(frame, LLMContextFrame):
+            await self.push_frame(frame, direction)
+            return
+        await self.push_frame(LLMFullResponseStartFrame())
+        await self.push_frame(LLMTextFrame('Goodbye.'))
+        await self.run_function_calls([FunctionCallFromLLM(
+            function_name='end_call', tool_call_id='1', arguments={}, context=frame.context)])
+        await self.push_frame(LLMFullResponseEndFrame())
+
+
+@pytest.mark.asyncio
+async def test_goodbye_is_played_before_hangup():
+    websocket = FakeWebSocket()
+    sent_at_hangup = []
+
+    async def hangup(_uuid):
+        sent_at_hangup.append(websocket.audio_bytes)
+        return {'ok': True}
+
+    odoo = AsyncMock()
+    odoo.hangup.side_effect = hangup
+    odoo.get_agent.return_value = {
+        'greeting': '', 'max_duration': 20,
+        'stt': {'api_key': 'x'}, 'llm': {'api_key': 'x'}, 'tts': {'api_key': 'x'},
+    }
+    llm = GoodbyeLLM(settings=LLMSettings(
+        model=None, system_instruction=None, temperature=None, max_tokens=None, top_p=None,
+        top_k=None, frequency_penalty=None, presence_penalty=None, seed=None,
+        filter_incomplete_user_turns=False, user_turn_completion_config=None))
+    tts = FakeTTS(push_start_frame=True, push_stop_frames=True, settings=TTSSettings(
+        model=None, voice=None, language=None))
+    with patch.object(bot, '_build_stt', return_value=IdentityFilter()), \
+            patch.object(bot, '_build_llm', return_value=llm), \
+            patch.object(bot, '_build_tts', return_value=tts), \
+            patch.object(bot, '_summarize', new_callable=AsyncMock, return_value=''):
+        await asyncio.wait_for(run_call(websocket, 'leg', 1, odoo), 30)
+    assert len(sent_at_hangup) == 1
+    # The whole second of speech, not only the part before the output buffers.
+    assert sent_at_hangup[0] >= 32000
+    assert odoo.post_call_result.await_args.args[1] == 'Agent: Goodbye.'
+
+
+@pytest.mark.parametrize('code, expected', [
+    ('de-DE', 'de'), ('es-MX', 'es'), ('pt-BR', 'pt-BR'), ('en-US', 'en-US'), ('nl-BE', 'nl-BE'),
+])
+def test_deepgram_receives_published_language_codes(code, expected):
+    stt = bot._build_stt({'language': code, 'stt': {
+        'provider': 'deepgram', 'model': 'nova-3-general', 'api_key': 'x',
+    }})
+    assert stt._build_connect_kwargs()['language'] == expected
+
+
+def test_openai_speech_uses_its_native_sample_rate():
+    tts = bot._build_tts({'language': 'en-US', 'tts': {
+        'provider': 'openai', 'model': 'gpt-4o-mini-tts', 'voice': 'alloy', 'api_key': 'x',
+    }})
+    assert tts._init_sample_rate == 24000
+
+
+@pytest.mark.asyncio
+async def test_summary_request_leaves_temperature_to_the_model():
+    # GPT-5 and o-series models reject any explicit temperature but the default.
+    reply = httpx.Response(
+        200, request=httpx.Request('POST', 'https://api.invalid'),
+        json={'choices': [{'message': {'content': ' Done. '}}]})
+    config = {'llm': {'provider': 'openai', 'model': 'gpt-5-mini', 'api_key': 'x'}}
+    with patch.object(httpx.AsyncClient, 'post', new_callable=AsyncMock, return_value=reply) as post:
+        assert await bot._summarize(config, 'Caller: Hello') == 'Done.'
+    assert 'temperature' not in post.await_args.kwargs['json']

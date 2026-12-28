@@ -4,7 +4,8 @@ All five authenticated POST tools require the conversation’s dynamic
 `call_id`. Unknown references are rejected before ticket operations. The
 call partner scopes ticket search, fetch, updates and internal notes. A
 supplied `partner_id` must match the call partner. It is ignored when the
-call has none or when it is the contact of the employee who dialed.
+call has none or when it is the contact of the employee who dialed or, on
+outgoing and internal calls, the contact that holds the calling number.
 An unregistered caller can only access the unassigned
 customer ticket linked directly to their call. Ticket creation retains the calling
 number, leaves the phone empty for withheld callers, and

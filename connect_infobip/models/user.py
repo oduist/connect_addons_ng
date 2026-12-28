@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
-import jinja2
 import logging
 import re
+
+from jinja2.sandbox import SandboxedEnvironment
 
 from odoo import fields, models, api, release
 if release.version_info[0] >= 19:
@@ -23,6 +24,15 @@ INFOBIP_SAY_LANGUAGE_MAP = {
     'pt-BR': 'pt-br',
     'zh-CN': 'zh-cn',
 }
+
+
+class PromptEnvironment(SandboxedEnvironment):
+    """Let a prompt read record fields, but not call ORM methods or reach the environment."""
+
+    def is_safe_attribute(self, obj, attr, value):
+        if isinstance(obj, models.BaseModel):
+            return attr in obj._fields
+        return super().is_safe_attribute(obj, attr, value)
 
 
 class User(models.Model):
@@ -48,7 +58,7 @@ class User(models.Model):
     )
     infobip_exten = fields.Many2one(
         'connect.infobip.exten', ondelete='set null', readonly=True,
-        string='Infobip Extension')
+        copy=False, string='Infobip Extension')
     infobip_exten_number = fields.Char(
         related='infobip_exten.number', store=True,
         string='Infobip Extension Number')
@@ -132,7 +142,7 @@ class User(models.Model):
 
     def write(self, vals):
         res = super().write(vals)
-        if vals.get('infobip_webrtc_enabled'):
+        if {'infobip_webrtc_enabled', 'infobip_identity'} & vals.keys():
             self._ensure_infobip_identity()
         return res
 
@@ -145,10 +155,13 @@ class User(models.Model):
         self.ensure_one()
         login = self.user.login if self.user else ''
         identity = re.sub(r'[^A-Za-z0-9\-_]', '-', login or '').strip('-')
+        # Infobip allows 64 characters. Keep room for the record ID.
+        identity = identity[:48]
         if len(identity) < 3:
             identity = 'user-{}'.format(self.id)
-        if self.search_count([('infobip_identity', '=', identity),
-                              ('id', '!=', self.id)]):
+        # The identity of an archived user is still taken.
+        if self.with_context(active_test=False).search_count([
+                ('infobip_identity', '=', identity), ('id', '!=', self.id)]):
             identity = '{}-{}'.format(identity, self.id)
         return identity
 
@@ -161,8 +174,8 @@ class User(models.Model):
         # Recorded voicemail is deferred (ADR-036): the rendered prompt is
         # spoken by the ring-exhausted say+hangup fallback.
         self.ensure_one()
-        environment = jinja2.Environment()
-        template = environment.from_string(self.voicemail_prompt)
+        # Rendering runs in the webhook, but Connect administrators edit the text.
+        template = PromptEnvironment().from_string(self.voicemail_prompt or '')
         return template.render({'user': self})
 
     def infobip_say_language(self):

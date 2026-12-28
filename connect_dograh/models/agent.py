@@ -26,7 +26,7 @@ class DograhAgent(models.Model):
              'actual mapping is configured in Dograh under Phone Numbers by '
              'assigning an inbound workflow to this extension number.')
     exten = fields.Many2one('connect.freeswitch.exten', readonly=True,
-                            ondelete='set null')
+                            ondelete='set null', copy=False)
     exten_number = fields.Char(related='exten.number', store=True)
     record_calls = fields.Boolean(
         default=True,
@@ -87,7 +87,9 @@ class DograhAgent(models.Model):
             # Validation errors come back as {"error": ..., "message": ...}.
             logger.error(
                 'Dograh inbound run rejected (HTTP %s): %s',
-                response.status_code, data)
+                response.status_code,
+                (data.get('error') if isinstance(data, dict) else None)
+                or 'unexpected reply')
             return None
         return data
 
@@ -96,7 +98,7 @@ class DograhAgent(models.Model):
         """Render the FreeSWITCH dialplan routing this call into Dograh."""
         self.ensure_one()
         exten = exten or self.exten
-        number = exten.number if exten else ''
+        number = exten._dialed_number(params) if exten else ''
         settings = self.env['connect.settings'].sudo()
         run = self.active and self._dograh_start_inbound_run(params, number)
         if not run:
@@ -108,7 +110,11 @@ class DograhAgent(models.Model):
                 '<action application="respond" data="486"/>'
                 '</condition></extension>').format(
                     agent_id=self.id, number=escape(re.escape(number), {'"': '&quot;'}))
-        recording_url = settings.get_recording_webhook_url()
+        recording_url = ''
+        # A menu or queue may have left its own recording of this call running.
+        if self.record_calls and not self.env[
+                'connect.freeswitch.exten']._already_recording(params):
+            recording_url = settings.get_recording_webhook_url()
         return self.env['connect.freeswitch.template'].sudo().render(
             'dialplan_dograh_agent', {
                 'agent_id': self.id,
