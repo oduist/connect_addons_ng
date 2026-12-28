@@ -55,3 +55,21 @@ class TestVoiceTelOutgoingCallerid(VoiceTelTestCommon):
         user = self._create_connect_user('tw_ciduser1',
                                          voicetel_outgoing_callerid=cid.id)
         self.assertEqual(cid.callerid_users, user)
+
+    def test_search_box_finds_number_and_name(self):
+        cid = self.Cid.create({'friendly_name': 'Support line', 'number': '+15550006666'})
+        self.assertIn(cid, self.Cid.search([('name', 'ilike', '0006666')]))
+        self.assertIn(cid, self.Cid.search([('name', 'ilike', 'support LINE')]))
+        self.assertNotIn(cid, self.Cid.search([('name', 'not ilike', 'support')]))
+
+    def test_owned_number_added_by_hand_can_be_deleted(self):
+        self.env['connect.settings'].set_param('voicetel_auto_sync', True)
+        cid = self.Cid.create({
+            'friendly_name': 'Typo', 'number': '+15550007777', 'callerid_type': 'number'})
+        cid.unlink()
+        self.assertFalse(cid.exists())
+        synced = self.Cid.create({
+            'friendly_name': 'Owned', 'number': '+15550007778',
+            'callerid_type': 'number', 'sid': 'PNowned'})
+        with self.assertRaises(ValidationError):
+            synced.unlink()

@@ -101,9 +101,9 @@ export class Contacts extends Component {
             } else {
                 phoneNumber = this.state.users[0].exten_number
             }
-        } else if (!this.state.partners.length && !this.state.users.length && /^\+?[0-9*#]+$/.test(typed)) {
-            phoneNumber = typed
         }
+        // A short number is an extension: "102" must not reach the only customer whose number contains it.
+        if (/^\+?[0-9*#]+$/.test(typed) && (!phoneNumber || typed.length < 7)) phoneNumber = typed
 
         this._onClickContact(phoneNumber)
     }
