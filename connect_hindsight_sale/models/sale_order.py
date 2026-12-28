@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 
 from odoo import api, models
 
@@ -112,6 +113,7 @@ class SaleOrder(models.Model):
             values = {"state": order.state}
             if order._memory_sale_is_confirmed():
                 values["scalars"] = order._memory_sale_scalar_values()
+                values["record_ids"] = order._memory_sale_record_ids()
                 values["lines"] = order._memory_sale_line_values()
             snapshot[order.id] = values
         return snapshot
@@ -123,9 +125,19 @@ class SaleOrder(models.Model):
             value = self[fname]
             if isinstance(value, models.BaseModel):
                 value = value.display_name
+            elif isinstance(value, datetime):
+                # Odoo shows local time. Name the zone of the stored value.
+                value = "%s UTC" % value
             # An empty field reads as False, a zero amount is a real value.
             values[fname] = None if value is None or value is False else str(value)
         return values
+
+    def _memory_sale_record_ids(self):
+        """IDs of the tracked records. Different ones can share a name, such
+        as two unnamed delivery addresses of a company."""
+        self.ensure_one()
+        return {fname: self[fname].id for fname in self._MEMORY_SALE_TRACKED_SCALARS
+                if isinstance(self[fname], models.BaseModel)}
 
     def _memory_sale_line_values(self):
         self.ensure_one()
@@ -196,9 +208,14 @@ class SaleOrder(models.Model):
                 self.partner_id):
             return
         diff = {}
+        record_ids = self._memory_sale_record_ids()
         for fname, new in self._memory_sale_scalar_values().items():
-            if old["scalars"][fname] != new:
-                diff[fname] = [old["scalars"][fname], new]
+            previous = old["scalars"][fname]
+            old_id, new_id = old["record_ids"].get(fname), record_ids.get(fname)
+            if previous != new:
+                diff[fname] = [previous, new]
+            elif old_id != new_id:
+                diff[fname] = ["%s (ID %s)" % (previous, old_id), "%s (ID %s)" % (new, new_id)]
         line_diff = self._memory_sale_diff_lines(old["lines"], self._memory_sale_line_values())
         if line_diff:
             diff["order_line"] = line_diff

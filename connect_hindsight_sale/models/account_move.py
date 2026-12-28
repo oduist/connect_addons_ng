@@ -47,7 +47,8 @@ class AccountMove(models.Model):
                       "company_currency": move.company_id.currency_id.name,
                       "invoice_date_due": due,
                       "payment_state": move.payment_state})
-            envelope["content_hash"] = mixin._memory_sale_repost_hash(dedup_key, text)
+            envelope["content_hash"] = mixin._memory_sale_repost_hash(
+                dedup_key, text, partner.commercial_partner_id)
             self.env["connect.hindsight.mixin"]._memory_emit(envelope)
 
     def _memory_sale_partials(self):

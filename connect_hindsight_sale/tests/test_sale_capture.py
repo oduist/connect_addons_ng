@@ -191,6 +191,28 @@ class TestSaleCapture(TestSaleCommon):
         order.write({"commitment_date": False})
         self.assertFalse(self._changes())
 
+    def test_changed_delivery_date_names_its_time_zone(self):
+        order = self._make_so()
+        order.action_confirm()
+        order.write({"commitment_date": "2030-01-15 01:00:00"})
+        change = self._changes()[0]
+        self.assertEqual(change["data"]["changes"]["commitment_date"],
+                         [None, "2030-01-15 01:00:00 UTC"])
+        self.assertIn("commitment_date: None -> 2030-01-15 01:00:00 UTC", change["text"])
+
+    def test_delivery_address_with_the_same_name_is_an_edit(self):
+        first, second = self.env["res.partner"].create([
+            {"parent_id": self.partner.id, "type": "delivery", "street": street}
+            for street in ("First Street 1", "Second Street 2")])
+        self.assertEqual(first.display_name, second.display_name)
+        order = self._make_so()
+        order.partner_shipping_id = first
+        order.action_confirm()
+        order.write({"partner_shipping_id": second.id})
+        self.assertEqual(
+            self._changes()[0]["data"]["changes"]["partner_shipping_id"],
+            ["%s (ID %s)" % (address.display_name, address.id) for address in (first, second)])
+
     def test_created_text_skips_sections_and_keeps_digits(self):
         order = self.env["sale.order"].create({
             "partner_id": self.partner.id,
@@ -258,7 +280,7 @@ class TestSaleCapture(TestSaleCommon):
         changes = self._changes()
         self.assertEqual(len(changes), 1)
         self.assertEqual(
-            changes[0]["data"]["changes"], {"commitment_date": [None, "2030-01-15 10:00:00"]})
+            changes[0]["data"]["changes"], {"commitment_date": [None, "2030-01-15 10:00:00 UTC"]})
 
     def test_sql_error_in_capture_keeps_the_order(self):
         def broken_enqueue(outbox, envelope):
