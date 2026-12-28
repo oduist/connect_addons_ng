@@ -86,6 +86,22 @@ class TestWebhookAccess(ConnectCrmTestCommon):
         call.invalidate_recordset()
         self.assertFalse(call.lead)
 
+    def test_salesperson_links_only_readable_leads(self):
+        agent = new_test_user(
+            self.env, login='crm_sales_agent',
+            groups='base.group_user,connect.group_user,sales_team.group_sale_salesman')
+        own = self.Lead.create({'name': 'Own', 'user_id': agent.id})
+        other = self.Lead.create({'name': 'Other', 'user_id': self.salesperson.id})
+        call = self._create_call(answered_user=agent.id).with_user(agent)
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            call.lead = other.id
+        call.lead = own.id
+        self.assertEqual(call.lead, own)
+        call = self._create_call(answered_user=agent.id, caller='+380672939393').with_user(agent)
+        context = call.create_lead_button()['context']
+        lead = self.Lead.with_user(agent).with_context(**context).create({'name': 'From the button'})
+        self.assertEqual(call.lead, lead)
+
     def test_lead_is_unlinked_without_access_to_it(self):
         agent = new_test_user(
             self.env, login='crm_unlink_agent', groups='base.group_user,connect.group_user')
