@@ -28,6 +28,11 @@ INFOBIP_FAIL_MAP = {
     'CANCELLED': 'canceled',
 }
 
+INFOBIP_FINAL_STATES = dict(INFOBIP_FAIL_MAP, FINISHED='completed', FAILED='failed')
+
+# Infobip refuses a longer ring.
+MAX_CONNECT_TIMEOUT = 60
+
 
 class Channel(models.Model):
     """Infobip adapter of the shared channel ledger.
@@ -150,8 +155,11 @@ class Channel(models.Model):
                     channel.infobip_route_number or channel.infobip_route_user
                     or channel.infobip_dialog_id or channel.infobip_hangup_after_say):
                 return self.browse()
+            # A final event always counts. Without its Z, a time in whole
+            # seconds sorts before the fractions of the same second.
             if (ts and channel.infobip_last_event_ts
-                    and ts < channel.infobip_last_event_ts):
+                    and params['status'] not in CALL_END_STATUSES
+                    and ts.rstrip('Z') < channel.infobip_last_event_ts.rstrip('Z')):
                 debug(self, 'Dropping stale event for channel {}.'.format(
                     channel.id))
                 return self.browse()
@@ -188,13 +196,17 @@ class Channel(models.Model):
     def _infobip_lock(self):
         """Lock this leg before a REST action that must run once.
 
-        If another event changed the leg meanwhile, PostgreSQL refuses the
-        lock and Odoo replays the event before anything is dialed.
+        If someone changed the leg or its call meanwhile, PostgreSQL refuses
+        the lock and Odoo replays the event before anything is dialed.
         """
         self.ensure_one()
-        self.flush_recordset()
+        self.env.flush_all()
         self.env.cr.execute(
             'SELECT id FROM connect_channel WHERE id = %s FOR UPDATE', [self.id])
+        if self.call:
+            # The new leg updates the call after the dial.
+            self.env.cr.execute(
+                'SELECT id FROM connect_call WHERE id = %s FOR UPDATE', [self.call.id])
 
     # --- REST leg actions -------------------------------------------------
 
@@ -212,7 +224,7 @@ class Channel(models.Model):
         else:
             try:
                 self.env['connect.settings']._infobip_api_request(
-                    'POST', '/calls/1/calls/{}/answer'.format(self.sid))
+                    'POST', '/calls/1/calls/{}/answer'.format(self.sid), {})
             except Exception as e:
                 logger.warning('Answer failed for %s: %s', self.sid, e)
 
@@ -223,6 +235,7 @@ class Channel(models.Model):
         text = self.infobip_pending_say
         language = self.infobip_pending_say_language or 'en'
         self.infobip_pending_say = False
+        self._infobip_lock()
         try:
             self.env['connect.settings']._infobip_api_request(
                 'POST', '/calls/1/calls/{}/say'.format(self.sid),
@@ -236,9 +249,17 @@ class Channel(models.Model):
         self.ensure_one()
         try:
             self.env['connect.settings']._infobip_api_request(
-                'POST', '/calls/1/calls/{}/hangup'.format(self.sid))
+                'POST', '/calls/1/calls/{}/hangup'.format(self.sid), {})
         except Exception as e:
             logger.warning('Hangup failed for %s: %s', self.sid, e)
+
+    def _infobip_hangup_parent(self):
+        """The other party of a finished conversation must not stay on a
+        silent line: our dialogs do not hang up the parent."""
+        self.ensure_one()
+        parent = self.parent_channel
+        if parent and parent.status not in CALL_END_STATUSES:
+            parent._infobip_hangup()
 
     def _infobip_create_dialog(self, endpoint, from_, custom_data,
                                connect_timeout=45, record=False,
@@ -255,14 +276,19 @@ class Channel(models.Model):
         self._infobip_lock()
         Settings = self.env['connect.settings']
         cfg = Settings.sudo().get_param('infobip_calls_configuration_id')
+        request_from = from_
+        if endpoint.get('type') == 'PHONE':
+            # Infobip documents its phone numbers without the plus.
+            endpoint = dict(endpoint, phoneNumber=(endpoint.get('phoneNumber') or '').lstrip('+'))
+            request_from = (from_ or '').lstrip('+')
         custom_data = dict(custom_data or {})
         custom_data.setdefault('parent_sid', self.sid)
         custom_data.setdefault('technical_direction', 'outbound-dial')
         child_request = {
             'endpoint': endpoint,
-            'from': from_,
+            'from': request_from,
             'callsConfigurationId': cfg,
-            'connectTimeout': connect_timeout,
+            'connectTimeout': min(connect_timeout, MAX_CONNECT_TIMEOUT),
             'customData': custom_data,
         }
         call_duration_limit = int(
@@ -270,7 +296,13 @@ class Channel(models.Model):
         payload = {
             'parentCallId': self.sid,
             'childCallRequest': child_request,
+            # By default the end of the child also ends the parent. An
+            # unanswered caller must stay for the next step or the message.
+            'propagationOptions': {'childCallHangup': False},
         }
+        if self.technical_direction == 'inbound':
+            # Otherwise the caller hears silence while the user's phone rings.
+            payload['propagationOptions']['childCallRinging'] = True
         if call_duration_limit:
             # The limit belongs to the dialog, not to the child call.
             payload['maxDuration'] = call_duration_limit
@@ -287,7 +319,7 @@ class Channel(models.Model):
                 'sid': child_sid,
                 'technical_direction': custom_data['technical_direction'],
                 'caller': from_,
-                'called': called or endpoint.get('phoneNumber') or '',
+                'called': called or '',
                 'status': 'initiated',
                 'parent_sid': self.sid,
             }
@@ -310,10 +342,13 @@ class Channel(models.Model):
         self.write({'infobip_route_user': user.id, 'infobip_route_step': 0})
         self._infobip_ring_step()
 
-    def _infobip_has_next_step(self):
-        """Whether the routed user has a step after the current one."""
+    def _infobip_has_next_step(self, step_index=None):
+        """Whether the routed user has a step after the given one. The ring
+        may have moved on already when DIALOG_FAILED arrives first."""
         user = self.infobip_route_user
-        return bool(user) and self.infobip_route_step + 1 < self.env[
+        if step_index is None:
+            step_index = self.infobip_route_step
+        return bool(user) and step_index + 1 < self.env[
             'connect.infobip.user_callflow'].sudo().search_count(
                 [('user', '=', user.id)])
 
@@ -358,7 +393,8 @@ class Channel(models.Model):
         }
         if self.partner:
             custom_data['Partner'] = str(self.partner.id)
-            custom_data['CallerName'] = self.partner.name
+            # An address can have no name, and customData accepts only strings.
+            custom_data['CallerName'] = self.partner.display_name or ''
         elif self.caller_user:
             custom_data['CallerName'] = self.caller_user.name
         try:
@@ -526,18 +562,11 @@ class Channel(models.Model):
             ('create_date', '<', threshold),
         ], limit=20)
         for channel in stale:
-            data = {}
+            path = '/calls/1/calls/{}'.format(channel.sid)
             try:
-                data = Settings._infobip_api_request(
-                    'GET', '/calls/1/calls/{}'.format(channel.sid))
-                state = (data.get('state') or '').upper()
-                if state == 'FINISHED':
-                    status = 'completed'
-                elif state == 'FAILED':
-                    status = 'failed'
-                elif state in INFOBIP_FAIL_MAP:
-                    status = INFOBIP_FAIL_MAP[state]
-                else:
+                status = INFOBIP_FINAL_STATES.get(
+                    (Settings._infobip_api_request('GET', path).get('state') or '').upper())
+                if not status:
                     continue
             except Exception as e:
                 # Other errors can contain the call id, which can include 404.
@@ -548,6 +577,13 @@ class Channel(models.Model):
                     logger.warning(
                         'Stale check failed for %s: %s', channel.sid, e)
                     continue
+            data = {}
+            try:
+                # Only the history has the duration and outlives the call.
+                data = Settings._infobip_api_request('GET', path + '/history')
+                status = INFOBIP_FINAL_STATES.get((data.get('state') or '').upper(), status)
+            except Exception as e:
+                logger.info('No call history for %s: %s', channel.sid, e)
             updated = self.sudo().process_channel_event({
                 'sid': channel.sid,
                 'caller': channel.caller,
@@ -559,5 +595,7 @@ class Channel(models.Model):
                                 or channel.duration or 0),
             })
             self.env['connect.call'].process_call_event(updated)
+            if status == 'completed':
+                updated._infobip_hangup_parent()
             debug(self, 'Stale Infobip channel {} closed as {}.'.format(
                 channel.id, status))

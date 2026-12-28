@@ -31,11 +31,14 @@ the phone numbers match. Connect follows the last outgoing message on
 the same channel. If it has no linked record, Connect uses the destination
 your administrator configured for that number.
 
-A WhatsApp reply starts from the number the customer wrote to. Fill in every
-variable of a template before sending it.
+A WhatsApp reply starts from the number the customer wrote to. If that sender
+is no longer available, choose another one. Fill in every variable of a template
+before sending it.
 
 If a message was rejected, expired or could not be delivered, open it and
-select **Retry**. WhatsApp messages are sent again on WhatsApp.
+select **Retry**. WhatsApp messages are sent again on WhatsApp
+as free-form text. If the 24-hour window has closed, send an approved template
+instead.
 
 The **From** list shows Infobip numbers only when Infobip is selected. Reopen a
 draft if your provider changed and check the recipient and sender.

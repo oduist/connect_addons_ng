@@ -81,7 +81,8 @@ class Call(models.Model):
                 # The call has not failed while another step can still ring.
                 if (code.get('name')
                         and code['name'].upper() not in BENIGN_FAILURES
-                        and not channel.parent_channel._infobip_has_next_step()):
+                        and not channel.parent_channel._infobip_has_next_step(
+                            self._infobip_step_index(event))):
                     error_data = {
                         'error_code': code.get('name') or code.get('id'),
                         'error_message': code.get('description'),
@@ -89,6 +90,8 @@ class Call(models.Model):
             self.process_call_event(channel, error_data)
             if etype == 'CALL_ESTABLISHED':
                 channel._infobip_on_established()
+            elif etype == 'CALL_FINISHED':
+                channel._infobip_hangup_parent()
             elif etype == 'CALL_FAILED':
                 self._infobip_maybe_advance_parent(event, channel)
             return
@@ -145,6 +148,16 @@ class Call(models.Model):
         return {}
 
     @api.model
+    def _infobip_step_index(self, event):
+        """The ring step a child leg belongs to, or None."""
+        custom = (self.env['connect.channel']._infobip_event_call(event)
+                  .get('customData') or {})
+        try:
+            return int(custom.get('route_step'))
+        except (TypeError, ValueError):
+            return None
+
+    @api.model
     def _infobip_maybe_advance_parent(self, event, channel):
         """Advance the parent's ring machine when a routing child leg
         failed (no answer / busy / declined). A leg with a single
@@ -157,16 +170,8 @@ class Call(models.Model):
             if channel.status != 'canceled':
                 parent._infobip_bridge_failed()
             return
-        custom = (self.env['connect.channel']._infobip_event_call(event)
-                  .get('customData') or {})
-        step_index = None
-        if custom.get('route_step') not in (None, ''):
-            try:
-                step_index = int(custom['route_step'])
-            except (TypeError, ValueError):
-                step_index = None
         parent._infobip_advance_ring(
-            step_index=step_index,
+            step_index=self._infobip_step_index(event),
             dialog_id=channel.infobip_dialog_id or None,
         )
 
