@@ -229,6 +229,27 @@ class TestVonageMessage(VonageTestCommon):
                 self.assertEqual(self.env['connect.message'].search(
                     [('message_sid', '=', sid)]).to_number, '+15550002222')
 
+    def test_send_drops_the_trunk_zero(self):
+        with self.mock_vonage_client() as client:
+            client.messages.send.return_value.message_uuid = 'msg-trunk'
+            self.env['connect.message'].send(
+                '+44 (0)20 7946 0000', 'Body', outgoing_callerid='+15550001111')
+        self.assertEqual(client.messages.send.call_args.args[0].to, '442079460000')
+
+    def test_receipt_waits_for_the_sent_message(self):
+        with self.mock_vonage_client() as client:
+            client.messages.send.return_value.message_uuid = 'msg-lock'
+            self.env['connect.message'].send(
+                '+15550002222', 'Body', outgoing_callerid='+15550001111')
+        # The same key as _event_lock() in the webhook controller.
+        self.env.cr.execute("""
+            SELECT count(*) FROM pg_locks
+             WHERE locktype = 'advisory' AND pid = pg_backend_pid()
+               AND classid::bigint = hashtext('connect_vonage.webhook')::bigint & 4294967295
+               AND objid::bigint = hashtext('msg-lock')::bigint & 4294967295
+        """)
+        self.assertEqual(self.env.cr.fetchone()[0], 1)
+
     def test_send_checks_the_sender(self):
         plain = new_test_user(self.env, login='vonage_sms_plain')
         with self.mock_vonage_client() as client, patch.object(
@@ -275,6 +296,36 @@ class TestVonageMessage(VonageTestCommon):
             ('message_type', '=', 'sms')], order='id desc', limit=1)
         self.assertEqual(note.connect_message, message)
         self.assertNotIn('None', note.body)
+        self.assertIn('src="https://api.example.com/img.jpg"', note.body)
+
+    def test_links_in_the_chatter_stay_intact(self):
+        text = 'Pay at https://example.com/pay?id=5'
+        self.env['connect.message'].receive_vonage(
+            inbound_message(message_uuid='msg-link-in', text=text))
+        with self.mock_vonage_client() as client:
+            client.messages.send.return_value.message_uuid = 'msg-link-out'
+            self.env['connect.message'].send(
+                '+15550002222', text, res_id=self.partner.id,
+                res_model='res.partner', outgoing_callerid='+15550001111')
+        notes = self.env['mail.message'].search([
+            ('model', '=', 'res.partner'), ('res_id', '=', self.partner.id),
+            ('message_type', '=', 'sms')])
+        self.assertEqual(len(notes), 2)
+        for note in notes:
+            self.assertIn('href="https://example.com/pay?id=5"', note.body)
+
+    def test_reply_belongs_to_the_contact_written_to(self):
+        second = self.env['res.partner'].create({
+            'name': 'Same number', 'phone': self.partner.phone})
+        for contact in (self.partner, second):
+            self._outgoing('msg-to-%s' % contact.id, partner=contact.id,
+                           res_model='res.partner', res_id=contact.id)
+            # Both messages have the creation date of this transaction.
+            uuid = 'msg-reply-%s' % contact.id
+            self.env['connect.message'].receive_vonage(inbound_message(
+                message_uuid=uuid, context={'message_uuid': 'msg-to-%s' % contact.id}))
+            reply = self.env['connect.message'].search([('message_sid', '=', uuid)])
+            self.assertEqual((reply.partner, reply.res_id), (contact, contact.id))
 
     def test_receive_whatsapp_content(self):
         values = self.env['connect.message'].get_vonage_message_values

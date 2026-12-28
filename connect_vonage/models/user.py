@@ -16,7 +16,13 @@ from vonage_users import ListUsersFilter
 from vonage_users import User as VonageUser
 
 from odoo.addons.connect.models.settings import debug
-from .settings import format_connect_response, lock_vonage_webhook, to_e164, to_vonage_number
+from .settings import (
+    format_connect_response,
+    is_vonage_caller_number,
+    lock_vonage_webhook,
+    to_e164,
+    to_vonage_number,
+)
 from .channel import VONAGE_FAIL_STATUSES
 
 logger = logging.getLogger(__name__)
@@ -162,12 +168,18 @@ class User(models.Model):
     def create(self, vals_list):
         recs = super().create(vals_list)
         if not self.env.context.get('no_vonage_create'):
-            auto_sync = self.env['connect.settings'].sudo().get_param(
-                'vonage_auto_sync')
-            if auto_sync:
+            if self._vonage_can_create_users():
                 for rec in recs.filtered('vonage_username'):
                     rec._create_vonage_user()
         return recs
+
+    @api.model
+    def _vonage_can_create_users(self):
+        # Before the first sync there is no application to add users to.
+        # That sync creates them.
+        settings = self.env['connect.settings'].sudo()
+        return bool(settings.get_param('vonage_auto_sync')
+                    and settings.get_param('vonage_application_id'))
 
     def write(self, vals):
         if self.env.context.get('skip_sync'):
@@ -178,11 +190,7 @@ class User(models.Model):
                     raise ValidationError('Username cannot be changed!')
         res = super().write(vals)
         if vals.get('vonage_username') and not self.env.context.get('no_vonage_create'):
-            settings = self.env['connect.settings'].sudo()
-            # Before the first sync there is no application to add users to.
-            # That sync creates them.
-            if (settings.get_param('vonage_auto_sync')
-                    and settings.get_param('vonage_application_id')):
+            if self._vonage_can_create_users():
                 for rec in self.filtered(lambda r: not r.vonage_user_id):
                     rec._create_vonage_user()
         return res
@@ -233,7 +241,7 @@ class User(models.Model):
         # back to the default outgoing callerid for internal callers
         # without a usable number.
         digits = to_vonage_number(callerId or '')
-        if not digits or len(digits) <= 4:
+        if not is_vonage_caller_number(digits):
             default_number = self.env['connect.vonage.outgoing_callerid'].sudo().search(
                 [('is_default', '=', True)], limit=1)
             digits = to_vonage_number(default_number.number or '')
@@ -364,6 +372,8 @@ class User(models.Model):
         else:
             # The call is not logged yet. Render only the first step:
             # on_vonage_call_action() continues with the next one.
+            if not params.get('trigger') and self.greeting_message:
+                self.vonage_get_greeting_message(ncco)
             first_flow = self.env['connect.vonage.user_callflow'].sudo().search(
                 [('user', '=', self.id)], order='prio', limit=1)
             if first_flow:
@@ -467,6 +477,11 @@ class User(models.Model):
             return [{'action': 'talk', 'text': 'No destination. Goodbye!'}]
         dialed = re.sub(r'[\s().\-]', '', str(number))
         number = to_e164(dialed)
+        exten = self.env['connect.vonage.exten'].sudo().search(
+            [('number', 'in', [dialed, number])], limit=1)
+        if exten:
+            # A long extension is not a phone number.
+            number = exten.number
         channels = self.env['connect.channel'].sudo()
         sid = params.get('uuid')
         if not sid:
@@ -488,8 +503,6 @@ class User(models.Model):
             channel.write(channel_data)
         else:
             channels.create(dict(channel_data, sid=sid))
-        exten = self.env['connect.vonage.exten'].sudo().search(
-            [('number', 'in', [dialed, number])], limit=1)
         if exten:
             return exten.render(request=params)
         if user.vonage_outgoing_callerid:
