@@ -129,3 +129,27 @@ class TestCallActions(ConnectCrmTestCommon):
         lead = self._create_lead(partner_id=self.partner.id, mobile='+380672323234')
         lead._handle_partner_assignment(force_partner_id=self.partner.id)
         self.assertEqual(lead.mobile, '+380672323234')
+
+    def test_merge_into_a_shared_lead_keeps_routed_calls(self):
+        office = self.env['res.company'].create({'name': 'Merge office'})
+        self.salesperson.write({'company_ids': [(4, office.id)]})
+        self._set_autocreate_flags(auto_create_leads_for_in_calls=True)
+        call = self._create_call(routing_company_id=office.id)
+        shared = self._create_lead(
+            name='Web form', type='opportunity', phone=call.caller, user_id=False, company_id=False)
+        # A routed call never uses a shared lead, so it gets a second one.
+        call._match_call_records()
+        self.assertTrue(call._auto_create_lead())
+        merged = (shared + call.lead).merge_opportunity()
+        self.assertEqual(merged, shared)
+        self.assertEqual(merged.company_id, office)
+        self.assertEqual(call.lead, merged)
+
+    def test_merge_leaves_calls_of_another_company(self):
+        office = self.env['res.company'].create({'name': 'Other office'})
+        head = self._create_lead(
+            name='Head', type='opportunity', user_id=False, company_id=self.env.company.id)
+        tail = self._create_lead(name='Tail', user_id=False, company_id=office.id)
+        call = self._create_call(lead=tail.id, routing_company_id=office.id)
+        self.assertEqual((head + tail).merge_opportunity(), head)
+        self.assertFalse(call.lead)
