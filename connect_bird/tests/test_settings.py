@@ -168,6 +168,13 @@ class TestBirdSettings(BirdTestCommon):
         self.assertTrue(connected.exists())
         self.assertTrue(rented.has_capability('whatsapp'))
 
+    def test_number_is_found_by_name_and_number(self):
+        number = self._make_number('+15559201', name=False)
+        named = self._make_number('+15559202', name='Bird Shop')
+        Number = self.env['connect.bird.number']
+        self.assertEqual([row[0] for row in Number.name_search('5559201')], [number.id])
+        self.assertEqual([row[0] for row in Number.name_search('Bird Shop')], [named.id])
+
     def test_partial_number_sync_does_not_remove_senders(self):
         keep = self._make_number('+15559876', is_default=True)
         user = self._create_connect_user('bird_partial', bird_message_number=keep.id)
