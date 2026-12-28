@@ -43,7 +43,7 @@ only once, at creation.
 |---------|---------|
 | Access Key | The `bk_...` key from step 2 (stored masked) |
 | SMS Category | Content classification sent with outgoing SMS (default `transactional`) |
-| Agent Ring Timeout | How long Bird rings the agent phone on click-to-call |
+| Agent Ring Timeout | How long Bird rings the agent phone on click-to-call, 5 to 120 seconds |
 
 As a Connect administrator, click **SYNC BIRD ACCOUNT** to import numbers
 and SMS and WhatsApp templates. If any collection fails, Odoo shows
@@ -70,6 +70,9 @@ Click **SETUP WEBHOOKS**. Odoo registers one webhook endpoint pointing to
 `<your Odoo URL>/bird/webhook` and stores the signing secret Bird returns
 (it is issued exactly once). The registered endpoint is listed under
 *Bird → Configuration → Webhook Endpoints*.
+
+Click the button again when events stop arriving: Bird pauses an endpoint
+that keeps failing, and the setup resumes it.
 
 If the access key lacks the webhooks scope (403), register the endpoint
 manually in the Bird dashboard with the same URL and paste the `whsec_`
@@ -129,10 +132,10 @@ other provider (OpenAI key in core Connect settings).
 
 ## Troubleshooting
 
-- **401 in Bird webhook delivery logs** — signing secret mismatch: rotate
-  the secret in Bird and update the *Webhook Signing Key* field (or
-  delete the endpoint both in Bird and under *Webhook Endpoints* and re-run
-  **SETUP WEBHOOKS**).
+- **401 in Bird webhook delivery logs** — signing secret mismatch: clear
+  the *Webhook Signing Key* field, save and click **SETUP WEBHOOKS**. Odoo
+  requests a new secret for the same endpoint. If the endpoint was deleted in
+  Bird, delete it under *Webhook Endpoints* first.
 - **403 from the Bird API** — the access key lacks the scope for that
   product (sms/whatsapp/voice/numbers/webhooks): recreate the key with
   the full scope list.

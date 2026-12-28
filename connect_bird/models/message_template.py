@@ -90,9 +90,13 @@ class BirdMessageTemplate(models.Model):
                     product, item['id'], version_id)) or {}
         contents = version.get('languages') or {}
         if product == 'sms':
-            language = item.get('default_language')
-            content = contents.get(language) or next(iter(contents.values()), {})
-            yield dict(item, body=item.get('body') or content.get('text'),
+            # The default language of the list item belongs to the draft.
+            language = version.get('default_language') or item.get('default_language')
+            if contents and language not in contents:
+                language = next(iter(contents))
+            content = contents.get(language) or {}
+            yield dict(item, default_language=language,
+                       body=item.get('body') or content.get('text'),
                        variables=item.get('variables') or version.get('variables'))
         elif item.get('language') or 'available_languages' not in item:
             yield item
@@ -103,7 +107,25 @@ class BirdMessageTemplate(models.Model):
                     item, language=language,
                     status=(states.get(language) or {}).get('status') or item.get('status'),
                     components=(contents.get(language) or {}).get('components'),
-                    variables=version.get('variables'))
+                    variables=self._get_language_variables(
+                        version.get('variables'), contents, language))
+
+    @api.model
+    def _get_language_variables(self, variables, contents, language):
+        """Drop the variables that only other languages use.
+
+        A WhatsApp version lists the variables of all its languages together.
+        A value without a placeholder, such as a header file, is kept.
+        """
+        def uses(content, key):
+            # Parameter bindings can also read a variable in a {% %} tag.
+            return re.search(
+                r'{[{%][^{}]*\b' + re.escape(key) + r'\b[^{}]*[}%]}', json.dumps(content))
+
+        return [item for item in variables or []
+                if uses(contents.get(language), str(item.get('key')))
+                or not any(uses(content, str(item.get('key')))
+                           for content in contents.values())]
 
     @api.model
     def _map_remote_sms_template(self, item):
