@@ -89,6 +89,12 @@ class Partner(models.Model):
     def create_record_from_message(self, message, default_values=None):
         number = message.from_number
         partner = self.get_partner_by_number(number)
+        if not partner:
+            # Contacts of several companies share this number. Reuse the
+            # standalone contact created for an earlier message instead of
+            # adding a duplicate for every new one.
+            partner = self._find_partners_by_number(number).filtered(
+                lambda rec: not rec.parent_id and not rec.is_company)[:1]
         if partner:
             return partner
         vals = {
@@ -108,17 +114,26 @@ class Partner(models.Model):
 
     def _get_connect_user(self):
         for rec in self:
-            user = self.env['res.users'].sudo().search([('partner_id', '=', rec.id)])
-            rec.connect_user = user.connect_user
+            # Several users can share a contact.
+            users = self.env['res.users'].sudo().search([('partner_id', '=', rec.id)])
+            rec.connect_user = users.connect_user[:1]
 
     @api.model_create_multi
     def create(self, vals_list):
+        call = self.env['connect.call']
+        if self.env.context.get('connect_call_id'):
+            # The context comes from the client: only link a call the user can see.
+            call = call.browse(self.env.context['connect_call_id']).exists()
+            if call and not compat.has_access(call, 'read'):
+                call = call.browse()
+        previous = call.sudo().partner
         res = super().create(vals_list)
         try:
-            if self.env.context.get('connect_call_id'):
-                call = self.env['connect.call'].sudo().browse(
-                    self.env.context['connect_call_id'])
-                call.partner = res[0]
+            # The context also reaches contacts created later from the same form.
+            # Keep an assigned contact, except a company created for this contact.
+            if call and res and (not previous or previous == res[0].parent_id):
+                # Users who can read the call but not write it may still link it.
+                call.sudo().partner = res[0]
         except Exception as e:
             logger.exception(e)
         # NB: no registry.clear_cache() here. There is no ormcache keyed on
@@ -139,13 +154,17 @@ class Partner(models.Model):
                 number = phonenumbers.format_number(
                     phone_nbr, phonenumbers.PhoneNumberFormat.E164)
         except phonenumbers.phonenumberutil.NumberParseException:
-            number = '+{}'.format(strip_number(number))
+            stripped = strip_number(number)
+            # Keep empty values and text such as "anonymous" or "n/a" as they are.
+            if stripped and re.search(r'\d', stripped) and not re.search(r'[^\W\d_]', stripped):
+                number = '+{}'.format(stripped)
         except Exception as e:
             logger.warning('Normalize phone error: %s', e)
         return number
 
     @api.model
-    def get_partner_by_number(self, number):
+    def _find_partners_by_number(self, number):
+        """Return every contact with this number."""
         # Odoo refuses to search for fewer than three characters. A short
         # extension or caller ID belongs to no contact and must not stop a call.
         if len((number or '').strip()) < 3:
@@ -158,6 +177,11 @@ class Partner(models.Model):
                 found = self.sudo().search([('phone_mobile_search', operation, normalized)])
             if not found and normalized and 'phone_sanitized' in self._fields:
                 found = self.sudo().search([('phone_sanitized', operation, normalized)])
+        return found
+
+    @api.model
+    def get_partner_by_number(self, number):
+        found = self._find_partners_by_number(number)
         debug(self, '{} belongs to partners: {}'.format(
             number, found.mapped('id')
         ))
@@ -218,15 +242,12 @@ class Partner(models.Model):
                     [('partner', '=', rec.id)]
                 )
 
-    def _phone_format(self, number=None, country=None, company=None, force_format='E164', **kwargs):
-        version_info = release.version_info
-        if version_info[0] < 16:
-            return super(Partner, self)._phone_format(number, country=country, company=company)
-        elif version_info[0] == 16:
-            return super(Partner, self)._phone_format(number, country=country, company=company, force_format=force_format)
-        else:
-            fname = kwargs.get('fname', False)
-            return super(Partner, self)._phone_format(fname=fname, number=number, country=country, force_format=force_format)
+    def _phone_format(self, number=None, country=None, company=None, force_format=None, **kwargs):
+        # Odoo 15 accepts no output format and always returns the international one.
+        res = super()._phone_format(number, country=country, company=company)
+        if force_format == 'E164' and res:
+            return format_number(self, res)
+        return res
 
     @api.model
     def api_get_partner(self, number):

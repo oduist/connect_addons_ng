@@ -17,6 +17,9 @@ ORIGINATE_ORIGIN_TTL = timedelta(minutes=10)
 # Numbers are compared on their trailing digits, so a missing country code or
 # formatting on either side does not prevent the match.
 ORIGINATE_MATCH_DIGITS = 9
+# National numbers can be shorter than that (8 digits in Denmark or Norway).
+# Anything below this length is an extension and must match exactly.
+ORIGINATE_MIN_SUFFIX_DIGITS = 7
 
 
 class User(models.Model):
@@ -210,8 +213,10 @@ class User(models.Model):
                 term = ['&', ('id', 'not in', list(hidden[field]))] + term
             terms.append(term)
         domain = ['|'] * (len(terms) - 1) + [part for term in terms for part in term]
+        # Withheld rows are dropped below, so they must not use up the limit.
         records = self.sudo().search_read(
-            domain, ['id', 'name', 'user'] + number_fields, order='name asc', limit=limit)
+            domain, ['id', 'name', 'user'] + number_fields, order='name asc',
+            limit=None if hidden else limit)
         visible = []
         for row in records:
             restricted = False
@@ -221,7 +226,7 @@ class User(models.Model):
                     restricted = True
             if not restricted or any(row.get(field) for field in number_fields):
                 visible.append(row)
-        return visible
+        return visible[:limit]
 
     @api.model
     def get_user_by_exten_number(self, search_query):
@@ -229,7 +234,8 @@ class User(models.Model):
         if not any([has_group('connect.group_user'), has_group('connect.group_admin')]):
             raise ValidationError('Only Connect users can search other Connect users!')
         number_fields = self._pbx_number_fields()
-        if not number_fields:
+        # An empty number would match every user without an extension.
+        if not number_fields or not search_query:
             return False
         user = self._directory_read(number_fields, search_query, limit=1, exact=True)
         if not user:
@@ -304,6 +310,17 @@ class User(models.Model):
     def _originate_digits(self, number):
         return re.sub(r'\D', '', number or '')[-ORIGINATE_MATCH_DIGITS:]
 
+    @api.model
+    def _same_originate_number(self, first, second):
+        """Compare two _originate_digits() values, one of which may lack the
+        country code."""
+        if not first or not second:
+            return False
+        if first == second:
+            return True
+        short, long = sorted((first, second), key=len)
+        return len(short) >= ORIGINATE_MIN_SUFFIX_DIGITS and long.endswith(short)
+
     def _pop_originate_origin(self, number):
         """Return {'model', 'res_id'} if the pending origin belongs to a call
         to ``number`` started recently, and clear it."""
@@ -319,8 +336,8 @@ class User(models.Model):
         if fields.Datetime.now() - started > ORIGINATE_ORIGIN_TTL:
             self._set_originate_origin(None)
             return None
-        digits = self._originate_digits(number)
-        if not digits or digits != pending.get('number'):
+        if not self._same_originate_number(
+                self._originate_digits(number), pending.get('number')):
             return None
         self._set_originate_origin(None)
         return {'model': pending.get('model'), 'res_id': pending.get('res_id')}

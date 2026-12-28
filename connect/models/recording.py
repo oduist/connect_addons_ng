@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 import requests
 from markupsafe import escape
+from psycopg2 import DatabaseError
 from psycopg2.errors import SerializationFailure
 from odoo import fields, models, api, release, SUPERUSER_ID
 from odoo.exceptions import ValidationError
@@ -20,6 +21,9 @@ logger = logging.getLogger(__name__)
 # every linked chatter as noise.
 MIN_SUMMARY_WORDS = 8
 TIMESTAMP_RE = re.compile(r'\b\d{1,2}:\d{2}:\d{2}\b')
+# Chinese and Japanese are written without spaces between words. Count about
+# two characters as one word there instead of one word per phrase.
+UNSPACED_RE = re.compile('[\\u3040-\\u30ff\\u3400-\\u4dbf\\u4e00-\\u9fff]')
 
 
 class Recording(models.Model):
@@ -78,7 +82,8 @@ class Recording(models.Model):
     def _compute_users(self):
         for rec in self:
             users = rec.caller_user | rec.called_user
-            if rec.call:
+            # A recording can be visible to someone who may not read its call.
+            if rec.call and compat.has_access(rec.call, 'read'):
                 users |= (
                     rec.call.caller_user
                     | rec.call.called_users
@@ -244,8 +249,10 @@ class Recording(models.Model):
     @api.model
     def _is_summarizable(self, transcript):
         """True when the transcript has enough words to summarize."""
-        words = re.findall(r'\w+', TIMESTAMP_RE.sub(' ', transcript or ''))
-        return len(words) >= MIN_SUMMARY_WORDS
+        text = TIMESTAMP_RE.sub(' ', transcript or '')
+        words = len(re.findall(r'\w+', UNSPACED_RE.sub(' ', text)))
+        words += len(UNSPACED_RE.findall(text)) // 2
+        return words >= MIN_SUMMARY_WORDS
 
     def _check_transcription_access(self):
         self.ensure_one()
@@ -435,26 +442,40 @@ class Recording(models.Model):
         blocks a provider webhook. Each recording is committed
         independently so one failure does not roll back the batch.
         """
-        pending = self.search([('transcription_pending', '=', True)], limit=limit)
+        pending = self.search([('transcription_pending', '=', True)], order='id', limit=limit)
         for rec in pending:
             try:
-                if not rec.transcript or rec._summary_only():
-                    rec.get_transcript(fail_silently=True)
+                try:
+                    if not rec.transcript or rec._summary_only():
+                        rec.get_transcript(fail_silently=True)
+                except DatabaseError:
+                    raise
+                except Exception:
+                    # Keep results written before the error, such as a transcript
+                    # whose audio could not be removed.
+                    logger.exception('Cron transcript error for recording %s', rec.id)
+                # Clear the flag whether or not it succeeded: transcribe_recording
+                # records the transcript or the error, and a single attempt
+                # matches the previous inline behaviour while avoiding an
+                # unbounded retry loop. The commit is safe here: the cron owns
+                # its own transaction, unlike create(). It also flushes pending
+                # writes, so a conflict may surface only at this point.
+                if rec.exists():
+                    rec.transcription_pending = False
+                self.env.cr.commit()
             except SerializationFailure:
                 # A provider webhook can supply a summary while the cron is
                 # generating one. Preserve that write and let the queue retry.
                 self.env.cr.rollback()
                 continue
-            except Exception:
+            except DatabaseError:
                 logger.exception('Cron transcript error for recording %s', rec.id)
-            # Clear the flag whether or not it succeeded: transcribe_recording
-            # records the transcript or the error, and a single attempt
-            # matches the previous inline behaviour while avoiding an
-            # unbounded retry loop. The commit is safe here — the cron owns
-            # its own transaction, unlike create().
-            if rec.exists():
-                rec.transcription_pending = False
-            self.env.cr.commit()
+                # The transaction is aborted. Discard it, or clearing the flag
+                # fails too and the queue never advances.
+                self.env.cr.rollback()
+                if rec.exists():
+                    rec.transcription_pending = False
+                self.env.cr.commit()
 
     @api.depends('duration')
     def _get_duration_human(self):
