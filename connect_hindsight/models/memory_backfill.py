@@ -60,7 +60,10 @@ class MemoryBackfill(models.Model):
         # Sudo: jobs are admin-only and cover all partners. Without it
         # mail.message drops unreadable rows after applying the limit, and a
         # short batch would end the job early.
-        messages = self.env["mail.message"].sudo().search(
+        # Dates mean days of the user who started the job. The cron user has
+        # another time zone and would cut the last day short.
+        messages = self.env["mail.message"].sudo().with_context(
+            tz=self.sudo().create_uid.tz).search(
             self._message_domain() + [("id", ">", self.last_message_id)],
             order="id asc", limit=self.batch_size)
         if not messages:
