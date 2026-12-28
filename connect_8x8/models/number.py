@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 import logging
+import re
 
 from odoo import fields, models, api
+from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import debug
 
@@ -41,8 +43,17 @@ class Number(models.Model):
     is_ignored = fields.Boolean('Ignored')
     sid = fields.Char(help='8x8 reference ID of the virtual number.')
 
+    @api.constrains('phone_number')
+    def _check_phone_number(self):
+        # Calls are routed by the exact E.164 number.
+        for rec in self:
+            if not re.match(r'^\+[0-9]+$', rec.phone_number or ''):
+                raise ValidationError(
+                    'Number must be in E.164 form: a + followed by digits only.')
+
     def write(self, vals):
         if 'destination' in vals:
+            vals = dict(vals)
             for field in ['user', 'callflow', 'script']:
                 if field != vals['destination']:
                     vals.update({field: None})
@@ -86,6 +97,7 @@ class Number(models.Model):
                 title='8x8 Sync', warning=True, sticky=True, message=message)
         return True
 
+    @api.private
     def render(self, request=None, params=None):
         self.ensure_one()
         if self.destination == 'script' and self.script:
@@ -99,6 +111,7 @@ class Number(models.Model):
         flow.hangup()
         return flow
 
+    @api.private
     @api.model
     def route_call(self, request, params=None):
         """Callflow for a call arriving on one of our numbers."""

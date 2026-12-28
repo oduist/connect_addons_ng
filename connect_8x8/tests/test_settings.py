@@ -1,7 +1,11 @@
 # -*- coding: utf-8 -*-
 from unittest.mock import patch
 
+from lxml import etree
+
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
+from odoo.tools.safe_eval import safe_eval
 
 from odoo.addons.connect_8x8.models.settings import Settings
 
@@ -105,3 +109,86 @@ class TestEightX8Settings(EightX8TestCommon):
                     'POST', 'callflows', payload={})
         self.assertIn('MakeCall', str(ctx.exception))
         self.assertNotIn('test-api-key', str(ctx.exception))
+
+    def test_api_key_can_be_removed_and_ignores_its_placeholder(self):
+        settings = self.env['connect.settings'].sudo().search([], limit=1)
+        settings.write({'display_eightx8_api_key': 'secret-key'})
+        settings.write({'display_eightx8_api_key': '*' * 10})
+        self.assertEqual(settings.eightx8_api_key, 'secret-key')
+        settings.write({'display_eightx8_api_key': False})
+        self.assertFalse(settings.eightx8_api_key)
+
+    def test_secrets_stay_out_of_reach_of_employees(self):
+        employee = self._create_connect_user('eightx8_no_secrets').user
+        settings = self.env['connect.settings'].with_user(employee)
+        self.assertFalse(settings.get_param('eightx8_voice_action_url'))
+        for name in ('eightx8_api_request', 'eightx8_voice_request',
+                     'eightx8_sms_request', 'get_eightx8_webhook_url'):
+            self.assertTrue(getattr(settings, name)._api_private, name)
+        with self.assertRaises(AccessError):
+            settings.eightx8_sync()
+
+    def test_unexpected_number_list_keeps_the_numbers(self):
+        number = self.env['connect.8x8.number'].create({
+            'phone_number': '+15550000003', 'sid': 'kept'})
+        with patch.object(Settings, 'eightx8_voice_request', autospec=True,
+                          return_value={}):
+            with self.assertRaises(ValidationError):
+                self.env['connect.8x8.number'].sync()
+        self.assertTrue(number.exists())
+
+    def test_released_number_removes_its_message_configuration(self):
+        number = self.env['connect.8x8.number'].create({
+            'phone_number': '+15550000004', 'sid': 'released'})
+        config = self.env['connect.8x8.message_configuration'].create({
+            'number': number.id})
+        with patch.object(Settings, 'eightx8_voice_request', autospec=True,
+                          return_value={'numbers': []}):
+            self.env['connect.8x8.number'].sync()
+        self.assertFalse(number.exists())
+        self.assertFalse(config.exists())
+
+    def test_sync_keeps_callerid_names_and_moves_the_default(self):
+        CallerID = self.env['connect.8x8.outgoing_callerid']
+        CallerID.search([]).unlink()
+        CallerID.create({
+            'number': '+15550000005', 'friendly_name': 'Released',
+            'sid': 'released', 'is_default': True})
+        kept = CallerID.create({
+            'number': '+15550000006', 'friendly_name': 'Head office', 'sid': 'kept'})
+        self.assertEqual(kept.name, '+15550000006 "Head office"')
+        with patch.object(
+                Settings, 'eightx8_voice_request', autospec=True,
+                return_value={'numbers': [
+                    {'msisdn': '+15550000006', 'referenceId': 'kept'}]}):
+            CallerID.sync()
+        self.assertEqual(kept.friendly_name, 'Head office')
+        self.assertEqual(CallerID.get_default(), kept)
+
+    def test_required_settings_have_a_database_default(self):
+        self.env.cr.execute("""
+            SELECT count(*) FROM information_schema.columns
+             WHERE table_schema = current_schema()
+               AND table_name = 'connect_settings' AND column_default IS NOT NULL
+               AND column_name IN ('eightx8_system_voice', 'eightx8_bridge_callerid')
+        """)
+        self.assertEqual(self.env.cr.fetchone()[0], 2)
+
+    def test_user_form_does_not_require_an_8x8_phone(self):
+        view = self.env.ref('connect_8x8.view_connect_user_form_8x8')
+        node = etree.fromstring(view.arch).find(
+            ".//field[@name='eightx8_phone_number']")
+        self.assertIsNotNone(node)
+        self.assertFalse(node.get('required'))
+        self.assertNotIn('required', node.get('attrs') or '')
+
+    def test_menu_prompt_is_required_on_every_node(self):
+        # The Odoo 16 web client keeps the modifiers of the last node only.
+        view = self.env.ref('connect_8x8.view_8x8_callflow_form')
+        nodes = etree.fromstring(view.arch).findall(
+            ".//field[@name='prompt_message']")
+        self.assertEqual(len(nodes), 2)
+        for node in nodes:
+            self.assertEqual(
+                safe_eval(node.get('attrs') or '{}').get('required'),
+                [('gather_input', '!=', False)])
