@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Vonage',
-    'version': '20.0.1.1.6',
+    'version': '20.0.1.1.7',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',

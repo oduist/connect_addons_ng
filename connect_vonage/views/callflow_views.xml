@@ -19,7 +19,7 @@
                 <sheet>
                     <div class="oe_button_box" name="button_box">
                         <button name="create_extension" type="object"
-                                class="oe_stat_button" icon="fa-phone"
+                                class="oe_stat_button" icon="phone"
                                 string="Extension"/>
                     </div>
                     <group>

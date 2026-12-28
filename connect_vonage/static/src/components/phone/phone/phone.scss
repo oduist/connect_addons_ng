@@ -47,7 +47,7 @@
       cursor: default;
     }
 
-    .fa {
+    .oi {
       margin-top: 2px;
     }
 
@@ -152,7 +152,7 @@
             border: none;
             background: transparent;
 
-            .fa {
+            .oi, [class*="icon-"] {
               font-size: 25px;
             }
           }
@@ -274,7 +274,7 @@
       border: none;
       background: transparent;
 
-      .fa {
+      .oi, [class*="icon-"] {
         font-size: 30px;
       }
     }

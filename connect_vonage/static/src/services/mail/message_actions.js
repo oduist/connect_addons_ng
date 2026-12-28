@@ -5,40 +5,46 @@ import {registry} from "@web/core/registry"
 
 export const messageActionsRegistry = registry.category("mail.message/actions")
 
+// Odoo passes the action parameters, where `action` is the menu item.
+function record(params) {
+    return params.message ?? params.props?.message
+}
+
+async function reply(params) {
+    const {orm, notification, action} = (params.owner ?? params).env.services
+    const message = record(params)
+    const numbers = await orm.call("mail.message", "get_message_numbers", [message.id])
+
+    if (!numbers) {
+        notification.add(_t("You can't reply to this message!"), {type: "danger"})
+        return
+    }
+
+    return action.doAction({
+        type: "ir.actions.act_window",
+        target: "new",
+        name: _t("Send Message"),
+        res_model: "sms.composer",
+        views: [[false, "form"]],
+        context: {
+            default_res_model: message.thread?.model ?? message.model,
+            default_res_id: message.thread?.id ?? message.res_id,
+            default_number_field_name: message.record_name,
+            default_recipient_single_number_itf: numbers.from_number,
+            default_recipient_single_number: numbers.from_number,
+            default_vonage_callerid: numbers.to_number,
+            default_composition_mode: "comment",
+        },
+    })
+}
+
 messageActionsRegistry
     .add("vonage-sms-reply", {
-        condition: (component) =>
-            component.message.message_type === "sms",
-        icon: "fa fa-mail-reply",
+        condition: (params) => record(params)?.message_type === "sms",
+        icon: "reply",
         title: _t("SMS Reply"),
-        onClick: async (component) => {
-            const orm = component.message.Model.env.services.orm
-            const numbers = await orm.call("mail.message", 'get_message_numbers', [component.message.id])
-
-            if (!numbers) {
-                const notification = component.message.Model.env.services.notification
-                notification.add(_t("You can't replay to this message!"), {type: 'danger'})
-                return
-            }
-
-            component.action.doAction(
-                {
-                    type: "ir.actions.act_window",
-                    target: "new",
-                    name: _t("Send Message"),
-                    res_model: "sms.composer",
-                    views: [[false, "form"]],
-                    context: {
-                        default_res_model: component.message.model,
-                        default_res_id: component.message.res_id,
-                        default_number_field_name: component.message.record_name,
-                        default_recipient_single_number_itf: numbers.from_number,
-                        default_recipient_single_number: numbers.from_number,
-                        default_vonage_callerid: numbers.to_number,
-                        default_composition_mode: "comment",
-                    },
-                },
-            )
-        },
+        name: _t("SMS Reply"),
+        onClick: reply,
+        onSelected: reply,
         sequence: 120,
     })
