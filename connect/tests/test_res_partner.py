@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from odoo.exceptions import UserError
 from odoo.tests import new_test_user, tagged
 
@@ -35,6 +37,15 @@ class TestResPartner(ConnectTestCommon):
         result = self.env['res.partner'].api_get_partner('+19999999999')
         self.assertFalse(result['id'])
         self.assertEqual(result['name'], 'Unknown')
+
+    def test_api_get_partner_hides_unreadable_contact(self):
+        """A portal user cannot turn a phone number into a customer name."""
+        result = self.env['res.partner'].with_user(
+            self.portal_user).api_get_partner('+15551234567')
+        self.assertEqual(result, {'id': False, 'name': 'Unknown'})
+        result = self.env['res.partner'].with_user(
+            self.basic_user).api_get_partner('+15551234567')
+        self.assertEqual(result['id'], self.partner.id)
 
     def test_connect_calls_count_no_calls(self):
         """Test connect_calls_count is 0 with no calls."""
@@ -135,6 +146,13 @@ class TestResPartner(ConnectTestCommon):
         for value in ('', 'anonymous', 'n/a'):
             with self.subTest(value=value):
                 self.assertEqual(self.env['res.partner']._normalize_phone(value), value)
+
+    def test_normalize_phone_without_country(self):
+        partners = self.env['res.partner']
+        with patch.object(type(partners), '_get_country', return_value=None):
+            self.assertEqual(partners._normalize_phone('044 668 18 00'), '044 668 18 00')
+            self.assertEqual(partners._normalize_phone('0041 44 668 18 00'), '+41446681800')
+            self.assertEqual(partners._normalize_phone('41446681800'), '+41446681800')
 
     def test_phone_format_keeps_native_options(self):
         self.partner.phone = '+41313808316'
