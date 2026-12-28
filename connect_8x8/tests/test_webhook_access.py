@@ -101,3 +101,28 @@ class TestEightX8WebhookRoutes(HttpCase):
             '/8x8/webhook/sms/inbound?token=route-token', data='nope',
             headers={'Content-Type': 'application/json'})
         self.assertEqual(response.status_code, 400)
+
+    def test_malformed_basic_header_is_unauthorized(self):
+        response = self._post(
+            '/8x8/webhook/voice/status', {'payload': {}},
+            headers={'Authorization': b'Basic \xe9'})
+        self.assertEqual(response.status_code, 401)
+
+    def test_action_and_status_of_a_leg_log_one_call(self):
+        event = {'payload': {
+            'callId': 'call-lock', 'sessionId': 'session-lock',
+            'callStatus': 'CALL_RECEIVED', 'callDirection': 'INBOUND',
+            'source': '+15550009999', 'destination': '+15550000000'}}
+        for endpoint in ('action', 'status'):
+            response = self._post(
+                '/8x8/webhook/voice/{}?token=route-token'.format(endpoint), event)
+            self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.env['connect.channel'].search_count(
+            [('eightx8_session_id', '=', 'session-lock')]), 1)
+        # Every request releases the lock of its session.
+        self.env.cr.execute("""
+            SELECT count(*) FROM pg_locks
+             WHERE locktype = 'advisory' AND pid = pg_backend_pid()
+               AND objid::bigint = hashtext('session-lock')::bigint & 4294967295
+        """)
+        self.assertEqual(self.env.cr.fetchone()[0], 0)

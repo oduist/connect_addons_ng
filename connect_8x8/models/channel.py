@@ -5,6 +5,7 @@ from markupsafe import escape
 
 from odoo import fields, models, api, release
 
+from odoo.addons.connect.models.channel import CALL_END_STATUSES
 from odoo.addons.connect.models.settings import debug
 
 from .utils import format_eightx8_debug_payload, to_e164
@@ -51,13 +52,49 @@ class Channel(models.Model):
             [('eightx8_session_id', '=', session_id)], order='id asc')
 
     @api.model
-    def _eightx8_adopt_session_channel(self, session_id, call_id):
+    def _eightx8_session_root(self, session_id):
+        """The first leg of the session, which the others are bridged to."""
+        channels = self._eightx8_session_channels(session_id)
+        return channels.filtered(lambda leg: not leg.parent_channel)[:1] or channels[:1]
+
+    @api.model
+    def _eightx8_merge_early_leg(self, session_id):
+        """Join the agent leg of a click-to-call logged by a webhook that
+        arrived before originate_call() committed its placeholder."""
+        placeholder = self.sudo().search(
+            [('sid', '=', session_id)], limit=1) if session_id else self.browse()
+        if not placeholder:
+            return
+        legs = self._eightx8_session_channels(session_id) - placeholder
+        early = legs.filtered(
+            lambda leg: leg.technical_direction == 'outbound-api'
+            and leg.to == placeholder.to)[:1]
+        if not early:
+            return
+        call = early.call
+        values = {
+            'sid': early.sid, 'status': early.status, 'duration': early.duration}
+        (legs - early).write({
+            'parent_channel': placeholder.id, 'call': placeholder.call.id})
+        early.unlink()
+        placeholder.write(values)
+        if call and call != placeholder.call and not call.channels:
+            call.unlink()
+
+    @api.model
+    def _eightx8_adopt_session_channel(self, session_id, call_id, destination=None):
         """Rename the placeholder leg created by originate_call (sid =
         session id) to the real call-leg id announced by the first webhook.
         """
         placeholder = self.sudo().search(
             [('sid', '=', session_id)], limit=1)
+        if placeholder and destination and destination != placeholder.to \
+                and destination == placeholder.called:
+            # The event of the second leg overtook the one of the agent.
+            return self.browse()
         if placeholder:
+            self.sudo().search([('parent_sid', '=', session_id)]).write(
+                {'parent_sid': call_id})
             placeholder.write({'sid': call_id})
             debug(self, 'Channel {} adopted call id {}.'.format(
                 placeholder.id, call_id))
@@ -87,6 +124,7 @@ class Channel(models.Model):
 
     # -- webhook adapters --------------------------------------------------
 
+    @api.private
     @api.model
     def on_eightx8_call_status(self, payload, event_type='CALL_STATUS'):
         """8x8 VCA/VCS adapter: map the payload and delegate to core."""
@@ -105,6 +143,9 @@ class Channel(models.Model):
         """Status of a leg that just disconnected before the summary says
         how it ended: a leg that was never connected did not complete.
         ``callDuration`` counts connected seconds only."""
+        if existing and existing.status in CALL_END_STATUSES:
+            # The session summary overtook this event and is more precise.
+            return existing.status
         if duration or (existing and existing.status in ANSWERED_STATUSES):
             return 'completed'
         return 'canceled' if direction == 'inbound' else 'no-answer'
@@ -114,12 +155,14 @@ class Channel(models.Model):
         call_id = payload.get('callId')
         session_id = payload.get('sessionId')
         if not call_id:
-            logger.warning('8x8 voice event without callId: %s', payload)
+            logger.warning('8x8 voice event without callId.')
             return None
+        self._eightx8_merge_early_leg(session_id)
         existing = self.sudo().search([('sid', '=', call_id)], limit=1)
-        session_channels = self._eightx8_session_channels(session_id)
+        root = self._eightx8_session_root(session_id)
         if not existing and session_id:
-            existing = self._eightx8_adopt_session_channel(session_id, call_id)
+            existing = self._eightx8_adopt_session_channel(
+                session_id, call_id, to_e164(payload.get('destination')))
         source = to_e164(payload.get('source')) or (existing.caller if existing else '')
         destination = to_e164(payload.get('destination')) or (existing.called if existing else '')
         inbound = (payload.get('callDirection') or '').upper() == 'INBOUND'
@@ -127,7 +170,7 @@ class Channel(models.Model):
             direction = existing.technical_direction
         elif inbound:
             direction = 'inbound'
-        elif session_channels:
+        elif root:
             direction = 'outbound-dial'
         else:
             direction = 'outbound-api'
@@ -140,6 +183,10 @@ class Channel(models.Model):
         else:
             status = VCS_STATUS_MAP.get(call_status) or (
                 existing.status if existing else 'initiated')
+            if existing and existing.status == 'in-progress' \
+                    and status in ('initiated', 'ringing'):
+                # A late event must not undo the answer.
+                status = existing.status
         data = {
             'sid': call_id,
             'caller': source,
@@ -150,9 +197,9 @@ class Channel(models.Model):
             'duration': duration,
             'call_type': 'phone',
         }
-        if not existing and session_channels:
+        if not existing and root:
             # A bridged leg: child of the first leg of the session.
-            data['parent_sid'] = session_channels[0].sid
+            data['parent_sid'] = root.sid
         if not existing and direction == 'outbound-dial':
             user = self.env['connect.user'].sudo().get_user_by_eightx8_number(
                 destination)
@@ -160,15 +207,18 @@ class Channel(models.Model):
                 data['called_pbx_user_id'] = user.id
         return data
 
+    @api.private
     @api.model
     def on_eightx8_session_leg(self, session_id, leg, first_sid=None):
         """Apply one leg of a Voice Session Summary to the ledger."""
         call_id = leg.get('callId')
         if not call_id:
             return self.browse()
+        self._eightx8_merge_early_leg(session_id)
         existing = self.sudo().search([('sid', '=', call_id)], limit=1)
         if not existing and session_id:
-            existing = self._eightx8_adopt_session_channel(session_id, call_id)
+            existing = self._eightx8_adopt_session_channel(
+                session_id, call_id, to_e164(leg.get('destination')))
         inbound = (leg.get('callDirection') or '').upper() == 'INBOUND'
         source = to_e164(leg.get('source')) or (existing.caller if existing else '')
         destination = to_e164(leg.get('destination')) or (existing.called if existing else '')
@@ -204,6 +254,7 @@ class Channel(models.Model):
             channel.write({'eightx8_session_id': session_id})
         return channel
 
+    @api.private
     def eightx8_connect_notify(self, title='Connect', sticky=False,
                                warning=False):
         """Notify the called user about an incoming call ringing their
@@ -212,22 +263,26 @@ class Channel(models.Model):
         self.ensure_one()
         if not self.called_user:
             return False
-        caller = escape(self.caller or '')
+        # The bridged leg shows our own number. The first leg knows who calls.
+        origin = self.parent_channel or self
+        internal = origin.caller_user
+        partner = self.env['res.partner'] if internal else origin.partner
+        caller = escape((internal.name if internal else origin.caller) or '')
         caller_avatar = '/web/static/img/placeholder.png'
-        if self.partner:
+        if partner:
             caller = """
                 <p class="text-center"><strong>Partner:</strong>
                 <a href='/web#id={}&model={}&view_type=form'>
                     {}
                 </a>
                 </p>
-            """.format(self.partner.id, 'res.partner',
-                       escape(self.partner.name or ''))
+            """.format(partner.id, 'res.partner',
+                       escape(partner.name or ''))
             caller_avatar = '/web/image/res.partner/{}/image_1024'.format(
-                self.partner.id)
-        elif self.caller_user:
+                partner.id)
+        elif internal:
             caller_avatar = '/web/image/res.users/{}/image_1024'.format(
-                self.caller_user.id)
+                internal.id)
         message = """
         <div class="d-flex align-items-center justify-content-center">
             <div>

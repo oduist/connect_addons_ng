@@ -40,7 +40,15 @@ class SendSMS(models.TransientModel):
         if self.env['connect.settings']._get_message_provider() != '8x8':
             return super()._action_send_sms()
         self.env['connect.message']._check_composer_provider(self, '8x8')
-        number = composer_recipient(self)
+        if self.composition_mode == 'numbers':
+            # The web phone edits numbers, not the document recipient.
+            number = self.sanitized_numbers
+        elif self.composition_mode == 'comment':
+            number = composer_recipient(self)
+        else:
+            number = None
+        if self.composition_mode == 'mass' or ',' in (number or ''):
+            raise UserError('Choose one recipient for an 8x8 message.')
         if not number:
             raise UserError('Enter a valid recipient number before sending.')
         self.env['connect.message'].send(

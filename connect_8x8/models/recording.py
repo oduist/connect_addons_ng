@@ -4,6 +4,7 @@ import logging
 from datetime import timedelta
 
 import requests
+from psycopg2.extensions import TransactionRollbackError
 
 from odoo import fields, models, api
 
@@ -13,7 +14,9 @@ from .utils import format_eightx8_debug_payload
 
 logger = logging.getLogger(__name__)
 
-RECORDING_READY_STATUSES = ('UPLOAD_COMPLETED', 'CALLBACK_COMPLETED')
+# After a failed callback the file is uploaded, only the VRU webhook is missing.
+RECORDING_READY_STATUSES = (
+    'UPLOAD_COMPLETED', 'CALLBACK_COMPLETED', 'CALLBACK_FAILED')
 RECORDING_FAILED_STATUSES = ('PROCESSING_FAILED', 'UPLOAD_FAILED')
 MAX_RECORDING_ATTEMPTS = 10
 MAX_RECORDING_BYTES = 100 * 1024 * 1024
@@ -35,21 +38,22 @@ class Recording(models.Model):
 
     @api.model
     def _eightx8_download(self, url):
-        try:
-            response = requests.get(url, stream=True, timeout=30)
-            response.raise_for_status()
-        except requests.RequestException as e:
-            logger.info('8x8 recording %s is not downloadable: %s', url, e)
-            return None
         audio = bytearray()
-        for chunk in response.iter_content(chunk_size=64 * 1024):
-            if chunk:
-                audio.extend(chunk)
-                if len(audio) > MAX_RECORDING_BYTES:
-                    logger.warning('8x8 recording exceeds the download limit.')
-                    return None
+        try:
+            with requests.get(url, stream=True, timeout=30) as response:
+                response.raise_for_status()
+                for chunk in response.iter_content(chunk_size=64 * 1024):
+                    audio.extend(chunk)
+                    if len(audio) > MAX_RECORDING_BYTES:
+                        logger.warning('8x8 recording exceeds the download limit.')
+                        return None
+        except requests.RequestException as e:
+            # The URL and the exception text can carry a signature.
+            logger.info('8x8 recording is not downloadable (%s).', type(e).__name__)
+            return None
         return bytes(audio)
 
+    @api.private
     def eightx8_fetch_session_recordings(self, call):
         """Store the recordings 8x8 reports for a call's session.
 
@@ -65,6 +69,9 @@ class Recording(models.Model):
         if response is False:
             return 0, False
         items = response.get('recordings') or []
+        if not items:
+            # 8x8 may list the recording some time after the call ends.
+            return 0, False
         fetched = 0
         done = True
         for item in items:
@@ -88,6 +95,8 @@ class Recording(models.Model):
                 'call': call.id,
                 'channel': first_channel.id,
                 'partner': call.partner.id,
+                # Employees may only open recordings that name them.
+                'called_user': (call.answered_user or call.called_users[:1]).id,
                 'caller_number': call.caller,
                 'called_number': call.called,
                 'duration': int(item.get('duration') or call.duration or 0),
@@ -106,6 +115,7 @@ class Recording(models.Model):
                 rec_id, call.id))
         return fetched, done
 
+    @api.private
     @api.model
     def eightx8_fetch_pending_recordings(self, limit=20):
         """Cron: pick up recordings of recently ended recorded sessions."""
@@ -120,11 +130,15 @@ class Recording(models.Model):
         ], limit=limit)
         for call in calls:
             try:
-                fetched, done = self.eightx8_fetch_session_recordings(call)
-            except Exception as e:
+                # One failed recording must not undo the others.
+                with self.env.cr.savepoint():
+                    _fetched, done = self.eightx8_fetch_session_recordings(call)
+            except TransactionRollbackError:
+                raise
+            except Exception:
                 logger.exception(
-                    '8x8 recording fetch failed for call %s: %s', call.id, e)
-                fetched, done = 0, False
+                    '8x8 recording fetch failed for call %s:', call.id)
+                done = False
             if done or call.eightx8_recording_attempts >= MAX_RECORDING_ATTEMPTS:
                 call.write({'eightx8_recording_pending': False})
             else:
@@ -132,6 +146,7 @@ class Recording(models.Model):
                     'eightx8_recording_attempts': call.eightx8_recording_attempts + 1})
         return True
 
+    @api.private
     @api.model
     def on_eightx8_recording_status(self, payload):
         """VRU webhook: a recording was uploaded, fetch it right away."""
@@ -140,8 +155,8 @@ class Recording(models.Model):
             format_eightx8_debug_payload(payload)))
         session_id = payload.get('sessionId')
         call = self.env['connect.call'].sudo().search(
-            [('eightx8_session_id', '=', session_id)], limit=1)
-        if not call:
+            [('eightx8_session_id', '=', session_id)], limit=1) if session_id else False
+        if not call and session_id:
             channel = self.env['connect.channel'].sudo().search(
                 [('eightx8_session_id', '=', session_id)], limit=1)
             call = channel.call
@@ -150,9 +165,12 @@ class Recording(models.Model):
             return False
         call.write({'eightx8_recording_pending': True})
         try:
-            fetched, done = self.eightx8_fetch_session_recordings(call)
+            with self.env.cr.savepoint():
+                _fetched, done = self.eightx8_fetch_session_recordings(call)
             if done:
                 call.write({'eightx8_recording_pending': False})
-        except Exception as e:
-            logger.exception('8x8 recording fetch failed: %s', e)
+        except TransactionRollbackError:
+            raise
+        except Exception:
+            logger.exception('8x8 recording fetch failed:')
         return True

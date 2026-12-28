@@ -9,7 +9,8 @@ class MessageConfiguration(models.Model):
     _description = '8x8 Message Handling Configuration'
     _rec_name = 'id'
 
-    number = fields.Many2one('connect.8x8.number', required=True)
+    number = fields.Many2one(
+        'connect.8x8.number', required=True, ondelete='cascade')
     destination = fields.Selection([
         ('res.partner', 'Partner'),
     ], required=True, default='res.partner', ondelete={'res.partner': 'set default'},
