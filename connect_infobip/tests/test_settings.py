@@ -72,7 +72,9 @@ class TestInfobipSettings(InfobipTestCommon):
         dial = self.settings._infobip_dial_number
         self.assertEqual(dial('+44 (0)20 7946 0018'), '+442079460018')
         self.assertEqual(dial('0044 20 7946 0018'), '+442079460018')
+        self.assertEqual(dial('0044 (0)20 7946 0018'), '+442079460018')
         self.assertEqual(dial('020 7946 0018', 'GB'), '+442079460018')
+        self.assertEqual(dial('0039 (0)6 1234 5678'), '+390612345678')
         self.assertEqual(dial('1.202.555.0123'), '+12025550123')
         self.env['connect.infobip.exten'].create({'number': '0100'})
         self.assertEqual(dial('0100'), '0100')
