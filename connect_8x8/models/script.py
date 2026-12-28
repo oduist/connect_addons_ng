@@ -25,6 +25,7 @@ from odoo.exceptions import ValidationError
 from odoo.addons.connect.models.settings import debug
 
 from .callflow_response import Callflow, as_callflow, pretty_json
+from .utils import redact_eightx8_debug_payload
 
 logger = logging.getLogger(__name__)
 
@@ -137,7 +138,9 @@ class Script(models.Model):
         flow = as_callflow(res)
         if not flow.client_action_id:
             flow.client_action_id = 'script:{}'.format(self.id)
-        debug(self, 'Callflow render result: %s' % pretty_json(flow))
+        # A playFile link can be signed.
+        debug(self, 'Callflow render result: %s' % pretty_json(
+            redact_eightx8_debug_payload(flow.to_dict())))
         return flow
 
     @api.private

@@ -180,7 +180,9 @@ the record configured under **Connect > 8x8 > Messages > Message
 Configuration**). When several contacts share a number, a reply belongs to
 the contact your last message was sent to.
 
-An employee can send a message from a record only when they can read it.
+Only users with a Connect role can send messages, and from a record only when
+they can read it. **Retry** on a failed, undelivered or rejected message sends
+it again.
 
 ## Troubleshooting
 
