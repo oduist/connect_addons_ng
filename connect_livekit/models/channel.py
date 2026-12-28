@@ -22,7 +22,9 @@ LIVEKIT_FAILED_STATUS_BY_REASON = {
     'USER_REJECTED': 'busy',
     'SIP_TRUNK_FAILURE': 'failed',
 }
-LIVEKIT_FAILED_STATUSES = tuple(LIVEKIT_FAILED_STATUS_BY_REASON.values())
+# The user canceled the call or the room was closed before the callee answered.
+LIVEKIT_FAILED_STATUSES = (
+    *LIVEKIT_FAILED_STATUS_BY_REASON.values(), 'canceled')
 
 
 class Channel(models.Model):
@@ -123,6 +125,15 @@ class Channel(models.Model):
                 if etype == 'participant_left':
                     params['status'] = LIVEKIT_FAILED_STATUS_BY_REASON.get(
                         participant.get('disconnectReason'), params['status'])
+                    if (params['status'] == 'completed' and attrs.get(
+                            'sip.callStatus') in ('dialing', 'ringing')):
+                        params['status'] = 'canceled'
+                    if params['status'] in LIVEKIT_FAILED_STATUSES:
+                        # A browser that left first is already completed and
+                        # would hide the unanswered callee.
+                        call.channels.filtered(
+                            lambda ch: ch.sid != sid and ch.status == 'completed'
+                        ).write({'status': params['status'], 'duration': 0})
         else:
             # Browser/web participant: identity is user-<connect_user_id>
             # or guest-<random> (meet page).
