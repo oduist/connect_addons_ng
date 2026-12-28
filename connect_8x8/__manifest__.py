@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect 8x8',
-    'version': '17.0.1.0.11',
+    'version': '17.0.1.0.12',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',

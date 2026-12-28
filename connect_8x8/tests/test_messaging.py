@@ -334,3 +334,35 @@ class TestEightX8Messaging(EightX8TestCommon):
         # The core button already serves this status.
         message.sudo().status = 'failed'
         self.assertFalse(message.eightx8_can_retry)
+
+    def test_sms_from_the_messages_list_continues_on_the_linked_record(self):
+        source = self.env['connect.message'].sudo().create({
+            'from_number': '+15550009999', 'to_number': '+15550001234',
+            'status': 'received', 'message_type': 'sms', 'partner': self.partner.id})
+        for index, link in enumerate((
+                {}, {'res_model': 'res.partner', 'res_id': self.partner.id})):
+            source.write(link)
+            _captured, message = self._send(
+                {'umid': 'umid-list-{}'.format(index), 'status': {'code': 'QUEUED'}},
+                res_model='connect.message', res_id=source.id)
+            self.assertEqual(
+                (message.res_model, message.res_id), ('res.partner', self.partner.id))
+            self.assertTrue(self.partner.message_ids.filtered(
+                lambda note: 'id={}&'.format(message.id) in (note.body or '').replace('&amp;', '&')))
+
+    def test_reply_to_a_message_linked_to_the_messages_list_reaches_the_contact(self):
+        # Earlier versions linked such a message to the opened message.
+        source = self.env['connect.message'].sudo().create({
+            'from_number': '+15550009999', 'to_number': '+15550001234',
+            'status': 'received', 'message_type': 'sms'})
+        self.env['connect.message'].sudo().create({
+            'from_number': '+15550001234', 'to_number': '+15550009999',
+            'status': 'sent', 'message_type': 'sms', 'sender_user': self.sender.user.id,
+            'res_model': 'connect.message', 'res_id': source.id})
+        self._as_webhook('connect.message').eightx8_receive(self._inbound(umid='mo-list'))
+        message = self.env['connect.message'].sudo().search([('message_sid', '=', 'mo-list')])
+        self.assertEqual(
+            (message.res_model, message.res_id, message.partner),
+            ('res.partner', self.partner.id, self.partner))
+        self.assertTrue(self.partner.message_ids.filtered(
+            lambda note: note.connect_message == message))
