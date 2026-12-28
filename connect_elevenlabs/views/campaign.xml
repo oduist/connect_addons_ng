@@ -53,7 +53,7 @@
                     <button name="action_pause" type="object" string="Pause"
                             confirm="Pause this campaign?" attrs="{'invisible': ['|', ('state', '!=', 'active'), ('mode', '!=', 'campaign')]}"/>
                     <button name="action_resume" type="object" string="Resume"
-                            confirm="Resume paid delivery for this campaign?" attrs="{'invisible': ['|', ('state', '!=', 'paused'), ('mode', '!=', 'campaign')]}"/>
+                            confirm="Resume paid delivery for this campaign?" attrs="{'invisible': ['|', ('mode', '!=', 'campaign'), '&amp;', ('state', '!=', 'paused'), ('remote_status', '!=', 'attention')]}"/>
                     <button name="action_stop" type="object" string="Stop"
                             confirm="Stop this campaign or cancel the queued submission?" attrs="{'invisible': ['|', ('state', 'not in', ['queued', 'active', 'paused']), '&amp;', ('state', '=', 'queued'), ('sent_at', '!=', False)]}"/>
                     <button name="action_reconcile" type="object" string="Reconcile with same key"

@@ -71,6 +71,17 @@ class TestHistory(HttpCase):
         self.assertEqual(self.calls.search_count([('elevenlabs_conversation_id', '=', 'conv_history')]), 1)
         self.assertEqual(self.env['connect.recording'].search_count([('call', '=', rec.call.id)]), 1)
 
+    def test_campaign_recipient_survives_an_ambiguous_number(self):
+        contacts = self.env['res.partner'].create([
+            {'name': 'First at this number', 'phone': '+15553330000'},
+            {'name': 'Second at this number', 'phone': '+15553330000'}])
+        rec = self.sessions.create({'uid': 'conv_history', 'agent': self.agent.id, 'status': 'initiated',
+                                    'company_id': self.agent.company_id.id, 'partner': contacts[0].id})
+        self.sessions._ingest(self.agent, self.detail)
+        self.assertTrue(rec.call)
+        self.assertFalse(rec.call.partner)
+        self.assertEqual(rec.partner, contacts[0])
+
     def test_recovery_dates_calls_and_recordings_by_provider_start(self):
         started = fields.Datetime.now() - timedelta(days=4, minutes=23)
         stamp = int(started.replace(tzinfo=timezone.utc).timestamp())
