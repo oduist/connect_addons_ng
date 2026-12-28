@@ -50,7 +50,7 @@
                     <button name="action_refresh" type="object" string="Refresh" attrs="{'invisible': ['|', ('remote_uid', '=', False), ('mode', '=', 'single')]}"/>
                     <button name="action_batch_retry_draft" type="object" string="Draft retry for failed contacts" attrs="{'invisible': ['|', ('mode', '!=', 'batch'), ('state', 'not in', ['done', 'failed'])]}"/>
                     <button name="action_pause" type="object" string="Pause" confirm="Pause this campaign?" attrs="{'invisible': ['|', ('state', '!=', 'active'), ('mode', '!=', 'campaign')]}"/>
-                    <button name="action_resume" type="object" string="Resume" confirm="Resume paid delivery for this campaign?" attrs="{'invisible': ['|', ('state', '!=', 'paused'), ('mode', '!=', 'campaign')]}"/>
+                    <button name="action_resume" type="object" string="Resume" confirm="Resume paid delivery for this campaign?" attrs="{'invisible': ['|', ('mode', '!=', 'campaign'), '&amp;', ('state', '!=', 'paused'), ('remote_status', '!=', 'attention')]}"/>
                     <button name="action_stop" type="object" string="Stop" confirm="Stop this campaign or cancel the queued submission?" attrs="{'invisible': ['|', ('state', 'not in', ['queued', 'active', 'paused']), '&amp;', ('state', '=', 'queued'), ('sent_at', '!=', False)]}"/>
                     <button name="action_reconcile" type="object" string="Reconcile with same key" confirm="Repeat this exact authorized request with its original key? It will launch if never received." attrs="{'invisible': ['|', '|', ('state', '!=', 'unknown'), ('mode', '!=', 'campaign'), ('remote_uid', '!=', False)]}"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,review,queued,active,done"/>

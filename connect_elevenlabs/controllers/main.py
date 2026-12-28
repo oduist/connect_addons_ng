@@ -13,6 +13,7 @@ from odoo import fields, http
 from odoo.exceptions import AccessError, ValidationError
 
 from ..api.client import MAX_BYTES
+from ..api.history import storable
 from ..models.call import is_withheld_caller
 
 logger = logging.getLogger(__name__)
@@ -46,7 +47,7 @@ class ConnectElevenlabsController(http.Controller):
             raise BadRequest('Expected a JSON object.') from exc
         if not isinstance(data, dict):
             raise BadRequest('Expected a JSON object.')
-        return data
+        return storable(data)
 
     @staticmethod
     def _tool_id(value):

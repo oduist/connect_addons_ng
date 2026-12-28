@@ -229,6 +229,8 @@ class AgentQuality(models.Model):
         remote, local, delta, report, conflicts, token = self._proposal(client)
         if not self.branch_id or conflicts or self.review_token != token or self.review_kind != 'publish':
             raise ValidationError('Review the branch configuration without conflicts before saving the draft.')
+        if 'procedures' in delta:
+            raise ValidationError('ElevenLabs drafts cannot contain procedures. Publish them or remove them first.')
         self._check_config(delta, remote)
         candidate = merge(remote, delta)
         body = self._override(candidate)

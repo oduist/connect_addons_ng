@@ -172,8 +172,11 @@ class ElevenlabsAgentTool(models.Model):
                 api_schema['request_headers']['x-elevenlabs-agent-token'] = (
                     self.env['connect.settings'].sudo().get_param('elevenlabs_agent_token'))
                 config['follow_redirects'] = False
-            if properties:
-                api_schema['query_params_schema' if self.method == 'GET' else 'request_body_schema'] = schema
+            if properties and self.method == 'GET':
+                # The API rejects any other key in a query schema.
+                api_schema['query_params_schema'] = {'properties': properties, 'required': required}
+            elif properties:
+                api_schema['request_body_schema'] = schema
             config['api_schema'] = api_schema
         return config
 
