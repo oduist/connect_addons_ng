@@ -110,6 +110,19 @@ class TestMessage(ConnectTestCommon):
         })
         self.assertIn('times-circle', msg.status_display)
 
+    def test_status_display_provider_failures(self):
+        """Every provider failure status shows the failure icon."""
+        for status in ('undelivered', 'rejected', 'expired', 'sending_failed', 'delivery_failed'):
+            with self.subTest(status=status):
+                self.message.status = status
+                self.assertIn('times-circle', self.message.status_display)
+
+    def test_receive_values_accept_an_empty_media_count(self):
+        for count in ('', None):
+            with self.subTest(count=count):
+                values = self.message.get_receive_message_values({'NumMedia': count})
+                self.assertEqual(values['num_media'], 0)
+
     def test_name_compute(self):
         """Test computed name includes type, number and date."""
         name = self.message.name
