@@ -32,9 +32,10 @@ Each run processes **one batch** of eligible customers:
    (`res.partner.memory_payment_digest_date`) is **stale** — older than 7 days or
    never run — and who are **external**, then takes the first `digest_batch_size`
    of them.
-4. For each such partner it loads the qualifying documents for the period. Refunds
-   and reversed invoices only affect the total amount, never the invoice count or
-   lateness:
+4. For each such partner it loads the qualifying documents for the period. Refunds,
+   reversed invoices and invoices settled without a payment (written off, credited
+   in part or with a zero total) only affect the total amount, never the invoice
+   count or lateness:
     - If there are **fewer than** `digest_min_invoices`, it just advances the
       partner's cursor and emits nothing (not enough signal).
     - Otherwise it computes, over the reconciled payments: average and
@@ -79,4 +80,5 @@ Technical ▸ System Parameters** (Connect Administrator / technical access).
 
 A customer shared by multiple companies receives separate observations in
 each company currency. The invoice threshold applies per company. Direct
-bank statement settlements count toward payment timing.
+bank statement settlements, manual entries in a bank or cash journal and Point
+of Sale payments count toward payment timing.

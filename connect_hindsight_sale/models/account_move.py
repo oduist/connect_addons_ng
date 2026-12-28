@@ -50,15 +50,25 @@ class AccountMove(models.Model):
             envelope["content_hash"] = mixin._memory_sale_repost_hash(dedup_key, text)
             self.env["connect.memory.mixin"]._memory_emit(envelope)
 
+    def _memory_sale_partials(self):
+        lines = self.line_ids
+        return lines.matched_debit_ids | lines.matched_credit_ids
+
     def _memory_sale_digest_invoices(self):
         """Invoices the customer paid. Refunds and reversed invoices say
-        nothing about payment behavior."""
+        nothing about payment behavior, nor do invoices that were settled
+        without a payment: written off, credited in part or zero."""
         return self.filtered(
             lambda move: move.move_type == "out_invoice"
-            and move.payment_state != "reversed")
+            and move.payment_state != "reversed"
+            and move._memory_sale_paid_dates())
 
     def _memory_sale_paid_dates(self):
         self.ensure_one()
-        dates = self._get_reconciled_payments().mapped("date")
-        dates += self._get_reconciled_statement_lines().mapped("date")
+        payments = self.browse()
+        for partial in self._memory_sale_partials():
+            pair = partial._memory_sale_payment_lines()
+            if pair:
+                payments |= pair[1].move_id
+        dates = payments.mapped("date")
         return dates
