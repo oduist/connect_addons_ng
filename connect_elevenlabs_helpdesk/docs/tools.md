@@ -19,8 +19,9 @@ and `channel_sid` from the dynamic variables `sip_connect_call_ref` and
 
 The active call identifies the company and customer. If the call has a
 contact, a supplied `partner_id` must match it. Without a contact, Odoo
-ignores the supplied ID. Access expires at hangup, post-call processing or
-after 24 hours. A caller without a matched contact can create a ticket and
+ignores the supplied ID. It also ignores the contact ID of the employee who
+dialed. Access expires at hangup, post-call processing or after 24 hours.
+A caller without a matched contact can create a ticket and
 access the unassigned customer ticket linked to that same call. Searching
 for an anonymous caller returns an empty list. Odoo ignores contact details
 suggested by the agent and uses the verified contact or the call number.
@@ -33,7 +34,7 @@ The ticket phone stays empty when the caller hides the number.
 | `helpdesk_create_ticket` | `create_ticket` | Supply `subject`. `description` and `priority` are optional. Optional `team_name` must identify one available team. Returns the ticket ID, number and name. |
 | `helpdesk_search_tickets` | `search_tickets` | Set the boolean `only_open` to exclude folded stages. Returns up to ten recent tickets for this contact. |
 | `helpdesk_fetch_ticket` | `fetch_ticket` | Supply `ticket_id` to retrieve ticket details, contact, team, assignee, priority and stage. |
-| `helpdesk_update_ticket` | `update_ticket` | Supply `ticket_id` and at least one of `subject`, `description`, `priority` or `stage_name`. The stage must be unambiguous and available to the team. |
+| `helpdesk_update_ticket` | `update_ticket` | Supply `ticket_id` and at least one of `subject`, `description`, `priority` or `stage_name`. A new description replaces the current one. The stage must be unambiguous and available to the team. |
 | `helpdesk_ticket_activity` | `ticket_activity` | Supply `ticket_id` and `note` to add an internal note. |
 
 Text inputs are plain text and descriptions are returned as plain text.

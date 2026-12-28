@@ -177,7 +177,7 @@
 
         <record id="tool_helpdesk_update_ticket_param_description" model="connect.agent_tool_params">
             <field name="name">description</field>
-            <field name="description">Updated description of the issue.</field>
+            <field name="description">Complete new description. It replaces the current one. To add details, use helpdesk_ticket_activity instead.</field>
             <field name="data_type">string</field>
             <field name="required" eval="False"/>
             <field name="value_type">description</field>
