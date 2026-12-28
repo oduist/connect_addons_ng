@@ -57,10 +57,17 @@ class DograhAgent(models.Model):
                 'ID missing), cannot route call to agent %s.', self.name)
             return None
         from_number = params.get('Caller-Caller-ID-Number') or ''
+        internal_number = ''
+        if params.get('variable_odoo_connect_user_id') or params.get('variable_odoo_endpoint_id'):
+            # The user directory knows the extension of a phone, which can
+            # present its SIP login instead.
+            internal_number = params.get('variable_effective_caller_id_number') or ''
         if params.get('variable_odoo_destination_number'):
             # A click-to-call leg presents the dialed number, or its own address
             # after a menu. The user can also have no number to report.
             from_number = params.get('variable_odoo_caller_id_number') or ''
+        elif re.fullmatch(r'\+?[0-9]+', internal_number):
+            from_number = internal_number
         elif params.get('Channel-HIT-Dialplan') == 'false':
             # A handset transferred the party it had called. FreeSWITCH swaps the
             # numbers of that leg only after this request.
