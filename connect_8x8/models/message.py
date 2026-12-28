@@ -8,8 +8,9 @@ from markupsafe import Markup
 from psycopg2.extensions import TransactionRollbackError
 
 from odoo import models, api, SUPERUSER_ID
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 
+from odoo.addons.connect import compat
 from odoo.addons.connect.models.settings import debug
 
 from .utils import format_eightx8_debug_payload, to_e164
@@ -198,6 +199,9 @@ class ConnectMessage(models.Model):
                 recipient, body, res_id=res_id, res_model=res_model,
                 outgoing_callerid=outgoing_callerid, **kwargs)
         sender_user = self.env.user
+        if res_model and res_id:
+            # The note is posted as superuser, so check the sender first.
+            compat.check_access(self.env[res_model].browse(res_id).exists(), 'read')
         recipient = to_e164(recipient)
         sender = outgoing_callerid or self._eightx8_default_sender(sender_user)
         client_message_id = 'odoo-{}'.format(uuid.uuid4())
@@ -227,29 +231,38 @@ class ConnectMessage(models.Model):
         }
         message = self.env['connect.message'].sudo().create(message_data)
         if res_model and res_id:
-            mt_note = self.env.ref('mail.mt_note').id
-            obj = self.env[res_model].with_user(SUPERUSER_ID).browse(res_id)
-            if hasattr(obj, 'message_post'):
-                link = Markup(
-                    '<small><a href="/web#id={}&model=connect.message'
-                    '&view_type=form">Message</a></small>').format(message.id)
-                chat_body = Markup('{}<br/>').format(body) + link
-                chatter = obj.with_context(
-                    mail_create_nosubscribe=True).message_post(
-                        body=chat_body, subtype_id=mt_note,
-                        message_type=message.message_type,
-                        author_id=sender_user.partner_id.id)
-                self.env['mail.notification'].sudo().create([{
-                    'author_id': chatter.author_id.id,
-                    'mail_message_id': chatter.id,
-                    'res_partner_id': chatter.author_id.id,
-                    'sms_number': sender,
-                    'notification_type': message.message_type,
-                    'is_read': True,
-                    'notification_status': 'ready',
-                }])
-                self.env['connect.settings'].connect_reload_view(res_model)
+            try:
+                # 8x8 has accepted the SMS. A failed note must not discard it,
+                # and a replayed request would send it again.
+                with self.env.cr.savepoint():
+                    self._eightx8_post_note(message, res_model, res_id)
+            except Exception:
+                logger.exception('Cannot post 8x8 message %s:', message.id)
         return message
+
+    def _eightx8_post_note(self, message, res_model, res_id):
+        obj = self.env[res_model].with_user(SUPERUSER_ID).browse(res_id).exists()
+        if not obj or not hasattr(obj, 'message_post'):
+            return
+        link = Markup(
+            '<small><a href="/web#id={}&model=connect.message'
+            '&view_type=form">Message</a></small>').format(message.id)
+        chatter = obj.with_context(
+            mail_create_nosubscribe=True).message_post(
+                body=Markup('{}<br/>').format(message.body) + link,
+                subtype_id=self.env.ref('mail.mt_note').id,
+                message_type=message.message_type,
+                author_id=message.sender_user.partner_id.id)
+        self.env['mail.notification'].sudo().create([{
+            'author_id': chatter.author_id.id,
+            'mail_message_id': chatter.id,
+            'res_partner_id': chatter.author_id.id,
+            'sms_number': message.from_number,
+            'notification_type': message.message_type,
+            'is_read': True,
+            'notification_status': 'ready',
+        }])
+        self.env['connect.settings'].connect_reload_view(res_model)
 
     @api.model
     def _eightx8_default_sender(self, user):
@@ -308,7 +321,7 @@ class ConnectMessage(models.Model):
                     res_model=rec.res_model or None,
                     outgoing_callerid=rec.from_number or None,
                 )
-            except ValidationError:
+            except UserError:
                 raise
             except Exception as e:
                 logger.exception('Retry send failed for message %s: %s', rec.id, e)
