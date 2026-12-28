@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect HR
 - **Technical:** `connect_hr`
-- **Version:** 18.0.1.0.6
+- **Version:** 18.0.1.0.7
 - **Depends:** `connect`, `hr`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -101,7 +101,7 @@ groups Odoo would refuse every employee read by a user without HR access.
 |--------|-------------|
 | `_get_connect_calls_count()` | Group visible calls by linked record for this user |
 | `_get_phone_normalized()` | Compute from `work_phone`, `mobile_phone` and the company's country: normalizes both fields via `_connect_normalize_phone()` |
-| `_connect_normalize_phone(number, country)` | E.164 in the given country, or `+<digits>` if formatting is off or impossible. An unconverted national number keeps its leading zero |
+| `_connect_normalize_phone(number, country)` | E.164 in the given country, or `+<digits>` if the number cannot be converted. An unconverted national number keeps its leading zero |
 | `check_field_access_rights()` | Override: `connect_calls` and `connect_calls_count` need `connect.group_user` in addition to HR access |
 | `_search_employee_by_number()` | Private: searches `phone_normalized`/`mobile_normalized` (OR), most recent match wins (`order='id desc'`), logs the match via `connect.debug` |
 | `get_employee_by_number(number, country=None)` | Public lookup: skips names and numbers of up to `MAX_EXTEN_LEN` digits, then tries the number normalized in the company's country and, for a number without a single leading zero, `+<digits>` |
@@ -118,10 +118,9 @@ bridges' lookup helpers.
 |-------|------|--------|-------|--------|
 | `hr.employee` | ✓ | — | — | — |
 
-**Why read-only suffices:** `_match_call_records()` only sets `call.employee` — a
-field on `connect.call`, already writable by the webhook user through core
-security — it never creates or writes `hr.employee` records; the lookup itself runs
-unrestricted (ORM search, not a write). core `register_call_summary()` posts
+**Why read-only suffices:** `process_call_event()` runs `_match_call_records()` as
+superuser. It only sets `call.employee`, which the webhook user itself may not write,
+and never creates or writes `hr.employee` records. core `register_call_summary()` posts
 to the chatter via `register_summary_to_rec()`, which runs with elevated rights
 (mirrors the core pattern used by `connect_crm`). There is no create button and
 `unlink_employee()` clears a field on `connect.call`, run as the interactive Connect
