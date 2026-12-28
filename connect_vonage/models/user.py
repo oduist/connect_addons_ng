@@ -4,10 +4,11 @@ import logging
 import re
 import time
 
-import jinja2
+from jinja2 import TemplateError
+from jinja2.sandbox import SandboxedEnvironment
 
 from odoo import fields, models, api, release
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
@@ -35,6 +36,15 @@ CLIENT_ACL_PATHS = {
 }
 
 
+class PromptEnvironment(SandboxedEnvironment):
+    """Let a prompt read record fields, but not call ORM methods or reach the environment."""
+
+    def is_safe_attribute(self, obj, attr, value):
+        if isinstance(obj, models.BaseModel):
+            return attr in obj._fields
+        return super().is_safe_attribute(obj, attr, value)
+
+
 class User(models.Model):
     _inherit = 'connect.user'
 
@@ -50,7 +60,7 @@ class User(models.Model):
         selection_add=[('vonage', 'Vonage')],
         ondelete={'vonage': 'set null'},
     )
-    vonage_exten = fields.Many2one('connect.vonage.exten', ondelete='set null', readonly=True, string='Vonage Extension')
+    vonage_exten = fields.Many2one('connect.vonage.exten', ondelete='set null', readonly=True, copy=False, string='Vonage Extension')
     vonage_exten_number = fields.Char(
         related='vonage_exten.number', store=True,
         string='Vonage Extension Number')
@@ -58,8 +68,8 @@ class User(models.Model):
         'connect.vonage.outgoing_callerid', ondelete='set null',
         string='Vonage Outgoing CallerID')
 
-    vonage_username = fields.Char('Vonage Username')
-    vonage_user_id = fields.Char('Vonage User ID', readonly=True)
+    vonage_username = fields.Char('Vonage Username', copy=False)
+    vonage_user_id = fields.Char('Vonage User ID', readonly=True, copy=False)
     vonage_client_enabled = fields.Boolean('Vonage Web Phone Enabled', default=True)
     vonage_client_ring_timeout = fields.Integer(
         required=True, default=30, string='Vonage web client ring timeout')
@@ -127,21 +137,20 @@ class User(models.Model):
                     return
             raise ValidationError(format_connect_response(e))
 
-    def delete_vonage_user(self):
-        self.ensure_one()
-        if not self.vonage_user_id:
-            return
+    @api.model
+    def _delete_vonage_user(self, user_id, username):
         try:
             client = self.env['connect.settings'].vonage_get_client()
-            client.users.delete_user(self.vonage_user_id)
-            debug(self, 'Deleted Vonage user {}.'.format(self.vonage_username))
+            client.users.delete_user(user_id)
+            debug(self, 'Deleted Vonage user {}.'.format(username))
         except Exception as e:
             if 'not found' in str(e).lower():
                 logger.warning(
-                    'Vonage user %s was not present in Vonage.', self.vonage_username)
+                    'Vonage user %s was not present in Vonage.', username)
             else:
                 raise ValidationError(format_connect_response(e))
 
+    @api.private
     @api.model
     def sync_vonage_users(self):
         client = self.env['connect.settings'].vonage_get_client()
@@ -167,15 +176,27 @@ class User(models.Model):
             for rec in self:
                 if rec.vonage_username and rec.vonage_username != vals['vonage_username']:
                     raise ValidationError('Username cannot be changed!')
-        return super().write(vals)
+        res = super().write(vals)
+        if vals.get('vonage_username') and not self.env.context.get('no_vonage_create'):
+            settings = self.env['connect.settings'].sudo()
+            # Before the first sync there is no application to add users to.
+            # That sync creates them.
+            if (settings.get_param('vonage_auto_sync')
+                    and settings.get_param('vonage_application_id')):
+                for rec in self.filtered(lambda r: not r.vonage_user_id):
+                    rec._create_vonage_user()
+        return res
 
     def unlink(self):
         auto_sync = self.env['connect.settings'].sudo().get_param(
             'vonage_auto_sync')
-        for rec in self:
-            if auto_sync:
-                rec.delete_vonage_user()
-        return super(User, self).unlink()
+        remote = [(rec.vonage_user_id, rec.vonage_username)
+                  for rec in self if auto_sync and rec.vonage_user_id]
+        res = super(User, self).unlink()
+        # Only after Odoo has allowed the deletion: Vonage cannot undo it.
+        for user_id, username in remote:
+            self._delete_vonage_user(user_id, username)
+        return res
 
     # ------------------------------------------------------------------
     # NCCO rendering (user callflow engine)
@@ -183,9 +204,11 @@ class User(models.Model):
 
     def _resolve_call(self, request):
         """Find the connect.call for an answer/event payload."""
-        channel = self.env['connect.channel'].sudo().search(
-            [('sid', '=', request.get('uuid'))], order='id desc', limit=1)
-        call = channel.call
+        call = self.env['connect.call'].sudo()
+        if request.get('uuid'):
+            # An empty value would match channels without a SID.
+            call = self.env['connect.channel'].sudo().search(
+                [('sid', '=', request['uuid'])], order='id asc', limit=1).call
         if not call and request.get('conversation_uuid'):
             first_channel = self.env['connect.channel'].sudo().search(
                 [('conversation_uuid', '=', request.get('conversation_uuid'))],
@@ -204,7 +227,8 @@ class User(models.Model):
             if not callerId:
                 logger.warning('Exten not set for user %s', caller_user.name)
         else:
-            callerId = caller_uri
+            # The digits of a SIP or client address are not a caller number.
+            callerId = caller_uri if re.match(r'^\+?\d+$', caller_uri) else ''
         # Vonage requires a phone number in the connect `from` field. Fall
         # back to the default outgoing callerid for internal callers
         # without a usable number.
@@ -212,9 +236,13 @@ class User(models.Model):
         if not digits or len(digits) <= 4:
             default_number = self.env['connect.vonage.outgoing_callerid'].sudo().search(
                 [('is_default', '=', True)], limit=1)
-            if default_number:
-                digits = to_vonage_number(default_number.number)
+            digits = to_vonage_number(default_number.number or '')
         return digits
+
+    def _vonage_get_ring_timeout(self):
+        # Vonage accepts 1 to 120 seconds.
+        self.ensure_one()
+        return min(max(self.vonage_client_ring_timeout, 1), 120)
 
     def _vonage_make_record_action(self):
         return {
@@ -226,6 +254,7 @@ class User(models.Model):
             'eventMethod': 'POST',
         }
 
+    @api.private
     def vonage_render_client(self, ncco, request, params):
         callerId = self._vonage_get_caller_id(request, params)
         call_action_url = self.env['connect.settings'].get_vonage_webhook_url(
@@ -235,7 +264,7 @@ class User(models.Model):
         connect_action = {
             'action': 'connect',
             'endpoint': [{'type': 'app', 'user': self.vonage_username}],
-            'timeout': self.vonage_client_ring_timeout,
+            'timeout': self._vonage_get_ring_timeout(),
             'eventType': 'synchronous',
             'eventUrl': [params.get('call_action_url') or call_action_url],
             'eventMethod': 'POST',
@@ -248,18 +277,38 @@ class User(models.Model):
 
     def vonage_render_voicemail_prompt(self):
         self.ensure_one()
-        environment = jinja2.Environment()
-        template = environment.from_string(self.voicemail_prompt)
+        environment = PromptEnvironment()
+        template = environment.from_string(self.voicemail_prompt or '')
         return template.render({'user': self})
 
     def vonage_get_greeting_message(self, ncco):
         self.ensure_one()
-        ncco.append({'action': 'talk', 'text': self.greeting_message})
+        ncco.append({
+            'action': 'talk',
+            'text': self.greeting_message,
+            'language': self.language or 'en-US',
+        })
 
     def vonage_get_voicemail_prompt(self, ncco):
         self.ensure_one()
-        ncco.append({'action': 'talk', 'text': self.vonage_render_voicemail_prompt()})
+        try:
+            prompt = self.vonage_render_voicemail_prompt()
+        except (TemplateError, UserError, ArithmeticError, AttributeError,
+                LookupError, TypeError, ValueError) as e:
+            # A broken prompt must not cost the caller their message.
+            logger.error('Voicemail prompt of Connect user %s failed (%s)',
+                         self.id, type(e).__name__)
+            prompt = ''
+        if not prompt.strip():
+            # Vonage rejects an empty talk. Record after the tone.
+            return
+        ncco.append({
+            'action': 'talk',
+            'text': prompt,
+            'language': self.language or 'en-US',
+        })
 
+    @api.private
     def vonage_render_voicemail(self, ncco, request, params):
         vm_recording_url = self.env['connect.settings'].get_vonage_webhook_url(
             'vm_recording')
@@ -274,6 +323,7 @@ class User(models.Model):
             'eventMethod': 'POST',
         })
 
+    @api.private
     def render_vonage(self, request={}, params={}):
         """Render the next user callflow step as an NCCO list."""
         self.ensure_one()
@@ -282,10 +332,15 @@ class User(models.Model):
         call = self._resolve_call(request)
         ncco = []
         if call:
-            done_callflow_ids = (
-                self.env['connect.vonage.user_callflow_call'].sudo()
-                .search([('call', '=', call.id)])
-                .mapped('callflow').mapped('id'))
+            steps = self.env['connect.vonage.user_callflow_call'].sudo().search(
+                [('call', '=', call.id)])
+            if not params.get('trigger'):
+                # Only a failed leg continues the flow. A new or a retried
+                # request starts it from the first step.
+                own_steps = steps.filtered(lambda s: s.callflow.user == self)
+                steps -= own_steps
+                own_steps.unlink()
+            done_callflow_ids = steps.callflow.ids
             if not done_callflow_ids and self.greeting_message:
                 self.vonage_get_greeting_message(ncco)
             next_call_flow = self.env['connect.vonage.user_callflow'].sudo().search(
@@ -295,6 +350,7 @@ class User(models.Model):
                 self.env['connect.vonage.user_callflow_call'].sudo().create({
                     'call': call.id,
                     'callflow': next_call_flow.id,
+                    'trigger': params.get('trigger'),
                 })
                 getattr(self, next_call_flow.method)(ncco, request, params)
                 debug(self, json.dumps(ncco, indent=2))
@@ -302,13 +358,16 @@ class User(models.Model):
             else:
                 self.env['connect.vonage.user_callflow_call'].sudo().search(
                     [('call', '=', call.id)]).unlink()
-                # An empty NCCO terminates the call.
-                return []
+                # An empty NCCO terminates the call. A user without any
+                # callflow still plays the greeting.
+                return ncco
         else:
-            all_flows = self.env['connect.vonage.user_callflow'].sudo().search(
-                [('user', '=', self.id)], order='prio')
-            for flow in all_flows:
-                getattr(self, flow.method)(ncco, request, params)
+            # The call is not logged yet. Render only the first step:
+            # on_vonage_call_action() continues with the next one.
+            first_flow = self.env['connect.vonage.user_callflow'].sudo().search(
+                [('user', '=', self.id)], order='prio', limit=1)
+            if first_flow:
+                getattr(self, first_flow.method)(ncco, request, params)
             return ncco
 
     def vonage_get_client_identity(self):
@@ -380,6 +439,7 @@ class User(models.Model):
                 [('user', '=', self.id),
                  ('callflow_type', '=', channel)]).unlink()
 
+    @api.private
     @api.model
     def vonage_on_client_call(self, params):
         """Answer webhook for a call placed from the Client SDK web phone.
@@ -394,27 +454,42 @@ class User(models.Model):
             logger.error('Unknown client user %s!', params.get('from_user'))
             return [{'action': 'talk', 'text': 'Unknown user. Goodbye!'}]
         custom_data = params.get('custom_data') or {}
+        if isinstance(custom_data, str):
+            # A GET request carries it as JSON text.
+            try:
+                custom_data = json.loads(custom_data)
+            except ValueError:
+                custom_data = {}
+        if not isinstance(custom_data, dict):
+            custom_data = {}
         number = custom_data.get('to') or params.get('to')
         if not number:
             return [{'action': 'talk', 'text': 'No destination. Goodbye!'}]
-        number = to_e164(str(number))
+        dialed = re.sub(r'[\s().\-]', '', str(number))
+        number = to_e164(dialed)
         channels = self.env['connect.channel'].sudo()
         sid = params.get('uuid')
         if not sid:
             return [{'action': 'talk', 'text': 'Missing call ID.'}]
         lock_vonage_webhook(self.env.cr, 'channel', sid)
-        if not channels.search_count([('sid', '=', sid)]):
-            channels.create({
-                'sid': params.get('uuid'),
-                'conversation_uuid': params.get('conversation_uuid'),
-                'technical_direction': 'outbound-api',
-                'caller_user': user.user.id,
-                'caller_pbx_user': user.id,
-                'caller': 'client:{}@vonage'.format(user.vonage_username),
-                'called': number,
-            })
+        channel_data = {
+            'technical_direction': 'outbound-api',
+            'caller_user': user.user.id,
+            'caller_pbx_user': user.id,
+            'caller': 'client:{}@vonage'.format(user.vonage_username),
+            'called': number,
+        }
+        if params.get('conversation_uuid'):
+            channel_data['conversation_uuid'] = params['conversation_uuid']
+        channel = channels.search([('sid', '=', sid)], order='id asc', limit=1)
+        if channel:
+            # A status event can arrive first. It does not know the
+            # dialed number.
+            channel.write(channel_data)
+        else:
+            channels.create(dict(channel_data, sid=sid))
         exten = self.env['connect.vonage.exten'].sudo().search(
-            [('number', '=', number)], limit=1)
+            [('number', 'in', [dialed, number])], limit=1)
         if exten:
             return exten.render(request=params)
         if user.vonage_outgoing_callerid:
@@ -446,6 +521,7 @@ class User(models.Model):
         })
         return ncco
 
+    @api.private
     @api.model
     def on_vonage_call_action(self, record_id, request):
         """Synchronous connect event handler (the Twilio Dial action analog).
@@ -459,5 +535,26 @@ class User(models.Model):
         # instead of the application event_url.
         self.env['connect.call'].vonage_on_voice_event(request)
         if request.get('status') in VONAGE_FAIL_STATUSES:
-            return user.render_vonage(request)
+            call = user._resolve_call(request)
+            steps = self.env['connect.vonage.user_callflow_call'].sudo().search([
+                ('call', '=', call.id), ('callflow.user', '=', user.id)])
+            leg = '{}:'.format(request.get('uuid'))
+            trigger = leg + request['status']
+            step = steps.filtered(lambda s: (s.trigger or '').startswith(leg))[:1]
+            if step:
+                if step.trigger != trigger:
+                    # Another final status of a leg that was already handled.
+                    return None
+                # Vonage repeats an event whose answer it did not receive.
+                ncco = []
+                getattr(user, step.callflow.method)(ncco, request, {})
+                return ncco
+            # The first step is not tracked when it was rendered before the
+            # call was logged. Track it now, or the same phone rings again.
+            client_flow = self.env['connect.vonage.user_callflow'].sudo().search(
+                [('user', '=', user.id), ('callflow_type', '=', 'client')],
+                limit=1)
+            if call and client_flow and client_flow not in steps.callflow:
+                steps.create({'call': call.id, 'callflow': client_flow.id})
+            return user.render_vonage(request, {'trigger': trigger})
         return None

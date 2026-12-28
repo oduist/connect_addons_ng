@@ -140,3 +140,25 @@ class TestVonageRecording(VonageTestCommon):
             rec.get_transcript()
         self.assertIn('Hello world', rec.transcript)
         self.assertFalse(rec.transcription_error)
+
+    def test_recording_without_conversation_is_not_linked(self):
+        self.env['connect.channel'].create({'sid': 'other-provider', 'call': self.call.id})
+        self.env['connect.recording'].vonage_on_recording_event(
+            recording_event(recording_uuid='rec-alone', conversation_uuid=None))
+        rec = self.env['connect.recording'].search([('sid', '=', 'rec-alone')])
+        self.assertTrue(rec)
+        self.assertFalse(rec.call)
+
+    def test_recording_belongs_to_the_answering_user(self):
+        missed = self._create_connect_user('vonage_rec_missed')
+        answered = self._create_connect_user('vonage_rec_answered')
+        for sid, user, status in (('leg-missed', missed, 'no-answer'),
+                                  ('leg-answered', answered, 'completed')):
+            self.env['connect.channel'].create({
+                'sid': sid, 'conversation_uuid': 'conv-rec-1', 'status': status,
+                'parent_channel': self.channel.id, 'call': self.call.id,
+                'called_user': user.user.id, 'technical_direction': 'outbound-dial'})
+        self.env['connect.recording'].vonage_on_recording_event(
+            recording_event(recording_uuid='rec-answered'))
+        rec = self.env['connect.recording'].search([('sid', '=', 'rec-answered')])
+        self.assertEqual(rec.called_user, answered.user)
