@@ -44,6 +44,8 @@ class ParticipantInfo:
     answered_at: float | None = None
     # Set only on entries loaded from disk that the PBX has not confirmed.
     last_seen: float | None = None
+    # When the participant was last known to be on the PBX.
+    confirmed_at: float = field(default_factory=time.time)
 
 
 class ParticipantRegistry:
@@ -88,7 +90,14 @@ class ParticipantRegistry:
         if info.answered_at is None and \
                 (state or {}).get("status") == "Connected":
             info.answered_at = time.time()
+        info.confirmed_at = time.time()
         return info
+
+    def confirm_all(self) -> None:
+        """The WebSocket was open until now and reported no Remove."""
+        now = time.time()
+        for info in self._participants.values():
+            info.confirmed_at = now
 
     def pop(self, entity: str) -> ParticipantInfo | None:
         return self._participants.pop(entity, None)

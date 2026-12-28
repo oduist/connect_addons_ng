@@ -106,9 +106,11 @@ class CallControlHandler:
         if info is None:
             info = ParticipantInfo(entity=entity, dn=dn,
                                    participant_id=pid)
-        # A call that ended while the agent was down ended after it was last
-        # seen; the time of the restart would inflate its duration.
-        self._emit("remove", info, ts=info.last_seen if synthetic else None)
+        # A call that ended while the agent or its PBX connection was down
+        # ended after it was last seen; the current time would inflate its
+        # duration.
+        self._emit("remove", info, ts=(
+            info.last_seen or info.confirmed_at) if synthetic else None)
 
     def emit_synthetic_remove(self, entity: str) -> None:
         """Reconciler path: the PBX no longer lists this participant."""
