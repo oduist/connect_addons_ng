@@ -62,7 +62,7 @@ _SITE_NAME_RE = re.compile(r"^site_name:\s*(.+?)\s*$")
 _NAV_START_RE = re.compile(r"^nav:\s*$")
 #: ``- Messages (SMS & WhatsApp): user/messages.md`` -- the title is greedy so a
 #: colon inside it binds to the title, not to the path.
-_NAV_PAGE_RE = re.compile(r"^(\s*)-\s+(.*):\s*(\S+\.md)\s*$")
+_NAV_PAGE_RE = re.compile(r"^(\s*)-\s+(.*):\s*(\S+\.md[\"']?)\s*$")
 #: ``- Admin Guide:`` -- a section that groups the entries indented below it.
 _NAV_SECTION_RE = re.compile(r"^(\s*)-\s+(.*):\s*$")
 #: A nav path must stay inside the docs folder: plain relative segments only.
@@ -72,7 +72,7 @@ _MD_LINK_RE = re.compile(
     r'<a href="(?P<href>[^"]*\.md(?:#[^"]*)?|#[^"]+)" target="_blank" rel="noreferrer noopener">'
 )
 
-#: Rendered-Markdown cache keyed by ``(filepath, strip_marker)`` -> ``(mtime, html)``.
+#: Rendered-Markdown cache keyed by filepath -> ``(mtime, html)``.
 #: Per-worker and bounded by the number of doc files across installed modules;
 #: invalidated automatically when a file's mtime changes (i.e. on redeploy).
 _RENDER_CACHE = {}
@@ -249,6 +249,9 @@ class ConnectBook(models.AbstractModel):
         for line in lines:
             if not line.strip() or line.lstrip().startswith("#"):
                 continue
+            if in_nav and not line[0].isspace() and not line.startswith("-"):
+                # A new top-level key: the nav block is over.
+                in_nav = False
             if not in_nav:
                 name = _SITE_NAME_RE.match(line)
                 if name:
@@ -257,9 +260,6 @@ class ConnectBook(models.AbstractModel):
                     in_nav = True
                 continue
             indent = len(line) - len(line.lstrip())
-            if indent == 0:
-                # A new top-level key: the nav block is over.
-                break
             if base_indent is None:
                 base_indent = indent
             if indent <= base_indent:
@@ -278,7 +278,9 @@ class ConnectBook(models.AbstractModel):
                     )
                 continue
             heading = _NAV_SECTION_RE.match(line)
-            if heading:
+            # Only a top-level section declares an audience. A nested group must
+            # not hand administrator pages to every user, or hide user pages.
+            if heading and indent <= base_indent:
                 section = _unquote(heading.group(2)).strip().lower()
         return site_name, entries
 
@@ -298,7 +300,7 @@ class ConnectBook(models.AbstractModel):
         """Read and render ``docs/<relpath>`` of a module in ``lang`` (or None).
 
         Looks for a translation under ``docs/i18n/<lang>/<relpath>`` first and
-        falls back to the source page.
+        falls back to the source page, also when the translation cannot be read.
         """
         candidates = [
             os.path.join(module_path, DOCS_DIRNAME, I18N_DIRNAME, lang, *relpath.split("/")),
@@ -308,7 +310,9 @@ class ConnectBook(models.AbstractModel):
             if not os.path.isfile(filepath):
                 continue
             html = self._render_doc_html(filepath)
-            if not html or '<img ' not in html:
+            if html is None:
+                continue
+            if '<img ' not in html:
                 return html
             root = os.path.realpath(os.path.join(module_path, DOCS_DIRNAME))
 
