@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect VoiceTel',
-    'version': '19.0.1.0.10',
+    'version': '19.0.1.0.11',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
