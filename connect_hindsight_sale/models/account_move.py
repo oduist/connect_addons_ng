@@ -33,8 +33,9 @@ class AccountMove(models.Model):
             # vendor bills and customer credit notes.
             text = "%s %s posted for %s: %s due %s." % (
                 label, move.name or "", partner.display_name,
-                mixin._memory_sale_format_amount(
-                    abs(move.amount_total_signed), move.company_id.currency_id),
+                mixin._memory_sale_format_both(
+                    abs(move.amount_total_signed), move.company_id.currency_id,
+                    move.amount_total, move.currency_id),
                 due or "-")
             tags = mixin._memory_sale_base_tags("account", role, partner.commercial_partner_id.id) \
                 + ["move_type:%s" % move.move_type,
@@ -48,6 +49,7 @@ class AccountMove(models.Model):
                 dedup_key=dedup_key,
                 data={"move_type": move.move_type,
                       "amount_total": move.amount_total,
+                      "currency": move.currency_id.name,
                       "amount_total_signed": move.amount_total_signed,
                       "company_currency": move.company_id.currency_id.name,
                       "invoice_date_due": due,
