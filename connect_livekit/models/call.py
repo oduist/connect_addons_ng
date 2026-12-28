@@ -139,6 +139,14 @@ class Call(models.Model):
         is_sip = bool(attrs.get('sip.callID')) or (
             participant.get('kind') == 'SIP')
         if not is_sip:
+            if (event.get('event') == 'participant_joined'
+                    and participant.get('identity') == 'user-{}'.format(
+                        pbx_user.id)):
+                # Stop the ringing in the user's other browsers. Declining
+                # there would end the call that was just answered.
+                self.env['bus.bus']._sendone(
+                    pbx_user.user.partner_id, 'connect_livekit.call',
+                    {'action': 'answered', 'room_name': room_name})
             return
         action = 'ring' if event.get('event') == 'participant_joined' \
             else 'hangup'
@@ -206,10 +214,9 @@ class Call(models.Model):
             rec = Recording.with_context(skip_transcription=True).create(
                 vals)
         if call:
-            call_vals = {'livekit_agent': agent.id}
-            call.write(call_vals)
-            if summary:
-                call.summary = summary
+            # The recording has already copied the summary to the call. Writing
+            # it again would post it to the chatter twice.
+            call.write({'livekit_agent': agent.id})
         return rec.id
 
     def _livekit_on_room_started(self, event):

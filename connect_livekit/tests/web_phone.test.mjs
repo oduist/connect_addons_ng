@@ -152,6 +152,44 @@ test("a second call ends the first carrier leg", async () => {
     assert.equal(tab.phone.room, tab.rooms[1])
 })
 
+test("ending the first call does not reset the call that replaces it", async () => {
+    const tab = await browser().tab()
+    await tab.bus(join("out-1"))
+    const second = tab.phone.joinCall(join("out-2"))
+    // The server deletes the first room before the second one is ready.
+    tab.rooms[0].emit("disconnected", REASON.ROOM_DELETED)
+    await second
+    assert.equal(tab.state.roomName, "out-2")
+    assert.equal(tab.state.status, "dialing")
+    assert.equal(tab.phone.room, tab.rooms[1])
+})
+
+test("a late widget dial does not replace a newer click-to-call", async () => {
+    let answer
+    const originate = new Promise((resolve) => { answer = resolve })
+    const tab = await browser().tab({originate})
+    tab.state.number = "+15550001"
+    const dial = tab.phone.dial()
+    await tab.bus(join("out-2"))
+    answer(join("out-1"))
+    await dial
+    assert.deepEqual(tab.ended(), ["out-1"])
+    assert.equal(tab.state.roomName, "out-2")
+})
+
+test("an answer in another browser stops the ringing but not the call itself", async () => {
+    const answering = await browser().tab(), other = await browser().tab()
+    await answering.bus({action: "ring", room_name: "did-1-a"})
+    await other.bus({action: "ring", room_name: "did-1-a"})
+    await answering.phone.accept()
+    for (const tab of [answering, other]) {
+        await tab.bus({action: "answered", room_name: "did-1-a"})
+        assert.deepEqual(tab.ended(), [])
+    }
+    assert.equal(other.state.status, "idle")
+    assert.equal(answering.state.status, "in-call")
+})
+
 test("answering in one tab keeps a call that is active in another", async () => {
     const shared = browser()
     const busy = await shared.tab(), idle = await shared.tab()

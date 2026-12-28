@@ -111,6 +111,26 @@ class TestLivekitAgent(LivekitTestCommon):
                 wizard.action_call()
         api.assert_not_called()
 
+    def test_wizard_links_the_contact_by_number(self):
+        trunk = self._create_trunk(outbound_trunk_sid='ST_out')
+        callerid = self.env['connect.livekit.outgoing_callerid'].create({
+            'friendly_name': 'Main', 'number': '+15550000001',
+            'trunk': trunk.id})
+        agent = self._create_agent()
+        wizard = self.env['connect.livekit.ai_call_wizard'].create({
+            'agent': agent.id, 'caller_id': callerid.id,
+            'to_number': self.partner.phone})
+        with self.mock_api(
+                return_value=MagicMock(sip_call_id='CALL_known')) as api:
+            wizard.action_call()
+            self.assertEqual(self.env['connect.channel'].search(
+                [('sid', '=', 'CALL_known')]).partner, self.partner)
+            agent.active = False
+            api.reset_mock()
+            with self.assertRaises(ValidationError):
+                wizard.action_call()
+        api.assert_not_called()
+
     def test_failed_ai_dial_closes_the_room(self):
         trunk = self._create_trunk(outbound_trunk_sid='ST_out')
         callerid = self.env['connect.livekit.outgoing_callerid'].create({
