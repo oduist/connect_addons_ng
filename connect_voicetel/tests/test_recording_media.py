@@ -5,7 +5,7 @@ VoiceML serves the WAV with HTTP Basic auth; once the tenant's own bucket
 took it, the API redirects to a presigned S3 URL that must never receive
 the API key.
 """
-from odoo.tests import tagged
+from odoo.tests import new_test_user, tagged
 
 from .common import VoiceTelTestCommon
 
@@ -60,6 +60,23 @@ class TestRecordingMedia(VoiceTelTestCommon):
             'https://voiceml.voicetel.com/2010-04-01/Recordings/RE1')
 
         self.assertIsNone(auth)
+
+    def test_users_cannot_read_the_credentials_over_rpc(self):
+        url = 'https://voiceml.voicetel.com/2010-04-01/Recordings/RE1'
+        users = [
+            new_test_user(self.env, login='vt_media_{}'.format(index), groups=groups)
+            for index, groups in enumerate((
+                'base.group_user',
+                'base.group_user,connect.group_user',
+                'base.group_user,connect.group_admin',
+            ))
+        ] + [self.env.ref('connect.user_connect_webhook')]
+        for user in users:
+            settings = self.env['connect.settings'].with_user(user)
+            with self.subTest(user=user.login):
+                self.assertIsNone(settings.get_media_auth(url))
+                self.assertEqual(
+                    settings.sudo().get_media_auth(url), (ACCOUNT_SID, API_KEY))
 
     def test_relative_recording_url_is_completed_with_the_host(self):
         url = self.env['connect.recording']._voicetel_media_url(
