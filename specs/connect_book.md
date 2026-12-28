@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Book
 - **Technical:** `connect_book`
-- **Version:** 19.0.1.0.10
+- **Version:** 19.0.1.0.11
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **Auto-install:** False
@@ -216,7 +216,8 @@ vendored libraries, docs, symlinks and minified files are skipped.
 No source text is returned. Unavailable line counts are null.
 
 The outline tracks h2–h4 in the article scroll container
-with a compact select on narrow displays.
+with a compact select on narrow displays. A jump to a heading or search hit
+is repeated after the embedded images load, because they move the target.
 
 The first search builds a
 component-local text index from the current book using an inert template.
