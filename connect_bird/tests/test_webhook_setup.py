@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from unittest.mock import patch
 
+from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
 from odoo.addons.connect_bird.models.settings import (
@@ -108,6 +109,23 @@ class TestBirdWebhookSetup(BirdTestCommon):
         self.assertEqual(Settings.get_param('bird_webhook_signing_key'), 'whsec_bmV3')
         self.assertEqual(
             Settings.get_param('display_bird_webhook_signing_key'), '*' * 10)
+
+    def test_setup_does_not_add_endpoint_when_rotation_fails(self):
+        self.env['connect.settings'].sudo().set_param('bird_webhook_signing_key', False)
+        self.env['connect.bird.webhook'].search([]).unlink()
+        self.env['connect.bird.webhook'].create({
+            'sid': 'we-lost', 'url': 'https://odoo.example.com/bird/webhook'})
+        calls = []
+
+        def request(records, method, path, payload=None, raise_exc=True, **kwargs):
+            calls.append(path)
+            if raise_exc:
+                raise ValidationError('Bird API error: too many secrets')
+            return False
+
+        with patch_bird_request(request), self.assertRaises(ValidationError):
+            self.settings.setup_bird_webhooks()
+        self.assertEqual(calls, ['/webhooks/we-lost/rotate-secret'])
 
     def test_setup_keeps_rotated_secret_when_update_fails(self):
         Settings = self.env['connect.settings'].sudo()
