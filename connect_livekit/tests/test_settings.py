@@ -76,6 +76,17 @@ class TestLivekitSettings(LivekitTestCommon):
                 with self.assertRaises(expected):
                     self.settings._livekit_api_call('room.list_rooms')
 
+    def test_sync_reports_only_real_authentication_errors(self):
+        for error, authentication in (
+                ('LiveKit API error (unknown, HTTP 401): ', True),
+                ('LiveKit API error (invalid_argument, HTTP 400): '
+                 'conflict for +14015550000', False)):
+            with self.mock_api(side_effect=ValidationError(error)):
+                with self.assertRaises(ValidationError) as raised:
+                    self.settings.livekit_sync()
+            self.assertEqual(
+                'Check your API key' in str(raised.exception), authentication)
+
     def test_clearing_masked_field_removes_secret(self):
         rec = self.env['connect.settings'].sudo().search([], limit=1)
         rec.write({'display_deepgram_api_key': 'dg-secret'})
