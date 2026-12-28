@@ -14,7 +14,7 @@
             <t t-if="this.state.status === 'idle'">
                 <input type="text" class="lk-phone-number" placeholder="+15551234567" t-att-value="this.state.number" t-on-input="(ev) =&gt; this.state.number = ev.target.value" t-on-keydown="this.onNumberKeydown"/>
                 <button class="lk-btn lk-btn-call" t-on-click="this.dial">
-                    <i class="fa fa-phone"/> Call
+                    <i class="oi oi-filled" data-icon="phone"/> Call
                 </button>
             </t>
 
@@ -22,7 +22,7 @@
                 <div class="lk-phone-peer"><t t-esc="this.state.peer"/></div>
                 <div class="lk-phone-status">Calling…</div>
                 <button class="lk-btn lk-btn-hangup" t-on-click="this.hangup">
-                    <i class="fa fa-phone"/> Cancel
+                    <i class="oi oi-filled" data-icon="phone"/> Cancel
                 </button>
             </t>
 
@@ -31,10 +31,10 @@
                 <div class="lk-phone-status">Incoming call…</div>
                 <div class="lk-phone-actions">
                     <button class="lk-btn lk-btn-call" t-on-click="this.accept">
-                        <i class="fa fa-phone"/> Accept
+                        <i class="oi oi-filled" data-icon="phone"/> Accept
                     </button>
                     <button class="lk-btn lk-btn-hangup" t-on-click="this.decline">
-                        <i class="fa fa-phone"/> Decline
+                        <i class="oi oi-filled" data-icon="phone"/> Decline
                     </button>
                 </div>
             </t>
@@ -44,11 +44,11 @@
                 <div class="lk-phone-status">In call</div>
                 <div class="lk-phone-actions">
                     <button class="lk-btn" t-on-click="this.toggleMute">
-                        <i t-attf-class="fa {{this.state.muted ? 'fa-microphone-slash' : 'fa-microphone'}}"/>
+                        <i class="oi" t-att-data-icon="this.state.muted ? 'mic_off' : 'mic'"/>
                         <t t-esc="this.state.muted ? 'Unmute' : 'Mute'"/>
                     </button>
                     <button class="lk-btn lk-btn-hangup" t-on-click="this.hangup">
-                        <i class="fa fa-phone"/> Hang Up
+                        <i class="oi oi-filled" data-icon="phone"/> Hang Up
                     </button>
                 </div>
             </t>

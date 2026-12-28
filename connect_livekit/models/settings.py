@@ -58,6 +58,17 @@ LIVEKIT_SIP_RESOURCES = {
             sip_dispatch_rule_id=resp.sip_dispatch_rule_id)),
 }
 
+# SIP resource → the model and field that keep its SID, and the SID of a
+# create response.
+LIVEKIT_SIP_OWNERS = {
+    "inbound_trunk": ("connect.livekit.trunk", "inbound_trunk_sid",
+                      lambda resp: resp.sip_trunk_id),
+    "outbound_trunk": ("connect.livekit.trunk", "outbound_trunk_sid",
+                       lambda resp: resp.sip_trunk_id),
+    "dispatch_rule": ("connect.livekit.number", "dispatch_rule_sid",
+                      lambda resp: resp.sip_dispatch_rule_id),
+}
+
 
 def _livekit_request(url, api_key, api_secret, path, *args):
     """Run one SDK call in a private event loop. Needs no database."""
@@ -168,10 +179,12 @@ class Settings(models.Model):
                     str(exc) or type(exc).__name__)) from exc
 
     @api.model
-    def _livekit_undo_on_rollback(self, path, make_request):
+    def _livekit_undo_on_rollback(self, path, make_request, is_kept=None):
         """Undo a remote change if this transaction does not commit.
 
         Read the credentials now: the cursor is unusable in the callback.
+        A file import rolls back to a savepoint and then commits. Pass
+        ``is_kept`` to check after the commit that the change was saved.
         """
         api_key, api_secret = self._livekit_credentials()
         url = self._livekit_api_url()
@@ -183,7 +196,13 @@ class Settings(models.Model):
             except Exception as exc:
                 logger.warning('LiveKit rollback %s: %s', path, exc)
 
+        def undo_if_lost():
+            if not is_kept():
+                undo()
+
         self.env.cr.postrollback.add(undo)
+        if is_kept:
+            self.env.cr.postcommit.add(undo_if_lost)
 
     @api.model
     def _livekit_push_sip(self, resource, sid, info):
@@ -204,9 +223,22 @@ class Settings(models.Model):
             LIVEKIT_SIP_RESOURCES[resource]
         resp = self._livekit_api_call(
             "sip.create_{}".format(resource), create_request(info))
+        model, field, get_sid = LIVEKIT_SIP_OWNERS[resource]
         self._livekit_undo_on_rollback(
-            delete_path, lambda: delete_request(resp))
+            delete_path, lambda: delete_request(resp),
+            is_kept=lambda: self._livekit_sid_saved(
+                model, field, get_sid(resp)))
         return resp
+
+    @api.model
+    def _livekit_sid_saved(self, model, field, sid):
+        env = self.env
+        if env.cr.closed:
+            # Odoo 20 closes the request cursor before the commit hooks run.
+            with env.registry.cursor() as cr:
+                return bool(env(cr=cr)[model].sudo().search_count(
+                    [(field, '=', sid)]))
+        return bool(env[model].sudo().search_count([(field, '=', sid)]))
 
     @api.model
     def _livekit_create_token(self, identity, room_name, name=None, ttl=3600):
