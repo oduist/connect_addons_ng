@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import json
 import time
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -11,6 +12,7 @@ from odoo.tests import HttpCase, tagged
 from odoo.tools import mute_logger
 
 from odoo.addons.connect_bird import post_load
+from odoo.addons.connect_bird.controllers.bird_webhooks import BirdWebhooksController
 
 from .common import bird_sign, TEST_SIGNING_SECRET
 
@@ -214,3 +216,17 @@ class TestBirdWebhookSignature(HttpCase):
         self.assertEqual(res.status_code, 200)
         self.assertFalse(self.env['connect.channel'].search(
             [('sid', '=', 'not-a-call')]))
+
+    def test_messages_of_one_sender_share_a_lock(self):
+        whatsapp = {'type': 'whatsapp.received', 'data': {
+            'whatsapp_id': 'wam_lock', 'direction': 'inbound',
+            'from': {'phone_number': '+31612345678'},
+            'to': {'phone_number': '+15550001'}, 'text': {'body': 'Hi'}}}
+        with patch.object(BirdWebhooksController, '_event_lock',
+                          side_effect=lambda key: nullcontext()) as lock:
+            for event in (self._event('lock-1'), self._event('lock-2'), whatsapp):
+                self.assertEqual(self._post(event).status_code, 200)
+            self._post({'type': 'sms.delivered', 'data': {
+                'sms_id': 'lock-3', 'from': '+15550001', 'to': '+31612345678'}})
+        self.assertEqual([call.args[0] for call in lock.call_args_list],
+                         ['+31612345678'] * 3 + ['lock-3'])

@@ -126,6 +126,7 @@ class TestBirdMessageSend(BirdTestCommon):
         payload = mock.calls_to('POST', '/sms/messages')[0]['payload']
         self.assertEqual(payload['template'], {
             'id': 'smt_6w8134jzjbadbteeca4p9e0dtm',
+            'language': 'en',
             'parameters': {'code': '123456'},
         })
         message = self.env['connect.message'].search(
@@ -235,6 +236,11 @@ class TestBirdMessageSend(BirdTestCommon):
         self.assertEqual(mock.calls[0]['path'], '/sms/messages')
         self.assertEqual(mock.calls[0]['payload']['template'], {
             'id': 'smt_contact', 'parameters': {'name': 'Sam'}})
+
+    def test_contact_actions_need_the_connect_group(self):
+        for name in ('action_bird_whatsapp_composer', 'action_bird_sms_template_composer'):
+            self.assertEqual(self.env.ref('connect_bird.' + name).groups_id,
+                             self.env.ref('connect.group_user'))
 
     def test_whatsapp_template_retry_keeps_channel_language_and_values(self):
         number = self._make_number('+13124495569', 'whatsapp')

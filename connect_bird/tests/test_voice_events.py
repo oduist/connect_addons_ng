@@ -137,3 +137,57 @@ class TestBirdVoiceEvents(BirdTestCommon):
         Call._on_bird_call_event({'id': 'call-sparse'}, 'voice.call.completed')
         self.assertEqual(channel.status, 'completed')
         self.assertEqual(channel.duration, 7)
+
+    def _session_leg(self, sid, direction, from_, to, event, **extra):
+        call = self.env['connect.call']
+        return call.browse(call._on_bird_call_event(dict({
+            'call_id': sid, 'session_id': 'vcs_in', 'direction': direction,
+            'from': from_, 'to': to}, **extra), 'voice_call.%s' % event))
+
+    def test_inbound_legs_in_any_order(self):
+        Partner = self.env['res.partner']
+        customer = Partner.create({'name': 'Bird Customer', 'phone': '+31612345678'})
+        # Our own number, which the forwarded leg can show as the caller.
+        Partner.create({'name': 'Bird Office', 'phone': '+15550001'})
+        first = ('vcl_in', 'inbound', '+31612345678', '+15550001')
+        agent = ('vcl_agent', 'outbound', '+15550001', '+15550100')
+        outcome = {'status': 'answered', 'duration_ms': 9000, 'billable_ms': 5000}
+        orders = (
+            ((first, 'initiated'), (agent, 'initiated'), (agent, 'answered'),
+             (first, 'answered'), (agent, 'ended'), (first, 'ended')),
+            ((agent, 'initiated'), (agent, 'answered'), (first, 'initiated'),
+             (first, 'ended'), (agent, 'ended')),
+            ((agent, 'ended'), (first, 'ended')),
+        )
+        for number, order in enumerate(orders):
+            for leg, event in order:
+                call = self._session_leg(
+                    '%s_%s' % (leg[0], number), *leg[1:], event,
+                    session_id='vcs_in_%s' % number,
+                    **(outcome if event == 'ended' else {}))
+            self.assertEqual(len(call.channels), 2)
+            self.assertEqual(call.direction, 'incoming')
+            self.assertEqual(call.status, 'completed')
+            self.assertEqual(call.duration, 5)
+            self.assertEqual((call.caller, call.called), ('+31612345678', '+15550001'))
+            self.assertEqual(call.partner, customer)
+            self.assertEqual(call.answered_user, self.connect_user.user)
+            root = call.channels.filtered(lambda leg: not leg.parent_channel)
+            self.assertEqual(root.technical_direction, 'inbound')
+
+    def test_forwarded_leg_does_not_set_own_company(self):
+        self.env['res.partner'].create({'name': 'Bird Office', 'phone': '+15550001'})
+        self._session_leg('vcl_u1', 'inbound', '+31612340000', '+15550001', 'initiated')
+        call = self._session_leg(
+            'vcl_u2', 'outbound', '+15550001', '+15550100', 'initiated')
+        self.assertEqual(len(call.channels), 2)
+        self.assertFalse(call.partner)
+
+    def test_missed_call_outcomes(self):
+        for code, status in ((486, 'busy'), (487, 'canceled'), (404, 'failed')):
+            call = self._session_leg(
+                'vcl_%s' % code, 'inbound', '+31612345678', '+15550100', 'ended',
+                session_id='vcs_%s' % code, status='failed', sip_response_code=code,
+                duration_ms=9000, billable_ms=0)
+            self.assertEqual(call.status, status)
+            self.assertEqual(call.has_error, status == 'failed')
