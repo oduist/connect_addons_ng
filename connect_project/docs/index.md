@@ -2,8 +2,8 @@
 
 `connect_project` is a **provider-agnostic bridge** that links calls in the Oduist
 Connect telephony platform to Odoo project tasks and projects. When a call is
-recorded, the module looks up an open task for the call's partner (falling back to a
-project) and attaches it to the `connect.call`. From a call you can also open — or
+recorded, the module links the task or project the call was started from, or looks up an open task
+for the call's partner (falling back to a project), and attaches it to the `connect.call`. From a call you can also open — or
 create — a task in one click, and call recordings surface directly on the linked
 task or project.
 
@@ -27,8 +27,9 @@ hook, and this module extends that hook.
 
 !!! info "Two targets, mutually exclusive"
     This is the only one of the Connect app bridges with **two** target models. A
-    call links to a **task** *or* a **project**, never both — an open task always
-    wins over a project. Matching is by the call's **partner**.
+    call links to a **task** *or* a **project**, never both — an open task wins
+    over a project when matching by the call's **partner**. A call started from a task
+    or project links to that record.
 
 ## Dependencies
 
