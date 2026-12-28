@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<odoo>
+<odoo noupdate="1">
 
   <!-- Calendar Booking Template -->
   <record id="agent_template_appointment_assistant" model="connect.elevenlabs_agent_template">
@@ -23,8 +23,8 @@
     6. Confirm successful booking with event details.
 
     TIMEZONE HANDLING:
-    - Partner timezone is {{partner_tz}}. If not not ask for partner's timezone.
-    - Pass the timezone to the the tools when required.
+    - Partner timezone is {{partner_tz}}. If it is empty, ask for the partner's timezone.
+    - Pass the timezone to the tools when required.
     - Say times in the user's preferred timezone.
 
     IMPORTANT NOTES:

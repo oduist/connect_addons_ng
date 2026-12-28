@@ -129,7 +129,8 @@ contract. ElevenLabs validates nested settings, plan limits and permissions.
   `render(request)` → `<Dial><Sip>` to `sip.rtc.elevenlabs.io`;
   `transfer(channel_sid, exten)` via the Twilio client. The main provider
   implements `build_initiation_payload(...)` for the verified partner and
-  history. The Twilio bridge adds the published directory.
+  history. It sends the partner's language only if the published agent
+  permits that override. The Twilio bridge adds the published directory.
 - `connect.elevenlabs_agent_tool` + `connect.agent_tool_params` — tool registry
   (system / webhook / client / linked). Remote imports store references only.
 - `connect.elevenlabs_agent_prompt`, `connect.elevenlabs_agent_template`,
@@ -239,6 +240,10 @@ native leg creation and call-bound tools. A legacy Odoo webhook tool can only be
 republished when its name and URL still match. This gives no deletion rights.
 
 Calendar tools merge overlapping events within local 08:00–18:00.
+Busy time covers events the organizer owns or attends, including whole
+local days for all-day events. Declined invitations and events shown as
+free are ignored. Listed appointments use the organizer's time zone and
+name it in `timezone`. All-day events use the organizer's time zone.
 Create/list/cancel receive `call_id` from `sip_connect_call_ref`. The call
 partner is a required attendee, and creation rejects partial overlaps.
 The `calendar.event` extension stores non-copyable, admin-only
@@ -309,13 +314,18 @@ Requires a real Twilio number + public URL.
 ## Conversation ingestion and access
 
 When ingesting a phone conversation, use metadata.start_time_unix_secs
-in UTC for a newly created ledger row's create_date and recording start.
-Keep the ORM date if the timestamp is absent. Never redate an existing
+in UTC for a newly created ledger row's started_at, create_date and
+recording start. Keep the ORM date if the timestamp is absent. Never redate an existing
 leg when reconciling a delivery or recovering history. A conversation
 recovered while its status is `initiated` or `in-progress` is stored without
 linking or completing its call, so the agent's tools keep working until the
-conversation ends. The next delivery or recovery links the call.
+conversation ends. The next delivery or recovery links the call. Voicemail
+detection without a status is treated the same way. The first link of a
+native call runs `_match_call_records` for the business bridges. A transcript
+without audio never replaces the carrier recording shown on the call.
 
+A withheld caller ID or a number under three characters identifies nobody, and
+`create_partner` leaves the phone empty for a withheld one.
 Caller lookup searches the received number, its E.164 form for the agent
 company's country and `phone_sanitized`. One match is used. Several matches
 disclose no contact.
@@ -325,7 +335,7 @@ or a mismatched owner. The admin-only connect.elevenlabs_event inbox inserts
 with a unique digest and ON CONFLICT DO NOTHING in the request transaction.
 A scheduled action claims due rows with FOR UPDATE SKIP LOCKED, fetches lite
 details and private audio from the fixed API host and retries individual
-events in savepoints. Success removes the payload. Failures are retained
+events in savepoints. Rows are claimed and committed one at a time. Success removes the payload. Failures are retained
 for retry up to seven days. The provider may deliver audio before analysis.
 
 connect.elevenlabs_conversation identifies one provider conversation.
@@ -380,7 +390,9 @@ endpoint, token and agent before returning the URL, formats and neutral
 prompt variables. Browser sessions carry no customer or phone-leg IDs.
 Wait for negotiated input and output metadata before transmitting 20 ms
 frames. Web Audio handles signed little-endian PCM or G.711 µ-law at
-8 kHz, interruptions and transcript corrections. No permanent API key
+8 kHz, interruptions and transcript corrections. Audio older than the
+interruption event ID is dropped. A muted microphone sends silence so that the agent can
+detect the end of the turn. No permanent API key
 reaches JavaScript. Run `node --test connect_elevenlabs/tests/audio.test.mjs`
 for deterministic tests without microphone access.
 

@@ -11,6 +11,7 @@ from odoo.exceptions import AccessError, ValidationError
 from ..api.changes import digest
 from ..api.client import ProviderError
 from ..api.history import history_payload
+from .settings import scheduled
 
 EVENTS = {
     'post_call_transcription': 'Transcript',
@@ -189,11 +190,22 @@ class Delivery(models.Model):
             ('event_type', '=', 'api'), ('state', '=', 'sending'),
             ('due', '<=', fields.Datetime.now()),
         ]).write({'state': 'unknown', 'error': 'Interrupted. Check the provider before resubmitting.'})
-        self.flush_model(['state', 'due'])
-        self.env.cr.execute("""
-            SELECT id FROM connect_elevenlabs_event
-             WHERE state IN ('pending', 'retry') AND due <= %s
-             ORDER BY id LIMIT %s FOR UPDATE SKIP LOCKED
-        """, (fields.Datetime.now(), limit))
-        for event in self.sudo().browse([row[0] for row in self.env.cr.fetchall()]):
-            event._try_process()
+        # Claim one event at a time. Payloads can hold 32 MiB of audio, and an
+        # interrupted worker must not repeat the events it already finished.
+        for _index in range(limit):
+            self.flush_model(['state', 'due'])
+            self.env.cr.execute("""
+                SELECT id FROM connect_elevenlabs_event
+                 WHERE state IN ('pending', 'retry') AND due <= %s
+                 ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED
+            """, (fields.Datetime.now(),))
+            row = self.env.cr.fetchone()
+            if not row:
+                break
+            self.sudo().browse(row[0])._try_process()
+            if scheduled(self.env):
+                if release.version_info[0] >= 19:
+                    if not self.env['ir.cron']._commit_progress(1):
+                        break
+                else:
+                    self.env.cr.commit()
