@@ -38,6 +38,10 @@ class Lead(models.Model):
     def create_record_from_message(self, message, default_values=None):
         from_number = message.from_number
         lead = self.get_lead_by_number(from_number)
+        if not lead and from_number:
+            # Calls skip short numbers as extensions. In a message, a short
+            # code or a name such as "DHL" identifies the sender.
+            lead = self._search_lead_by_number(from_number, ('phone', 'mobile'))
         if lead:
             return lead
         data = {
@@ -62,6 +66,14 @@ class Lead(models.Model):
         if call and recs and not call.lead:
             call.lead = recs[0]
         return recs
+
+    def _handle_partner_assignment(self, force_partner_id=False, create_missing=True):
+        # Odoo writes the same contact again when a lead is converted, which
+        # would replace the call number in mobile with the contact's mobile.
+        leads = self.filtered(
+            lambda lead: not force_partner_id or lead.partner_id.id != force_partner_id)
+        return super(Lead, leads)._handle_partner_assignment(
+            force_partner_id=force_partner_id, create_missing=create_missing)
 
     def _merge_dependences(self, opportunities):
         super()._merge_dependences(opportunities)
@@ -100,7 +112,7 @@ class Lead(models.Model):
         for rec in self:
             rec.connect_calls_count = counts.get(rec._origin, 0)
 
-    def _search_lead_by_number(self, number):
+    def _search_lead_by_number(self, number, names=('phone_normalized', 'mobile_normalized')):
         try:
             open_stages_ids = self.env['crm.stage'].sudo().search(
                 [('is_won', '=', False)],
@@ -114,8 +126,7 @@ class Lead(models.Model):
             ('stage_id', 'in', open_stages_ids),
             ('stage_id', '=', False),
             '|',
-            ('phone_normalized', '=', number),
-            ('mobile_normalized', '=', number),
+            *((name, '=', number) for name in names),
         ]
         if self.env.context.get('connect_scoped_call'):
             domain.extend([('company_id', '=', self.env.company.id), '|',
