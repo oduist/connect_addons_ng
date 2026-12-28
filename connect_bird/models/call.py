@@ -29,7 +29,7 @@ class Call(models.Model):
             logger.warning('Ignoring Bird voice event without a call identifier.')
             return False
         Channel = self.env['connect.channel']
-        existing = Channel.search([('sid', '=', sid)], limit=1)
+        existing = Channel.search([('sid', '=', sid)], limit=1, order='id asc')
         if existing.call and existing.status in CALL_END_STATUSES:
             # Late updates must not reopen calls or repeat chatter and notifications.
             return existing.call.id
@@ -38,17 +38,22 @@ class Call(models.Model):
         error_data = None
         if channel.status == 'failed':
             error = data.get('error') or {}
+            if not isinstance(error, dict):
+                error = {'message': str(error)}
             error_data = {
-                'error_code': str(error.get('code', '') or ''),
+                'error_code': str(error.get('code')
+                                  or data.get('sip_response_code') or ''),
                 'error_message': (error.get('description')
-                                  or error.get('message') or 'failed'),
+                                  or error.get('message')
+                                  or data.get('status') or 'failed'),
             }
         call_id = self.process_call_event(channel, error_data)
         call = channel.call
         if call and not call.bird_call_id:
-            # The first channel's sid identifies the call towards the
-            # recordings endpoints.
-            call.bird_call_id = channel.parent_channel.sid or channel.sid
+            # The session identifies the call towards the recordings
+            # endpoint and links its other legs.
+            call.bird_call_id = (data.get('session_id')
+                                 or channel.parent_channel.sid or channel.sid)
         if (call and channel.status in CALL_END_STATUSES
                 and not call.bird_recording_pending
                 and all(leg.status in CALL_END_STATUSES for leg in call.channels)):

@@ -38,10 +38,10 @@ this module handles the message when
 through to `super()` otherwise (mirrors the click-to-call
 `originate_provider` machinery).
 
-> Voice call origination/events, WhatsApp send/template payloads and the
-> numbers listing exist on the platform but are not yet publicly
-> documented; their wire shapes are asserted and isolated in single
-> builders/mappers pending live verification ([ADR-038](decisions/038-connect-bird-module.md)).
+> Wire shapes follow the published API reference (bird.com/openapi.json)
+> and are isolated in single builders/mappers
+> ([ADR-038](decisions/038-connect-bird-module.md)). They are not verified
+> against a live account. Bird marks voice sequences as a preview.
 
 ---
 
@@ -54,6 +54,12 @@ through to `super()` otherwise (mirrors the click-to-call
 Read-only registry of Bird sender identities. An explicit sender comes
 from this registry. Only a complete, nonempty `GET /v1/numbers` listing
 allows removal of vanished numbers. Mapping isolated in `_map_remote_number()`.
+`_add_whatsapp_numbers()` adds the `whatsapp` capability and separately
+connected senders from `GET /v1/whatsapp/numbers`. Numbers that Bird manages
+itself are left out, because Bird refuses them as `from`. When that listing
+fails, known WhatsApp senders are kept and the sync is incomplete. A vanished
+number still used in a message configuration gets the status `removed` and is
+not offered as a sender.
 
 | Field | Type | Notes |
 |-------|------|-------|
@@ -74,6 +80,8 @@ Message templates of both products synced read-only from the Bird
 platform: `sync()` iterates `GET /v1/sms/templates` and
 `GET /v1/whatsapp/templates` (upsert per product, drop vanished ones;
 retains failed collections and returns False on incomplete sync).
+The lists carry no text or variables, so `_with_remote_content()` reads the
+live version of each template and yields one WhatsApp record per language.
 WhatsApp templates are required to start a conversation outside the
 24-hour customer-service window; SMS templates are the primary SMS
 send path while free-form SMS is not generally available. Fields:
@@ -81,8 +89,9 @@ send path while free-form SMS is not generally available. Fields:
 `name`, `locale`, `status`, `category`, `scope`, `variables` (JSON
 list), `body_preview`. Methods: `sync()`, `get_variable_keys()`,
 mapping isolated in `_map_remote_sms_template()` /
-`_map_remote_whatsapp_template()` (WhatsApp templates carry no id:
-name + language identify them).
+`_map_remote_whatsapp_template()` (slug + language identify a WhatsApp
+record; `name` holds the slug). `_get_missing_variables()` lists required
+variables without a value.
 
 #### `connect.bird.message_configuration` — models/message_configuration.py
 
@@ -118,10 +127,11 @@ Methods:
 | `_bird_request(method, path, payload, params, timeout, raise_exc)` | Single HTTP helper: Bearer auth, `/v1` prefix, `connect.debug` logging, normalizes `{code,message}` / `{errors:[...]}` into `ValidationError` (or `False` with `raise_exc=False`) |
 | `_bird_paginate(path, params)` | Cursor pagination iterator (`data` / `next_cursor` / `starting_after`) |
 | `sync_bird()` | Admin-only sync of numbers and both template collections with an incomplete-sync warning |
-| `setup_bird_webhooks()` | Registers ONE endpoint (`POST /v1/webhooks {url, events}`) for `<api_url>/bird/webhook` and stores the one-time `whsec_` secret; unknown event names fall back to the published SMS subset (`_register_webhook_endpoint()`) |
-| `_build_bird_originate_payload(agent, from, destination, record, url)` | Isolated payload builder for the two-leg originate (`POST /v1/voice/calls`) |
-| `originate_call()` | Dispatcher override: handles the call when `_get_originate_provider(user) == 'bird'`; POSTs the callback originate, then pre-creates the agent leg (`technical_direction='outbound-api'`, `called=<destination>`) so voice events update it |
-| `write()` | Masked writes and explicit clearing of the stored credentials |
+| `setup_bird_webhooks()` | Registers ONE endpoint (`POST /v1/webhooks {url, events}`) for `<api_url>/bird/webhook` and stores the one-time `whsec_` secret; unknown event names fall back to the SMS subset (`_register_webhook_endpoint()`). For a registered endpoint it adds missing events with `PATCH /v1/webhooks/{id}` |
+| `_build_bird_originate_payload(agent, from, destination)` | Isolated payload builder for the two-leg originate (`POST /v1/voice/calls`): an inline voice sequence that dials the destination after the agent answers. The API has no recording option for it |
+| `_bird_dial_number(number, partner)` | E.164 for a dialed number, using the country of the contact or company |
+| `originate_call()` | Dispatcher override: handles the call when `_get_originate_provider(user) == 'bird'`; POSTs the callback originate, then pre-creates the agent leg (`technical_direction='outbound-api'`, `called=<destination>`, sid = `initial_leg_id`) so voice events update it |
+| `_drop_masked_secrets()`, `_store_protected_fields()` | Core hooks: a saved mask is ignored, a new value is stored and masked, an empty value clears the credential |
 
 #### `connect.message` — models/message.py
 
@@ -134,13 +144,16 @@ have posting access on the selected chatter target before sending.
 | Method | Description |
 |--------|-------------|
 | `send()` | Dispatch guard (`_get_message_provider() != 'bird'` → `super()`), then `send_bird()` |
-| `send_bird()` | Free-form SMS: `POST /v1/sms/messages {to, text, category [, from]}` — `from` is optional (the platform assigns a shared sender when omitted; the ledger stores the actual sender and rendered text from the response). API errors (e.g. the free-form-SMS GA gate) surface verbatim. Sender resolution: `outgoing_callerid` → user's `bird_message_number` → default number → none |
-| `send_bird_template(recipient, template, params, ...)` | Template send (the primary path — the platform is template-first): SMS `{to, template: {id|name, parameters: {key: value}}}`; WhatsApp `{to, from?, template: {name, language?, components: [{type: body, parameters: [{type: text, text}]}]}}` with numeric positional ordering |
+| `send_bird()` | Free-form SMS: `POST /v1/sms/messages {to, text, category [, from]}` — `from` is optional (the platform assigns a shared sender when omitted; the ledger stores the actual sender and rendered text from the response). API errors (e.g. the free-form-SMS GA gate) surface verbatim. Sender resolution: `outgoing_callerid` → user's `bird_message_number` → default number (both only with the channel's capability) → none. The recipient is stored as E.164. A failed chatter note keeps the ledger record |
+| `send_bird_template(recipient, template, params, ...)` | Template send (the primary path — the platform is template-first): SMS `{to, template: {id|name, parameters: {key: value}}}`; WhatsApp `{to, from?, template: {slug, language?, parameters: {key: value}}}`. Built-in templates (`scope = system`) are sent without `from` |
 | `_receive_bird(data, event_type)` | Inbound event: dedupe by `bird_message_id`, extraction via `_extract_bird_message_data()` (sms_id/wam ids, plain from/to or WhatsApp contact/business objects, text/media), partner match or creation, threading by Bird product and number pair, `connect.bird.message_configuration` routing, chatter post |
-| `_update_bird_status(data, event_type)` | Lifecycle events — the status is the event-name suffix (`sms.delivered` → delivered, `undelivered/failed/rejected/expired` → failed with `data.error`/`last_error`); unknown ids upserted |
-| `_cron_poll_bird_status(limit=50)` | Every five minutes, merge concurrent receipt placeholders with their sends and poll the least recently checked messages via `GET /v1/sms|whatsapp/messages/{id}` for recent non-terminal outgoing messages and applies status + `last_error` (`_apply_bird_message_object()`). Needed because the platform delivers webhook events for the email product only so far |
+| `_update_bird_status(data, event_type)` | Lifecycle events — the status is the event-name suffix (`sms.delivered` → delivered, `undelivered/failed/rejected/expired` → failed with `data.error`/`last_error`); unknown ids upserted. A status never moves back (`BIRD_STATUS_RANK`), a later delivery clears the error, and other events such as reactions are ignored |
+| `_cron_poll_bird_status(limit=50)` | Every five minutes, merge concurrent receipt placeholders with their sends and poll the least recently checked messages via `GET /v1/sms|whatsapp/messages/{id}` for recent non-terminal outgoing messages and applies status + `last_error` (`_apply_bird_message_object()`). Covers accounts without a webhook endpoint and lost events |
 | `_compute_direction()` | Received Bird messages are incoming, all other Bird messages are outgoing. Other providers use the inherited compute. |
 | `action_retry()` | Retry failed Bird messages with the original template, channel and stored sender where available. Delegate other records to the inherited method. |
+
+The shared receipt form hides empty Bird Message ID and Bird Number
+fields, including on receipts from other providers.
 
 #### `connect.user` — models/user.py
 
@@ -156,21 +169,27 @@ Method: `get_user_by_bird_number(number)` — agent matching in voice events.
 #### `connect.channel` — models/channel.py
 
 `connect.call._on_bird_call_event(data, event_type)` → `_map_bird_params()` →
-`process_channel_event()`. Status normalization via `BIRD_CALL_STATUS_MAP`;
+`process_channel_event()`. Status normalization via `BIRD_CALL_STATUS_MAP`,
+outcomes of `voice_call.ended` via `BIRD_CALL_END_STATUS_MAP`. In an event,
+`call_id` is the leg and `session_id` the call; legs of one session are linked
+to its first leg. The duration is the answered time (`billable_ms`);
 the callback retains the destination in `called` and the agent phone in `to`,
 agent legs matched via `bird_phone_number`.
 
 #### `connect.call` — models/call.py
 
 Fields: `bird_call_id`, `bird_recording_pending`,
-`bird_recording_attempts`. `_on_bird_call_event()` runs the shared pipeline
+`bird_recording_attempts`. `bird_call_id` holds the session id.
+`_on_bird_call_event()` runs the shared pipeline
 with error data from failed calls and queues recording retrieval once all
 legs end. Further updates on a terminal leg are ignored.
 
 #### `connect.recording` — models/recording.py
 
-`_fetch_bird_call_recordings(call)` (`GET /v1/voice/calls/{id}/recordings`
-→ immediate download to attachment, `source='bird'`), `get_transcript()`
+`_fetch_bird_call_recordings(call)` (`GET /v1/voice/calls/{id}/recordings`,
+then `GET /v1/voice/legs/{leg}/recordings/{id}/audio`, which redirects to a
+signed URL; the audio goes to an attachment, `source='bird'`, one record per
+media stream; the storage host never gets the access key), `get_transcript()`
 override (refreshes the URL only without a stored attachment) and
 `_cron_fetch_bird_recordings()` (2-minute cron, 10 attempts including partial
 downloads). The answering agent populates `called_user` for record access.
@@ -193,16 +212,20 @@ POST /bird/webhook   (type='http', auth='public', csrf=False, readonly=False)
 - Envelope `{type, timestamp, data}`; dispatch on `type` under
   `connect.user_connect_webhook`: `sms|whatsapp.received` →
   `_receive_bird()`, other `sms|whatsapp.*` → `_update_bird_status()`,
-  `voice.*` → `connect.call._on_bird_call_event()`.
-- Processing errors are logged and answered 200 (poison-pill protection);
-  handlers are idempotent.
+  `voice_call.initiated|answered|ended` → `connect.call._on_bird_call_event()`.
+- Events of one call or message run one at a time under an advisory lock.
+- Retryable database conflicts propagate, so Odoo replays the request. Other
+  processing errors roll back, are logged and answered 200 (poison-pill
+  protection); handlers are idempotent and do not hide errors themselves.
 
 ---
 
 ## Wizards
 
 - `sms.composer` uses the corrected number from the single-contact form.
-  Bird appends SMS-capable senders only for Connect users. Other providers,
+  `bird_can_send_sms` hides the sender selector unless Bird is active.
+  Only Connect users can select an SMS-capable Bird number. The adapter
+  runs `_check_composer_provider` before delivery. Other providers,
   non-Connect users and bulk sends continue through the inherited method.
 - `connect.bird.whatsapp_composer` serves both contact template actions.
   Its `product` selection filters the template picker and determines sender
@@ -249,8 +272,7 @@ Inherited views: core user form (+Bird fields), message form
 SMS composer (+`outgoing_callerid`).
 
 Data: `data/ir_cron.xml` — "Connect Bird: Fetch Call Recordings" every 2
-minutes and "Connect Bird: Poll Message Status" every 5 minutes (the
-platform delivers webhook events for the email product only so far).
+minutes and "Connect Bird: Poll Message Status" every 5 minutes.
 
 ---
 
