@@ -63,14 +63,15 @@ class ConnectAccountTestCommon(TransactionCase):
     def _get_or_create_account(cls, account_type, name):
         account = cls.env['account.account'].search([
             ('account_type', '=', account_type),
-            ('company_ids', 'in', cls.env.company.id),
+            ('company_id', '=', cls.env.company.id),
         ], limit=1)
         if not account:
             account = cls.env['account.account'].create({
                 'name': name,
                 'code': cls._TEST_ACCOUNT_CODES[account_type],
                 'account_type': account_type,
-                'company_ids': [Command.set([cls.env.company.id])],
+                'company_id': cls.env.company.id,
+                'reconcile': account_type in ('asset_receivable', 'liability_payable'),
             })
         return account
 

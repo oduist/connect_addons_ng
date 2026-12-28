@@ -1,5 +1,7 @@
 import logging
 
+from psycopg2.extensions import TransactionRollbackError
+
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
@@ -12,7 +14,8 @@ class AccountCall(models.Model):
     _inherit = 'connect.call'
 
     invoice = fields.Many2one('account.move', ondelete='set null', tracking=True)
-    invoice_unlinked = fields.Boolean(copy=False)
+    # Later call events must not restore a link that somebody removed.
+    invoice_unlinked = fields.Boolean(copy=False, readonly=True)
     ref = fields.Reference(selection_add=[('account.move', 'Invoice')])
 
     @api.depends('invoice')
@@ -23,32 +26,64 @@ class AccountCall(models.Model):
             else:
                 super(AccountCall, rec)._get_ref()
 
+    def write(self, vals):
+        if 'invoice' in vals:
+            vals = dict(vals, invoice_unlinked=not vals['invoice'])
+        return super().write(vals)
+
+    def _get_origin_invoice(self):
+        """Return the invoice a click-to-call started from, if this call may use it."""
+        self.ensure_one()
+        invoices = self.env['account.move']
+        origin = self._get_origin_record()
+        if not origin or origin._name != 'account.move' or not origin._is_open_customer_invoice():
+            return invoices
+        if self.partner and origin.partner_id != self.partner:
+            return invoices
+        try:
+            self._check_routed_document(origin)
+        except ValidationError:
+            return invoices
+        return origin
+
     def _match_call_records(self):
         super()._match_call_records()
         call = self
         try:
-            if not call.invoice_unlinked and not call.invoice and call.partner:
-                invoice = self.env['account.move'].get_invoice_by_partner(call.partner)
-                if invoice:
-                    debug(self, 'Call {} assign invoice <{}> "{}"'.format(
-                        call.id, invoice.id, invoice.name))
-                    call.invoice = invoice
+            # A failed query must not abort the transaction that logs the call.
+            with self.env.cr.savepoint():
+                if not call.invoice and not call.invoice_unlinked:
+                    invoice = (call._get_origin_invoice()
+                               or call._routed_business_model('account.move').get_invoice_by_partner(call.partner))
+                    if invoice:
+                        debug(self, 'Call {} assign invoice <{}> "{}"'.format(
+                            call.id, invoice.id, invoice.name))
+                        call.invoice = invoice
+        except TransactionRollbackError:
+            # Odoo retries the whole event in a fresh transaction.
+            raise
         except Exception:
             logger.exception('Account call matching error:')
+
+    @api.constrains('invoice', 'routing_company_id')
+    def _check_invoice_company(self):
+        for call in self:
+            call._check_routed_document(call.invoice)
 
     @api.constrains('invoice')
     def _check_invoice(self):
         for call in self.filtered('invoice'):
             invoice = call.invoice
-            if (invoice.move_type != 'out_invoice' or invoice.state != 'posted'
-                    or invoice.payment_state in ('paid', 'reversed')
-                    or invoice.company_id != self.env.company
+            # Call events run as superuser in the webhook user's company. Their
+            # lookup and _check_invoice_company() already scope the invoice.
+            other_company = not self.env.su and invoice.company_id not in self.env.companies
+            if (other_company or not invoice._is_open_customer_invoice()
                     or (call.partner and invoice.partner_id != call.partner)):
                 raise ValidationError('Select an open customer invoice for this contact and company.')
 
     def unlink_invoice(self):
         self.ensure_one()
-        self.write({'invoice': False, 'invoice_unlinked': True})
+        self.invoice = False
 
     def get_widget_fields(self):
         fields = super().get_widget_fields()
@@ -59,5 +94,7 @@ class AccountCall(models.Model):
         targets = super()._get_registration_targets()
         record = self.invoice
         if record:
-            targets.append(record)
+            # Posting runs as superuser. Resolving the contact must not fail
+            # for a user who cannot read the linked invoice.
+            targets.append(record.sudo())
         return targets
