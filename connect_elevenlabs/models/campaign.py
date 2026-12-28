@@ -9,7 +9,7 @@ from odoo import Command, api, fields, models, release
 from odoo.exceptions import ValidationError
 
 from ..api.changes import digest, parse_object
-from ..api.client import ProviderError
+from ..api.client import ProviderError, prepare
 from .conversation import display
 from .settings import ADMIN, notice
 
@@ -61,7 +61,8 @@ class Campaign(models.Model):
         ('sip', 'SIP trunk'), ('twilio', 'Twilio'), ('exotel', 'Exotel'),
     ], default='sip')
     sender_id = fields.Char(string='ElevenLabs phone number ID')
-    partner_ids = fields.Many2many('res.partner', string='Recipients')
+    # Keep archived contacts visible. A live campaign may still call them.
+    partner_ids = fields.Many2many('res.partner', string='Recipients', context={'active_test': False})
     template_name = fields.Char()
     template_language = fields.Char(default='en_US')
     template_params = fields.Text(string='Message parameters (JSON)')
@@ -231,6 +232,26 @@ class Campaign(models.Model):
             })
         return 'submit_campaign', body
 
+    def _request_body(self, operation, body):
+        """Complete and validate the reviewed request without contacting the provider.
+
+        An outbound call has no initiation webhook. Prompt variables without a
+        value would otherwise fall back to the published placeholder text.
+        """
+        neutral = dict(self.agent._session_variables(), existing_partner='Yes', partner_tz=self.tz)
+
+        def fill(row):
+            data = row['conversation_initiation_client_data']
+            return dict(row, conversation_initiation_client_data=dict(
+                data, dynamic_variables=dict(neutral, **data['dynamic_variables'])))
+
+        if 'recipients' in body:
+            body = dict(body, recipients=[fill(row) for row in body['recipients']])
+        else:
+            body = fill(body)
+        prepare(operation, body=body)
+        return body
+
     def _fingerprint(self, operation, body):
         return digest([operation, body, str(self.scheduled_at), self.tz, self.weekdays, self.start_hour, self.end_hour,
                        self.agent.agent_uid, self.agent.version_id, self.company_id.id,
@@ -267,7 +288,7 @@ class Campaign(models.Model):
         operation, body = self._submission()
         self.sudo().write({'reviewed': self._fingerprint(operation, body), 'state': 'review',
                            'preview': display({'operation': operation, 'scheduled_utc': str(self.scheduled_at or 'now'),
-                                               'body': body}), 'error': False})
+                                               'body': self._request_body(operation, body)}), 'error': False})
         return notice('Review the recipients, schedule and limits. Nothing has been sent.')
 
     def action_queue(self):
@@ -296,7 +317,8 @@ class Campaign(models.Model):
                                'counts', 'status', 'total_calls_scheduled', 'total_calls_finished', 'retry_count',
                            ) if k in result})})
 
-    def _dispatch(self):
+    def _dispatch(self, repeated=False):
+        """A failed repeat says nothing about whether the first submission was accepted."""
         self.ensure_one()
         if self.state != 'sending':
             return
@@ -305,6 +327,7 @@ class Campaign(models.Model):
             operation, body = self._submission()
             if self._fingerprint(operation, body) != self.reviewed:
                 raise ValidationError('Recipients or configuration changed. Review a new draft.')
+            body = self._request_body(operation, body)
             client = self.env['connect.settings']._elevenlabs_api()
             self._check_sender(client)
             submitted = True
@@ -324,11 +347,15 @@ class Campaign(models.Model):
             else:
                 raise ValueError('Missing submission status')
         except ProviderError as error:
-            self.write({'state': 'unknown' if submitted and error.uncertain else 'failed', 'error': str(error)})
+            self.write({'state': 'unknown' if repeated or submitted and error.uncertain else 'failed', 'error': str(error)})
         except ValidationError as error:
-            self.write({'state': 'unknown' if submitted else 'failed', 'error': str(error)})
+            self.write({'state': 'unknown' if repeated or submitted else 'failed', 'error': str(error)})
         except (KeyError, TypeError, ValueError, AttributeError):
-            self.write({'state': 'unknown', 'error': 'Incomplete provider response. Reconcile before resubmitting.'})
+            if repeated or submitted:
+                self.write({'state': 'unknown',
+                            'error': 'Incomplete provider response. Reconcile before resubmitting.'})
+            else:
+                self.write({'state': 'failed', 'error': 'Incomplete sender details. Nothing was submitted.'})
 
     @api.model
     def _cron_dispatch(self, limit=10):
@@ -348,6 +375,7 @@ class Campaign(models.Model):
             if not row:
                 break
             rec = self.sudo().browse(row[0])
+            repeated = bool(rec.sent_at)
             rec.write({'state': 'sending', 'sent_at': now})
             # A worker crash after submission must leave a durable claim.
             # Only the scheduled job owns the transaction boundary.
@@ -356,7 +384,7 @@ class Campaign(models.Model):
                     self.env['ir.cron']._commit_progress()
                 else:
                     self.env.cr.commit()
-            rec._dispatch()
+            rec._dispatch(repeated=repeated)
             if self.env.context.get('cron_id'):
                 if release.version_info[0] >= 19:
                     if not self.env['ir.cron']._commit_progress(1):
@@ -456,7 +484,9 @@ class Campaign(models.Model):
         for row in client.pages('list_campaign_leads', 'leads', path=path):
             if row.get('recipient_id') == str(self.suppress_partner.id):
                 response = client.request('suppress_lead', dict(path, lead_id=row['lead_id']))
-                self.suppress_partner.elevenlabs_consent = 'blocked'
+                # The provider already removed this lead. Record the opt-out even
+                # when the administrator cannot edit contacts.
+                self.suppress_partner.sudo().elevenlabs_consent = 'blocked'
                 if response.get('has_calls_in_flight'):
                     return notice('Further contact blocked. This recipient already has a call in progress.', 'warning')
                 return notice('Recipient suppressed and future contact blocked in Odoo.')
@@ -504,7 +534,7 @@ class Campaign(models.Model):
         return {'type': 'ir.actions.act_window', 'name': 'Review failed recipients', 'res_model': self._name,
                 'res_id': draft.id, 'view_mode': 'form', 'target': 'current'}
 
-    @api.model
+    # The list button passes the selected IDs, which @api.model would reject.
     def action_import_batches(self):
         client = self.env['connect.settings']._elevenlabs_api()
         for row in client.pages('get_workspace_batch_calls', 'batch_calls', cursor='last_doc', token='next_doc'):
