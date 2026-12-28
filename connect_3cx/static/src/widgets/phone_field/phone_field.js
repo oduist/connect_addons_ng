@@ -26,8 +26,22 @@ patch(PhoneField.prototype, {
 
     async _onClickCallButton(e) {
         e.preventDefault()
-        const {resModel, resId} = this.props.record.model.config
-        const args = [this.props.record.data[this.props.name], resModel, resId]
+        // Every originate request rings the user's devices again.
+        if (this.threecxCalling) return
+        this.threecxCalling = true
+        try {
+            return await this._threecxOriginateCall()
+        } finally {
+            this.threecxCalling = false
+        }
+    },
+
+    async _threecxOriginateCall() {
+        const {record, name} = this.props
+        // An edited number reaches record.data only after its onchange.
+        await record.model.mutex.getUnlockedDef()
+        // Not model.config: in a contact dialog that is still the company form.
+        const args = [record.data[name], record.resModel, record.resId]
         // The core dispatcher routes by the user's click-to-call provider.
         // The 3CX provider returns an ir.actions.act_url opening the 3CX
         // Web Client dial URL; other providers originate server-side and
