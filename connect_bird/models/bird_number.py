@@ -6,11 +6,15 @@ from odoo.exceptions import ValidationError
 
 logger = logging.getLogger(__name__)
 
+# WhatsApp numbers that are not set up yet or cannot send any more.
+WHATSAPP_UNUSABLE_STATUSES = (
+    'preparing', 'awaiting_signup', 'failed', 'deleted', 'migrated')
+
 
 class BirdNumber(models.Model):
     """Registry of Bird numbers / sender identities: every message send
     and call originate carries a ``from`` out of this registry. Synced
-    read-only from GET /v1/numbers.
+    read-only from GET /v1/numbers and GET /v1/whatsapp/numbers.
     """
     _name = 'connect.bird.number'
     _description = 'Bird Number'
@@ -80,6 +84,33 @@ class BirdNumber(models.Model):
         }
 
     @api.model
+    def _add_whatsapp_numbers(self, rows, items):
+        """Add the WhatsApp senders, which /v1/numbers does not mark.
+
+        A WhatsApp number can be connected without being rented from Bird.
+        """
+        by_number = {row['number']: row for row in rows}
+        for item in items:
+            number = item.get('phone_number')
+            # Bird selects its own senders and refuses them in a request.
+            if (not number or item.get('scope') == 'system'
+                    or item.get('status') in WHATSAPP_UNUSABLE_STATUSES):
+                continue
+            row = by_number.get(number)
+            if not row:
+                row = {
+                    'sid': item.get('number_id') or item.get('id'),
+                    'number': number,
+                    'name': item.get('name'),
+                    'status': 'active',
+                    'capabilities': 'whatsapp',
+                }
+                by_number[number] = row
+                rows.append(row)
+            elif row['capabilities'] and 'whatsapp' not in row['capabilities']:
+                row['capabilities'] += ', whatsapp'
+
+    @api.model
     def sync(self):
         """Upsert numbers from the Bird API, drop vanished ones."""
         settings = self.env['connect.settings']
@@ -91,8 +122,16 @@ class BirdNumber(models.Model):
         except ValidationError as exc:
             logger.warning('Bird numbers sync failed: %s', exc)
             return False
+        complete = True
+        try:
+            self._add_whatsapp_numbers(
+                rows, settings._bird_paginate('/whatsapp/numbers'))
+        except ValidationError as exc:
+            # Keep the known WhatsApp senders until they can be listed.
+            logger.warning('Bird WhatsApp numbers sync failed: %s', exc)
+            complete = False
         if not rows:
-            return True
+            return complete
         if any(not row['number'] for row in rows):
             logger.warning('Bird number missing an identifier, preserving the registry.')
             return False
@@ -101,10 +140,27 @@ class BirdNumber(models.Model):
             seen_numbers.append(values['number'])
             record = self.search([('number', '=', values['number'])], limit=1)
             if record:
+                if (not complete and record.capabilities and values['capabilities']
+                        and record.has_capability('whatsapp')
+                        and 'whatsapp' not in values['capabilities']):
+                    values['capabilities'] += ', whatsapp'
                 record.write(values)
             else:
                 self.create(values)
+        if not complete:
+            return False
         stale = self.search([('number', 'not in', seen_numbers)])
+        # Message routing requires its number, so such a number cannot be
+        # deleted. Keep it, but stop offering it as a sender.
+        routed = self.env['connect.bird.message_configuration'].search(
+            [('number', 'in', stale.ids)]).number
+        if routed:
+            routed.write({'status': 'removed', 'is_default': False})
+            stale -= routed
+            settings.connect_notify(
+                'Bird numbers gone remotely but still used in Message '
+                'Configuration: {}'.format(', '.join(routed.mapped('number'))),
+                title='Bird Sync', sticky=True, warning=True)
         if stale:
             names = ', '.join(stale.mapped('number'))
             stale.unlink()
