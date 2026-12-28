@@ -13,7 +13,8 @@
     padding: 0;
     border: 0;
     border-radius: 50%;
-    color: inherit;
+    // The navbar sets its text color on its own entries only.
+    color: var(--NavBar-entry-color, #{$o-navbar-entry-color});
     background: transparent;
     font-size: 18px;
 
