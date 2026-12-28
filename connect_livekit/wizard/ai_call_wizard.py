@@ -25,6 +25,9 @@ class LivekitAICallWizard(models.TransientModel):
 
     def action_call(self):
         self.ensure_one()
+        if not self.agent.active:
+            # The worker gets no configuration and would drop the callee.
+            raise ValidationError('The AI agent is archived.')
         settings = self.env['connect.settings']
         trunk = self.caller_id.trunk
         if not trunk.outbound_trunk_sid:
@@ -36,6 +39,9 @@ class LivekitAICallWizard(models.TransientModel):
         if not re.fullmatch(r'[0-9]+', number):
             raise ValidationError('Enter a valid phone number.')
         number = '+{}'.format(number)
+        # No browser leg follows that would find the contact by number.
+        partner = self.partner or self.env[
+            'res.partner'].sudo().get_partner_by_number(number)
         room_name = 'ai-out-{}'.format(uuid.uuid4().hex[:8])
         # Participant webhooks can arrive before this transaction commits.
         self.env['connect.call']._livekit_lock_room(room_name)
@@ -85,7 +91,7 @@ class LivekitAICallWizard(models.TransientModel):
                 'status': 'initiated',
                 'caller': self.caller_id.number,
                 'called': number,
-                'partner': self.partner.id,
+                'partner': partner.id,
             })
         settings.connect_notify(
             'LiveKit AI call started.', title='AI Agent')

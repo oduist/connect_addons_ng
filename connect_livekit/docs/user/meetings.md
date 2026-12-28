@@ -36,9 +36,9 @@ room's **Public URL** with the participants.
 ## Recordings
 
 If **Record Meeting** was enabled, the recording appears under **Connect >
-Recordings** shortly after the meeting ends. When transcription is turned on
-for your workspace, the recording is transcribed and summarized
-automatically.
+Recordings** shortly after the meeting ends. It contains audio only. When
+transcription is turned on for your workspace, the recording is transcribed
+and summarized automatically.
 
 An organizer with access to the room form can click **Stop Recording**.
 The recording stays off when another guest joins. Click **Start Recording**
