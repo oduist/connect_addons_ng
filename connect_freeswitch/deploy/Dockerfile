@@ -65,6 +65,11 @@ RUN git clone --depth 1 --branch ${MOD_PIPER_TTS_VERSION} \
 # mod_audio_fork is vendored so image builds do not depend on a mutable or
 # disappearing third-party repository.
 COPY mod_audio_fork /usr/src/freeswitch/src/mod/applications/mod_audio_fork
+# Call lifecycle fixes: crashes, a deadlock and leaked connections when calls end
+# or the websocket peer misbehaves. The patch also adds test/smoke/lifecycle.sh.
+COPY patches/mod_audio_fork-session-lifecycle.patch /tmp/mod_audio_fork-session-lifecycle.patch
+RUN cd /usr/src/freeswitch/src/mod/applications/mod_audio_fork \
+    && patch -p1 --fuzz=0 < /tmp/mod_audio_fork-session-lifecycle.patch
 
 # ── Bootstrap FreeSWITCH (cached independently of module list) ─────────────
 WORKDIR /usr/src/freeswitch
