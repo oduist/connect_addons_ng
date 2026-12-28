@@ -46,8 +46,8 @@ these two as searchable fields.
 On the **Connect call form**, the **Invoice** notebook page shows the linked invoice
 and an **Unlink** button (visible only when an invoice is set). You can select only an
 open customer invoice that meets the conditions above. If you change the call's contact
-to a different customer, the invoice of the previous contact is removed. The call list gains
-an optional `Invoice` column (right of `Partner`).
+to a different customer or clear it, the invoice of the previous contact is removed.
+The call list gains an optional `Invoice` column (right of `Partner`).
 
 On the **invoice form**, a **Calls** smart button (phone icon) opens all calls
 linked to that invoice. Only Connect users see it.
