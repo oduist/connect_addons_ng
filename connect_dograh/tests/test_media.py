@@ -1,10 +1,17 @@
 import asyncio
+import importlib.util
+import sys
+import tempfile
+from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from odoo.tests import TransactionCase, tagged
 
 from ..deploy.media import outbound_media_url, resolve_call_uuid
+from ..deploy.register_freeswitch_provider import main as register_provider
+
+DEPLOY = Path(__file__).parents[1] / 'deploy'
 
 
 @tagged('post_install', '-at_install', 'connect_dograh')
@@ -31,3 +38,84 @@ class TestDograhMedia(TransactionCase):
     def test_missing_run_rejected(self):
         with self.assertRaises(ValueError):
             asyncio.run(resolve_call_uuid(AsyncMock(return_value=None), 3, {'organization_id': 2}))
+
+
+@tagged('post_install', '-at_install', 'connect_dograh')
+class TestDograhProvider(TransactionCase):
+    """The provider runs inside Dograh, so its imports are replaced here."""
+
+    def setUp(self):
+        super().setUp()
+        names = (
+            'aiohttp', 'fastapi', 'loguru', 'api', 'api.db', 'api.utils',
+            'api.utils.common', 'api.services', 'api.services.telephony',
+            'api.services.telephony.base', 'api.services.campaign',
+            'api.services.campaign.campaign_call_dispatcher',
+            'api.services.pipecat', 'api.services.pipecat.run_pipeline',
+            'dograh_fs', 'dograh_fs.media', 'dograh_fs.strategies',
+        )
+        self.modules = {name: MagicMock() for name in names}
+        self.modules['api.services.telephony.base'].TelephonyProvider = object
+        patcher = patch.dict(sys.modules, self.modules)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        spec = importlib.util.spec_from_file_location(
+            'dograh_fs.provider', DEPLOY / 'providers/freeswitch/provider.py')
+        self.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.module)
+        self.provider = self.module.FreeswitchProvider({
+            'account_id': 'odoo', 'odoo_url': 'https://odoo.example.com',
+            'service_token': 'token'})
+        self.db = self.modules['api.db'].db_client
+
+    def test_originate_stores_the_channel_on_the_run(self):
+        self.modules['api.utils.common'].get_backend_endpoints = AsyncMock(
+            return_value=('https://dograh.example.com', 'wss://dograh.example.com'))
+        self.db.update_workflow_run = AsyncMock()
+        response = MagicMock(status=200)
+        response.text = AsyncMock(return_value='{"call_uuid": "uuid-1"}')
+        session = MagicMock()
+        session.post.return_value.__aenter__.return_value = response
+        client = self.modules['aiohttp'].ClientSession
+        client.return_value.__aenter__.return_value = session
+        asyncio.run(self.provider.initiate_call('+37120000001', '', workflow_run_id=3))
+        self.db.update_workflow_run.assert_awaited_once_with(
+            run_id=3, gathered_context={'call_id': 'uuid-1'})
+
+    def test_ended_call_releases_its_campaign_slot(self):
+        self.module.resolve_call_uuid = AsyncMock(return_value='uuid-1')
+        control = self.modules['dograh_fs.strategies'].OdooHangupStrategy.return_value
+        control.connected = AsyncMock(return_value=True)
+        control.execute_hangup = AsyncMock(return_value=True)
+        release = AsyncMock()
+        self.modules[
+            'api.services.campaign.campaign_call_dispatcher'
+        ].campaign_call_dispatcher.release_call_slot = release
+        run = self.modules['api.services.pipecat.run_pipeline']
+        run.run_pipeline_telephony = AsyncMock(side_effect=[None, RuntimeError('dropped')])
+        asyncio.run(self.provider.handle_websocket(MagicMock(), 1, 2, 3))
+        release.assert_awaited_once_with(3)
+        with self.assertRaises(RuntimeError):
+            asyncio.run(self.provider.handle_websocket(MagicMock(), 1, 2, 4))
+        release.assert_awaited_with(4)
+
+    def test_overlay_build_rejects_missing_abstract_methods(self):
+        with tempfile.TemporaryDirectory() as root:
+            telephony = Path(root) / 'api/services/telephony'
+            package = telephony / 'providers/freeswitch'
+            package.mkdir(parents=True)
+            (Path(root) / 'api/schemas').mkdir(parents=True)
+            (Path(root) / 'api/schemas/telephony_config.py').touch()
+            (telephony / 'providers/__init__.py').touch()
+            (package / '__init__.py').touch()
+            (package / 'provider.py').write_text(
+                (DEPLOY / 'providers/freeswitch/provider.py').read_text())
+            (telephony / 'base.py').write_text(
+                'class TelephonyProvider(ABC):\n'
+                '    @abstractmethod\n'
+                '    async def initiate_call(self): ...\n'
+                '    @abstractmethod\n'
+                '    async def future_method(self): ...\n')
+            with patch.object(sys, 'argv', ['register', root]), \
+                    self.assertRaisesRegex(SystemExit, r"\['future_method'\]"):
+                register_provider()

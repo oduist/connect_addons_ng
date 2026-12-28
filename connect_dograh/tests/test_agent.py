@@ -153,3 +153,28 @@ class TestDograhAgent(DograhTestCommon):
         self.assertEqual(
             action['context']['default_dst'],
             'connect.dograh.agent,{}'.format(agent.id))
+
+    def test_running_recording_is_not_started_again(self):
+        exten = self._create_extension(self._create_agent())
+        with patch('odoo.addons.connect_dograh.models.agent.requests.post') as post:
+            post.return_value = make_response(200, RUN_REPLY)
+            dialplan = exten.generate_dialplan(DIALPLAN_PARAMS)
+            self.assertIn('odoo_recording_state=on', dialplan)
+            dialplan = exten.generate_dialplan(
+                dict(DIALPLAN_PARAMS, variable_odoo_recording_state='on'))
+        self.assertIn('uuid_audio_fork', dialplan)
+        self.assertNotIn('record_session', dialplan)
+
+    def test_pattern_extension_uses_dialed_number(self):
+        exten = self._create_extension(self._create_agent(), '90[0-9]{2}')
+        with patch('odoo.addons.connect_dograh.models.agent.requests.post') as post:
+            post.return_value = make_response(200, RUN_REPLY)
+            dialplan = exten.generate_dialplan(DIALPLAN_PARAMS)
+        self.assertEqual(post.call_args[1]['json']['to_number'], '9001')
+        self.assertIn('expression="^9001$"', dialplan)
+
+    def test_duplicate_has_no_extension(self):
+        agent = self._create_agent()
+        exten = self._create_extension(agent)
+        self.assertFalse(agent.copy().exten)
+        self.assertEqual(agent.exten, exten)
