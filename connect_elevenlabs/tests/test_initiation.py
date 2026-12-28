@@ -73,6 +73,35 @@ class TestInitiationPayload(TransactionCase):
         agent.remote_details = '{"platform_settings": {}}'
         self.assertNotIn('conversation_config_override', self._payload(**args))
 
+    def test_recognised_caller_is_linked_for_the_tools(self):
+        partner = self.env['res.partner'].create({'name': 'Late Match', 'phone': '+15551110999'})
+        agent = self.env['connect.elevenlabs_agent'].sudo().create({
+            'name': 'Linking agent', 'agent_uid': 'agent_links_caller'})
+        call = self.env['connect.call'].sudo().create({
+            'caller': partner.phone, 'called': '+15559999999', 'direction': 'incoming',
+            'status': 'in-progress', 'elevenlabs_agent': agent.id})
+        call.partner = False
+        self.env['connect.channel'].sudo().create({'call': call.id, 'sid': 'CAlinks'})
+        dyn = self._payload(caller=partner.phone, agent_uid=agent.agent_uid,
+                            call_ref=str(call.id), parent_sid='CAlinks')['dynamic_variables']
+        self.assertEqual(dyn['partner_id'], str(partner.id))
+        self.assertEqual(call.partner, partner)
+
+    def test_called_number_never_identifies_a_caller_without_a_number(self):
+        owner = self.env['res.partner'].create({'name': 'Number owner', 'phone': '+15551110666'})
+        agent = self.env['connect.elevenlabs_agent'].sudo().create({
+            'name': 'Hidden caller agent', 'agent_uid': 'agent_hidden_caller'})
+        call = self.env['connect.call'].sudo().create({
+            'caller': False, 'called': owner.phone, 'direction': 'incoming',
+            'status': 'in-progress', 'elevenlabs_agent': agent.id})
+        self.env['connect.channel'].sudo().create({'call': call.id, 'sid': 'CAhidden'})
+        # The SIP leg reports the dialled number as the caller.
+        dyn = self._payload(caller=owner.phone, called=agent.agent_uid, agent_uid=agent.agent_uid,
+                            call_ref=str(call.id), parent_sid='CAhidden')['dynamic_variables']
+        self.assertEqual((dyn['call_id'], dyn['caller_number']), (str(call.id), ''))
+        self.assertEqual((dyn['partner_id'], dyn['existing_partner']), ('', 'No'))
+        self.assertFalse(call.partner)
+
     def test_sip_call_finds_the_previous_conversation_by_the_dialled_number(self):
         partner = self.env['res.partner'].create({'name': 'Repeat Caller', 'phone': '+15551110888'})
         agent = self.env['connect.elevenlabs_agent'].sudo().create({

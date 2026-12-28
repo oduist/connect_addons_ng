@@ -434,6 +434,25 @@ class TestAgentSync(TransactionCase):
             'conversation_config': {'agent': {'prompt': {'backup_llm_config': {'preference': 'default'}}}},
             'platform_settings': {'overrides': {'webhook': False}}})
 
+    def test_removed_switch_returns_to_the_provider_default(self):
+        def privacy(**values):
+            return {'platform_settings': {'privacy': values}}
+        for before, expected in ((privacy(record_voice=True), {}),
+                                 (privacy(record_voice=False), privacy(record_voice=True)),
+                                 (privacy(delete_audio=True), privacy(delete_audio=False))):
+            patch_, _report, conflicts = compare(snapshot(before, before), privacy(), before)
+            self.assertEqual((patch_, conflicts), (expected, []))
+
+    def test_setting_removed_from_a_language_preset_is_inherited_again(self):
+        def presets(**overrides):
+            return {'conversation_config': {'language_presets': {'fr': {
+                'overrides': {'agent': {'first_message': 'Bonjour'}, **overrides}}}}}
+        after = presets(conversation={})
+        for value in (True, False, ['value']):
+            before = presets(conversation={'setting': value})
+            patch_, _report, conflicts = compare(snapshot(before, before), after, before)
+            self.assertEqual((patch_, conflicts), (after, []))
+
     def test_clearing_the_voice_of_a_speaking_agent_is_rejected(self):
         agent = self._import()
         agent.voice = False

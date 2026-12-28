@@ -394,14 +394,18 @@ class ElevenlabsAgent(models.Model):
         # The SIP leg to EL carries the DID as caller id and the agent ID as the
         # called number. Use both numbers of the resolved call so partner lookup,
         # history and the number variables describe the actual call.
+        # Without a number on the call the caller is unknown. The DID is not theirs.
         if call:
-            caller = call.caller or caller
+            caller = call.caller or ""
             called = call.called or called
 
         partner = call.partner if call else self.env["res.partner"]
         if not partner and caller:
             partner = self.env["connect.call"]._elevenlabs_partner(
                 caller, agent.company_id if agent else self.env.company) or partner
+            if partner and agent and call.direction == "incoming":
+                # The agent hears that the contact is known. Its tools read it from the call.
+                call.partner = partner
         if not partner and call and call.direction in ("outgoing", "internal"):
             partner = call.caller_user.partner_id
 

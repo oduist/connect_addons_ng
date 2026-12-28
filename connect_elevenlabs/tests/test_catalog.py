@@ -1,3 +1,4 @@
+import hashlib
 import secrets
 import unittest
 from unittest.mock import Mock, patch
@@ -180,6 +181,9 @@ class TestCatalog(TransactionCase):
         with self.assertRaises(ValidationError):
             self.run_operation('list_mcp_servers_route', {}, {})
         self.client.request.assert_called_once_with('get_settings_route')
+        with self.assertRaises(ValidationError):
+            self.review('create_mcp_server_route', {'body': {'config': {
+                'url': 'https://:password@tools.example.test', 'name': 'Tools'}}}, {})
         with self.assertRaises(AccessError):
             self.review('update_branch_route', {'path': {'agent_id': 'a', 'branch_id': 'b'},
                                                 'body': {'is_archived': True}}, {})
@@ -241,6 +245,51 @@ class TestCatalog(TransactionCase):
                                (b'\xff\xfb\x90', ('audio/mpeg', 'mp3')), (b'other', ('application/octet-stream', 'bin'))):
             track = format_result(data, operations()['get_audio_from_sample'], {})['download']
             self.assertEqual((track['type'], track['extension']), expected)
+
+    def test_history_download_of_one_item_is_audio(self):
+        for data, expected in ((b'PK\3\4', 'zip'), (b'ID3\4', 'mp3'), (b'RIFF\0\0\0\0WAVEfmt ', 'wav')):
+            track = format_result(data, operations()['download_speech_history_items'], {})['download']
+            self.assertEqual(track['extension'], expected)
+
+    def test_voice_session_accepts_the_provider_signature(self):
+        agent = self.env['connect.elevenlabs_agent'].sudo().create({'name': 'Voice', 'agent_uid': 'voice-one'})
+        url = 'wss://api.elevenlabs.io/v1/convai/conversation?agent_id=voice-one&conversation_signature=cvtkn_1'
+        self.client.request.return_value = {'signed_url': url}
+        self.assertEqual(agent.session_voice()['url'], url)
+        for invalid in (url.replace('voice-one', 'other'), url + '&conversation_signature=two', url + '&token=two'):
+            self.client.request.return_value = {'signed_url': invalid}
+            with self.assertRaises(ValidationError):
+                agent.session_voice()
+
+    def test_import_all_continues_after_an_invalid_catalog(self):
+        model = type(self.settings)
+        names = ('elevenlabs_get_models', 'elevenlabs_get_voices', 'elevenlabs_get_dictionaries',
+                 'elevenlabs_sync_tools', 'action_sync_from_elevenlabs', 'elevenlabs_sync_ai_agents')
+        mocks = {}
+        for name in ('elevenlabs_check', *names):
+            patcher = patch.object(model, name, autospec=True)
+            mocks[name] = patcher.start()
+            self.addCleanup(patcher.stop)
+        mocks['elevenlabs_get_voices'].side_effect = ValidationError('Invalid or duplicate voice.')
+        result = self.settings.elevenlabs_sync()
+        self.assertEqual(result['params']['type'], 'warning')
+        self.assertIn('duplicate voice', result['params']['message'])
+        for name in names:
+            mocks[name].assert_called_once()
+
+    def test_registered_endpoint_is_verified_beside_a_duplicate(self):
+        self.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://odoo.example.test')
+        self.settings.write({'elevenlabs_post_call_webhook_id': 'current',
+                             'elevenlabs_post_call_webhook_secret': 'synthetic'})
+        self.settings.invalidate_recordset()
+        url = self.settings.elevenlabs_post_call_url
+        hooks = [{'webhook_id': uid, 'webhook_url': url, 'auth_type': 'hmac'} for uid in ('old', 'current')]
+        self.client.request.return_value = {'webhooks': hooks}
+        self.assertEqual(self.settings.elevenlabs_prepare_webhook()['params']['type'], 'success')
+        self.client.request.assert_called_once_with('get_workspace_webhooks_route')
+        self.client.request.return_value = {'webhooks': [dict(hooks[1], is_disabled=True), hooks[0]]}
+        with self.assertRaises(ValidationError):
+            self.settings.elevenlabs_prepare_webhook()
 
     def test_reference_voice_data_is_masked_in_review(self):
         params = {'body': {'voice_description': 'A friendly original conversational voice',
@@ -438,6 +487,16 @@ class TestCatalog(TransactionCase):
         self.assertTrue(self.review('delete_project', {'path': {'project_id': 'guide'}}, {}))
         with self.assertRaises(AccessError):
             self.review('delete_project', {'path': {'project_id': 'other'}}, {})
+        # The first connection test links the workspace. Earlier receipts stay valid.
+        self.settings.write({
+            'elevenlabs_workspace': 'linked',
+            'elevenlabs_checked_key': hashlib.sha256(self.settings.elevenlabs_api_key.encode()).hexdigest()})
+        params = {'path': {'project_id': 'guide'}}
+        ticket = self.review('delete_project', params, {})['ticket']
+        self.client.request.return_value = {}
+        self.run_operation('delete_project', params, {}, ticket)
+        with self.assertRaises(AccessError):
+            self.review('delete_project', params, {})
         with self.assertRaises(ValidationError):
             self.review('dubbing_project_create', {'body': {}}, rights)
         with self.assertRaises(ValidationError):
