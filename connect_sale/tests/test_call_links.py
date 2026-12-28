@@ -1,0 +1,74 @@
+from odoo.exceptions import ValidationError
+from odoo.tests import new_test_user, tagged
+
+from .common import ConnectSaleTestCommon
+
+
+@tagged('post_install', '-at_install')
+class TestCallLinks(ConnectSaleTestCommon):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.order = cls.Order.create({'partner_id': cls.partner.id})
+        cls.other_company = cls.env['res.company'].create({'name': 'Second Sales Company'})
+        cls.env.user.company_ids += cls.other_company
+
+    def _create_other_order(self):
+        return self.Order.with_context(allowed_company_ids=self.other_company.ids).create({
+            'partner_id': self.partner.id, 'company_id': self.other_company.id})
+
+    def test_unlinked_order_is_not_linked_again(self):
+        call = self._create_call(partner=self.partner.id)
+        call._match_call_records()
+        self.assertEqual(call.sale_order, self.order)
+        call.unlink_sale_order()
+        call._match_call_records()
+        self.assertFalse(call.sale_order)
+        action = call.create_sale_order_button()
+        self.assertFalse(action['res_id'])
+        self.assertEqual(action['context']['connect_call_id'], call.id)
+        call.sale_order = self.order
+        self.assertFalse(call.sale_order_unlinked)
+
+    def test_existing_order_action_does_not_carry_call(self):
+        call = self._create_call(partner=self.partner.id)
+        action = call.create_sale_order_button()
+        self.assertEqual(action['res_id'], self.order.id)
+        self.assertNotIn('connect_call_id', action['context'])
+
+    def test_routed_call_uses_its_company(self):
+        call = self._create_call(
+            partner=self.partner.id, routing_company_id=self.other_company.id)
+        call._match_call_records()
+        self.assertFalse(call.sale_order)
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            call.sale_order = self.order
+        other_order = self._create_other_order()
+        call._match_call_records()
+        self.assertEqual(call.sale_order, other_order)
+
+    def test_routed_call_button_uses_its_company(self):
+        call = self._create_call(
+            partner=self.partner.id, routing_company_id=self.other_company.id)
+        action = call.create_sale_order_button()
+        self.assertFalse(action['res_id'])
+        self.assertEqual(action['context']['allowed_company_ids'], self.other_company.ids)
+        order = self.Order.with_context(**action['context']).create({})
+        self.assertEqual(order.company_id, self.other_company)
+        self.assertEqual(order.partner_id, self.partner)
+        self.assertEqual(call.sale_order, order)
+
+    def test_order_read_without_connect_access(self):
+        user = new_test_user(
+            self.env, login='sale_bridge_salesman', groups='sales_team.group_sale_manager')
+        fields = self.Order.with_user(user).fields_get()
+        self.assertNotIn('connect_calls', fields)
+        self.assertNotIn('connect_calls_count', fields)
+
+    def test_deleted_call_does_not_block_order(self):
+        call = self._create_call()
+        call_id = call.id
+        call.unlink()
+        self.assertTrue(self.Order.with_context(connect_call_id=call_id).create({
+            'partner_id': self.partner.id}))
