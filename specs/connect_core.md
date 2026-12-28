@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect
 - **Technical:** `connect`
-- **Version:** 19.0.4.6.10
+- **Version:** 19.0.4.6.11
 - **Depends:** `base`, `mail`, `contacts`, `sms`, `resource`
 - **Python deps:** `phonenumbers`, `jinja2`, `httpx` (HTTP client used by settings), `openai` (for transcription - not Twilio-specific)
 - **Application:** True
@@ -222,7 +222,7 @@ Order: `id desc`
 | Method | Description |
 |--------|-------------|
 | `_get_channel_numbers()` | Generic regex-based number parsing. Handles phone numbers, `whatsapp:` prefix stripping, and SIP/client URIs with or without a URI scheme via `connect.user.get_user_by_uri`. |
-| `process_channel_event(params)` | Meant for provider code only. Odoo 15 has no `api.private`, and click-to-call runs this method as the calling user. Create or update a channel from a normalized provider event, link its parent and resolve PBX users. When duplicate SIDs exist, updates, parent links and softphone controls use the oldest row. An update keeps stored values that a sparse event omits, remembers a late `parent_sid`, and ignores the status and duration of a progress event that arrives after the leg has ended. Neither such an event nor a repeated final status registers the call again. On **update** it protects two values the originator knows better than the webhook does — see below. |
+| `process_channel_event(params)` | Meant for provider code only. Odoo 15 has no `api.private`, and click-to-call runs this method as the calling user. Create or update a channel from a normalized provider event, link its parent and resolve PBX users. When duplicate SIDs exist, updates, parent links and softphone controls use the oldest row. An update keeps stored values that a sparse event omits, remembers a late `parent_sid`, and ignores the status and duration of a progress event that arrives after the leg has ended, or of a pre-answer event that arrives after the leg was answered. Neither such an event nor a repeated final status registers the call again. On **update** it protects two values the originator knows better than the webhook does — see below. |
 | `_get_duration_human()` | Human-readable duration |
 | `get_softphone_recording_state(payload)` | Provider-dispatched RPC returning runtime recording support/state for the active softphone call. |
 | `start_softphone_recording(payload)` | Provider-dispatched RPC to start recording the active softphone call. |

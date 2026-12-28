@@ -11,6 +11,7 @@ logger = logging.getLogger(__name__)
 SIP_NUMBER_RE = re.compile(r'^(?:sips?:)?(\+?\d{7,})@')
 
 CALL_END_STATUSES = ('completed', 'busy', 'failed', 'no-answer', 'canceled')
+CALL_PRE_ANSWER_STATUSES = ('queued', 'initiated', 'ringing')
 
 
 class Channel(models.Model):
@@ -136,6 +137,11 @@ class Channel(models.Model):
             late = (channel.status in CALL_END_STATUSES
                     and 'status' in data and data['status'] not in CALL_END_STATUSES)
             if late:
+                data.pop('status')
+                data.pop('duration', None)
+            elif (channel.status == 'in-progress'
+                    and data.get('status') in CALL_PRE_ANSWER_STATUSES):
+                # The same applies to a leg that has already been answered.
                 data.pop('status')
                 data.pop('duration', None)
             # Providers retry webhooks. The same final status cannot change

@@ -43,3 +43,10 @@ class TestEightX8ExtensionDestination(EightX8TestCommon):
         self.env.cache.invalidate()
         self.assertEqual([line.dst for line in lines], employees)
         self.assertEqual([employee.eightx8_exten for employee in employees], list(lines))
+
+    def test_copies_take_the_next_free_number(self):
+        Exten = self.env['connect.8x8.exten']
+        first = Exten.create({'number': '0899'})
+        Exten.create({'number': '0900'})
+        self.assertEqual(first.copy().number, '0901')
+        self.assertFalse(first.dialplan)

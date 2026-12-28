@@ -78,7 +78,8 @@ Independently of auto-creation, when a call starts the module tries to attach an
   country first. With `disable_phone_format` on, only punctuation and leading
   zeros are removed.
 - After somebody unlinks a ticket, later events of that call do not link one again.
-- A caller ID without a number, such as `anonymous`, matches no ticket.
+- A caller ID without a number, such as `anonymous` or the number
+  Twilio sends for a hidden caller, matches no ticket and is not stored as its phone.
 - Only **active** tickets in a **non-folded** stage (or no stage) are
   considered. If several match, the most recent (highest id) is used and a
   warning is logged.
@@ -105,6 +106,7 @@ On the **Connect call** form (**Connect ▸ Calls**):
   save. After **Unlink** the button always opens a new ticket form.
 - **Helpdesk** notebook page — shows the linked `ticket` and an **Unlink**
   button to detach it. Select a ticket there to link the call again.
+  You can link only a ticket you can read, but unlink any.
 - The call list gains a **Ticket** column (shown by default).
 
 On the **Helpdesk ticket** form the module adds a **Calls** stat button that

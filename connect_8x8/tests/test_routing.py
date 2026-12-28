@@ -1,5 +1,13 @@
 # -*- coding: utf-8 -*-
+from unittest.mock import patch
+
+from psycopg2.errors import DivisionByZero
+
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
+from odoo.tools import mute_logger
+
+from odoo.addons.connect import compat
 
 from .common import EightX8TestCommon
 
@@ -37,7 +45,7 @@ class TestEightX8Routing(EightX8TestCommon):
 
     def test_inbound_call_creates_the_ledger_and_answers_with_the_menu(self):
         event = self._vca_event()['payload']
-        flow = self._as_webhook('connect.call').eightx8_on_call_action(event)
+        flow = self._as_webhook('connect.call')._eightx8_on_call_action(event)
         self.assertEqual(self._actions(flow), ['sayAndCapture'])
         self.assertEqual(flow.client_action_id,
                          'callflow:{}:gather:0'.format(self.callflow.id))
@@ -52,7 +60,7 @@ class TestEightX8Routing(EightX8TestCommon):
 
     def test_number_routed_to_a_user_bridges_to_the_phone(self):
         event = self._vca_event(destination='+15550001235')['payload']
-        flow = self._as_webhook('connect.call').eightx8_on_call_action(event)
+        flow = self._as_webhook('connect.call')._eightx8_on_call_action(event)
         self.assertEqual(self._actions(flow), ['makeCall'])
         self.assertEqual(flow.client_action_id,
                          'user:{}:dial'.format(self.support.id))
@@ -65,12 +73,12 @@ class TestEightX8Routing(EightX8TestCommon):
         self.env['connect.settings'].sudo().set_param(
             'eightx8_bridge_callerid', 'caller')
         event = self._vca_event(destination='+15550001235')['payload']
-        flow = self._as_webhook('connect.call').eightx8_on_call_action(event)
+        flow = self._as_webhook('connect.call')._eightx8_on_call_action(event)
         self.assertEqual(flow.actions[0]['params']['source'], '+15550009999')
 
     def test_unknown_number_is_rejected_politely(self):
         event = self._vca_event(destination='+15550000000')['payload']
-        flow = self._as_webhook('connect.call').eightx8_on_call_action(event)
+        flow = self._as_webhook('connect.call')._eightx8_on_call_action(event)
         self.assertEqual(self._actions(flow), ['say', 'hangup'])
         self.assertIn('not found', flow.actions[0]['params']['text'])
 
@@ -79,7 +87,7 @@ class TestEightX8Routing(EightX8TestCommon):
             callStatus='ACTION_COMPLETED',
             clientActionId='callflow:{}:gather:0'.format(self.callflow.id),
             eventData={'dtmf': '1'})['payload']
-        flow = self._as_webhook('connect.call').eightx8_on_call_action(event)
+        flow = self._as_webhook('connect.call')._eightx8_on_call_action(event)
         self.assertEqual(self._actions(flow), ['makeCall'])
         self.assertEqual(flow.actions[0]['params']['destination'], '+15550100001')
         self.assertEqual(flow.client_action_id,
@@ -90,7 +98,7 @@ class TestEightX8Routing(EightX8TestCommon):
             callStatus='ACTION_COMPLETED',
             clientActionId='callflow:{}:gather:0'.format(self.callflow.id),
             dtmf='9')['payload']
-        flow = self._as_webhook('connect.call').eightx8_on_call_action(event)
+        flow = self._as_webhook('connect.call')._eightx8_on_call_action(event)
         self.assertEqual(self._actions(flow), ['say', 'sayAndCapture'])
         self.assertEqual(flow.actions[0]['params']['text'], 'Wrong input.')
         self.assertEqual(flow.client_action_id,
@@ -101,7 +109,7 @@ class TestEightX8Routing(EightX8TestCommon):
             callStatus='ACTION_COMPLETED',
             clientActionId='callflow:{}:gather:2'.format(self.callflow.id),
             eventData={'dtmf': '9'})['payload']
-        flow = self._as_webhook('connect.call').eightx8_on_call_action(event)
+        flow = self._as_webhook('connect.call')._eightx8_on_call_action(event)
         # Falls through to ringing the first user.
         self.assertEqual(self._actions(flow), ['say', 'makeCall'])
         self.assertEqual(flow.client_action_id,
@@ -112,15 +120,15 @@ class TestEightX8Routing(EightX8TestCommon):
             callStatus='ACTION_COMPLETED',
             clientActionId='callflow:{}:gather:0'.format(self.callflow.id),
             eventData={'dtmf': None})['payload']
-        flow = self._as_webhook('connect.call').eightx8_on_call_action(event)
+        flow = self._as_webhook('connect.call')._eightx8_on_call_action(event)
         self.assertEqual(self._actions(flow), ['makeCall'])
         self.assertEqual(flow.actions[0]['params']['destination'], '+15550100001')
 
     def test_ring_sequence_moves_on_when_nobody_answered(self):
         Call = self._as_webhook('connect.call')
         # Caller leg plus an unanswered leg to the first user.
-        Call.on_eightx8_call_status(self._vca_event()['payload'])
-        Call.on_eightx8_call_status({
+        Call._on_eightx8_call_status(self._vca_event()['payload'])
+        Call._on_eightx8_call_status({
             'callId': 'call-2', 'sessionId': 'session-1',
             'callStatus': 'CALL_DISCONNECTED', 'callDirection': 'OUTBOUND',
             'source': '+15550001234', 'destination': '+15550100001'})
@@ -130,7 +138,7 @@ class TestEightX8Routing(EightX8TestCommon):
         event = self._vca_event(
             callStatus='ACTION_COMPLETED',
             clientActionId='callflow:{}:ring:0'.format(self.callflow.id))['payload']
-        flow = Call.eightx8_on_call_action(event)
+        flow = Call._eightx8_on_call_action(event)
         self.assertEqual(self._actions(flow), ['makeCall'])
         self.assertEqual(flow.actions[0]['params']['destination'], '+15550100002')
         self.assertEqual(flow.client_action_id,
@@ -139,41 +147,41 @@ class TestEightX8Routing(EightX8TestCommon):
         event = self._vca_event(
             callStatus='ACTION_COMPLETED',
             clientActionId='callflow:{}:ring:1'.format(self.callflow.id))['payload']
-        flow = Call.eightx8_on_call_action(event)
+        flow = Call._eightx8_on_call_action(event)
         self.assertEqual(self._actions(flow), ['say', 'hangup'])
 
     def test_ring_sequence_hangs_up_after_an_answered_leg(self):
         Call = self._as_webhook('connect.call')
-        Call.on_eightx8_call_status(self._vca_event()['payload'])
-        Call.on_eightx8_call_status({
+        Call._on_eightx8_call_status(self._vca_event()['payload'])
+        Call._on_eightx8_call_status({
             'callId': 'call-2', 'sessionId': 'session-1',
             'callStatus': 'CALL_CONNECTED', 'callDirection': 'OUTBOUND',
             'source': '+15550001234', 'destination': '+15550100001'})
         event = self._vca_event(
             callStatus='ACTION_COMPLETED',
             clientActionId='callflow:{}:ring:0'.format(self.callflow.id))['payload']
-        flow = Call.eightx8_on_call_action(event)
+        flow = Call._eightx8_on_call_action(event)
         self.assertEqual(self._actions(flow), ['hangup'])
 
     def test_user_dial_action_reports_an_unanswered_call(self):
         Call = self._as_webhook('connect.call')
-        Call.on_eightx8_call_status(self._vca_event()['payload'])
+        Call._on_eightx8_call_status(self._vca_event()['payload'])
         event = self._vca_event(
             callStatus='ACTION_COMPLETED',
             clientActionId='user:{}:dial'.format(self.support.id))['payload']
-        flow = Call.eightx8_on_call_action(event)
+        flow = Call._eightx8_on_call_action(event)
         self.assertEqual(self._actions(flow), ['say', 'hangup'])
 
     def test_disabled_phone_ends_the_call(self):
         self.support.with_context(no_clear_cache=True).write({
             'eightx8_phone_enabled': False})
-        flow = self.support.eightx8_render({'source': '+1', 'destination': '+2'})
+        flow = self.support._eightx8_render({'source': '+1', 'destination': '+2'})
         self.assertEqual(self._actions(flow), ['say', 'hangup'])
 
     def test_greeting_is_spoken_before_bridging(self):
         self.support.with_context(no_clear_cache=True).write({
             'greeting_message': 'Hi there'})
-        flow = self.support.eightx8_render(
+        flow = self.support._eightx8_render(
             {'source': '+15550009999', 'destination': '+15550001235'})
         self.assertEqual(self._actions(flow), ['say', 'makeCall'])
         self.assertEqual(flow.actions[0]['params']['text'], 'Hi there')
@@ -181,7 +189,7 @@ class TestEightX8Routing(EightX8TestCommon):
     def test_session_summary_alone_builds_the_ledger(self):
         """With only the VSS webhook configured the call history is still
         complete."""
-        self._as_webhook('connect.call').on_eightx8_session_summary({
+        self._as_webhook('connect.call')._on_eightx8_session_summary({
             'sessionId': 'session-9', 'sessionStatus': 'NO_ANSWER',
             'lastAction': 'MAKE_CALL',
             'details': {
@@ -213,7 +221,7 @@ class TestEightX8Routing(EightX8TestCommon):
         })
         self.user_number.write({'destination': 'script', 'script': script.id})
         event = self._vca_event(destination='+15550001235')['payload']
-        flow = self._as_webhook('connect.call').eightx8_on_call_action(event)
+        flow = self._as_webhook('connect.call')._eightx8_on_call_action(event)
         self.assertEqual(self._actions(flow), ['say', 'hangup'])
         self.assertEqual(flow.actions[0]['params']['text'], 'Hello +15550009999')
         self.assertEqual(flow.client_action_id, 'script:{}'.format(script.id))
@@ -223,10 +231,103 @@ class TestEightX8Routing(EightX8TestCommon):
             'name': 'Py', 'code_type': 'python',
             'python_code': "flow = Callflow()\nflow.say('Py')\nflow.hangup()\nself.callflow = flow\n",
         })
-        flow = script.render({}, {})
+        flow = script._render({}, {})
         self.assertEqual(self._actions(flow), ['say', 'hangup'])
 
     def test_exten_preview_renders(self):
         self.assertIn('makeCall', self.exten_sales.dialplan)
         self.assertEqual(self.sales.eightx8_exten, self.exten_sales)
         self.assertEqual(self.sales.get_pbx_number(), '101')
+
+    def test_late_events_keep_the_outcome(self):
+        Call = self._as_webhook('connect.call')
+        event = self._vca_event()['payload']
+        Call._on_eightx8_call_status(dict(event, callStatus='CALL_CONNECTED'))
+        Call._on_eightx8_call_status(event)
+        leg = self.env['connect.channel'].search([('sid', '=', 'call-1')])
+        self.assertEqual(leg.status, 'in-progress')
+        leg.status = 'busy'
+        Call._on_eightx8_call_status(dict(event, callStatus='CALL_DISCONNECTED'))
+        self.assertEqual(leg.status, 'busy')
+
+    def test_notification_names_the_real_caller(self):
+        partner = self.env['res.partner'].create({
+            'name': 'Real Caller', 'phone': '+15550009999'})
+        Call = self._as_webhook('connect.call')
+        Call._on_eightx8_call_status(self._vca_event()['payload'])
+        with patch.object(
+                type(self.env['bus.bus']), '_sendone', autospec=True) as send:
+            Call._on_eightx8_call_status({
+                'callId': 'call-2', 'sessionId': 'session-1',
+                'callStatus': 'CALL_INITIATED', 'callDirection': 'OUTBOUND',
+                'source': '+15550001234', 'destination': '+15550100001'})
+        messages = [c.args[3]['message'] for c in send.call_args_list
+                    if c.args[2] == 'connect_notify']
+        self.assertEqual(len(messages), 1)
+        self.assertIn(partner.name, messages[0])
+
+    def test_voice_of_another_provider_is_not_sent(self):
+        self.support.with_context(no_clear_cache=True).write({
+            'greeting_message': 'Hi', 'voice': 'Polly.Joanna'})
+        flow = self.support._eightx8_render({'destination': '+15550001235'})
+        self.assertEqual(flow.actions[0]['params']['voiceProfile'],
+                         self.env['connect.settings'].eightx8_get_system_voice())
+        self.support.with_context(no_clear_cache=True).write({'voice': 'en-GB-Emma'})
+        flow = self.support._eightx8_render({'destination': '+15550001235'})
+        self.assertEqual(flow.actions[0]['params']['voiceProfile'], 'en-GB-Emma')
+
+    def test_script_function_sees_the_script_names(self):
+        script = self.env['connect.8x8.script'].create({
+            'name': 'Function', 'code_type': 'python',
+            'python_code': "flow = Callflow()\ndef build():\n    flow.say(request['source'])\n"
+                           "build()\nself.callflow = flow\n",
+        })
+        flow = script._render({'source': '+15550009999'})
+        self.assertEqual(flow.actions[0]['params']['text'], '+15550009999')
+
+    def test_deleted_callflow_ends_the_call(self):
+        self.number.destination = False
+        flow_id = self.callflow.id
+        self.callflow.unlink()
+        flow = self._as_webhook('connect.call')._eightx8_on_call_action(
+            self._vca_event(
+                callStatus='ACTION_COMPLETED', eventData={'dtmf': '1'},
+                clientActionId='callflow:{}:gather:0'.format(flow_id))['payload'])
+        self.assertEqual(self._actions(flow), ['say', 'hangup'])
+
+    def test_routing_error_keeps_the_logged_call(self):
+        def fail(_self, *args, **kwargs):
+            _self.env.cr.execute('SELECT 1/0')
+
+        with patch.object(type(self.number), '_route_call', autospec=True,
+                          side_effect=fail), mute_logger('odoo.sql_db'):
+            try:
+                self._as_webhook('connect.call')._eightx8_on_call_action(
+                    self._vca_event()['payload'])
+            except DivisionByZero:
+                pass
+        self.assertTrue(self.env['connect.channel'].search(
+            [('sid', '=', 'call-1')]).call)
+
+    def test_saving_a_script_does_not_run_it(self):
+        Script = self.env['connect.8x8.script']
+        Script.create({
+            'name': 'Needs a call', 'code_type': 'python',
+            'python_code': "raise ValueError(request['source'])"})
+        with self.assertRaises(ValidationError):
+            Script.create({
+                'name': 'Broken', 'code_type': 'python', 'python_code': 'def ('})
+
+    def test_script_source_is_for_administrators(self):
+        script = self.env['connect.8x8.script'].create({
+            'name': 'Private', 'code_type': 'python', 'python_code': 'pass'})
+        self._grant_group(self.sales.user, 'connect.group_user')
+        compat.invalidate_recordset(script)
+        employee_script = script.with_user(self.sales.user)
+        self.assertEqual(employee_script.name, 'Private')
+        with self.assertRaises(AccessError):
+            employee_script.read(['python_code'])
+
+    def test_number_needs_the_international_form(self):
+        with self.assertRaises(ValidationError):
+            self.env['connect.8x8.number'].create({'phone_number': '15550001236'})

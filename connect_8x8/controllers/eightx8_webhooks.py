@@ -11,6 +11,9 @@ may deliver an event more than once.
 from odoo.addons.connect import compat
 import json
 import logging
+from contextlib import contextmanager
+
+from psycopg2.extensions import TransactionRollbackError
 
 from odoo.http import Controller, request, route
 
@@ -35,7 +38,37 @@ class ConnectEightX8Controller(Controller):
         except ValueError:
             logger.error('8x8 webhook: invalid JSON body.')
             return None
-        return value if isinstance(value, dict) else None
+        if not isinstance(value, dict) or not isinstance(value.get('payload') or {}, dict):
+            return None
+        return value
+
+    @staticmethod
+    @contextmanager
+    def _event_lock(key):
+        """Handle the events of one session or message one at a time.
+
+        The call action and the call status of a new leg can arrive together,
+        and each would log its own call. Nothing is written yet, so commit
+        after waiting: the new snapshot sees what the previous event stored.
+        The session lock is released only after our own changes are visible.
+        """
+        if not key:
+            yield
+            return
+        cr = request.env.cr
+        params = ('connect_8x8.webhook', str(key))
+        cr.execute('SELECT pg_advisory_lock(hashtext(%s), hashtext(%s))', params)
+        try:
+            # This also clears the record cache.
+            cr.commit()
+            yield
+            cr.commit()
+        except BaseException:
+            # A failed transaction refuses even the unlock.
+            cr.rollback()
+            raise
+        finally:
+            cr.execute('SELECT pg_advisory_unlock(hashtext(%s), hashtext(%s))', params)
 
     @staticmethod
     def _webhook_model(model):
@@ -55,7 +88,9 @@ class ConnectEightX8Controller(Controller):
         event = self._parse_event()
         if event is None:
             return compat.json_response({}, status=400)
-        getattr(self._webhook_model(model), method)(event.get('payload') or {})
+        payload = event.get('payload') or {}
+        with self._event_lock(payload.get('sessionId')):
+            getattr(self._webhook_model(model), method)(payload)
         return compat.json_response({})
 
     @route('/8x8/webhook/voice/action', methods=['POST'], type='http',
@@ -67,30 +102,34 @@ class ConnectEightX8Controller(Controller):
         if event is None:
             return compat.json_response({}, status=400)
         payload = event.get('payload') or {}
-        try:
-            flow = self._webhook_model('connect.call').eightx8_on_call_action(
-                payload)
-        except Exception:
-            logger.exception('8x8 call action failed:')
-            flow = Callflow()
-            flow.say('An application error occurred. Goodbye!')
-            flow.hangup()
-        return self._callflow_response(flow)
+        with self._event_lock(payload.get('sessionId')):
+            try:
+                flow = self._webhook_model('connect.call')._eightx8_on_call_action(
+                    payload)
+            except TransactionRollbackError:
+                # Odoo replays the request in a fresh transaction.
+                raise
+            except Exception:
+                logger.exception('8x8 call action failed:')
+                flow = Callflow()
+                flow.say('An application error occurred. Goodbye!')
+                flow.hangup()
+            return self._callflow_response(flow)
 
     @route('/8x8/webhook/voice/status', methods=['POST'], type='http',
            auth='public', csrf=False, readonly=False)
     def voice_status(self, **kw):
-        return self._handle('connect.call', 'on_eightx8_call_status')
+        return self._handle('connect.call', '_on_eightx8_call_status')
 
     @route('/8x8/webhook/voice/summary', methods=['POST'], type='http',
            auth='public', csrf=False, readonly=False)
     def voice_summary(self, **kw):
-        return self._handle('connect.call', 'on_eightx8_session_summary')
+        return self._handle('connect.call', '_on_eightx8_session_summary')
 
     @route('/8x8/webhook/voice/recording', methods=['POST'], type='http',
            auth='public', csrf=False, readonly=False)
     def voice_recording(self, **kw):
-        return self._handle('connect.recording', 'on_eightx8_recording_status')
+        return self._handle('connect.recording', '_on_eightx8_recording_status')
 
     @route('/8x8/webhook/sms/inbound', methods=['POST'], type='http',
            auth='public', csrf=False, readonly=False)
@@ -110,5 +149,6 @@ class ConnectEightX8Controller(Controller):
         event = self._parse_event()
         if event is None:
             return compat.json_response({}, status=400)
-        self._webhook_model('connect.message').eightx8_receive(event)
+        with self._event_lock((event.get('payload') or {}).get('umid')):
+            self._webhook_model('connect.message')._eightx8_receive(event)
         return compat.json_response({})

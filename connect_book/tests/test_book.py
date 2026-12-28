@@ -142,6 +142,35 @@ class TestConnectBook(TransactionCase):
         )
         self.assertEqual(entries, [("Fine", "index.md", AUDIENCE_ADMIN)])
 
+    def test_parse_nav_nested_group_keeps_the_top_level_audience(self):
+        _site, entries = self.book._parse_nav([
+            "nav:",
+            "  - Admin Guide:",
+            "      - User Guide:",
+            "          - Manage users: user/manage.md",
+            "  - User Guide:",
+            "      - Calls:",
+            "          - Transfer: transfer.md",
+        ])
+        self.assertEqual(
+            [audience for _t, _p, audience in entries],
+            [AUDIENCE_ADMIN, AUDIENCE_USER],
+        )
+
+    def test_parse_nav_accepts_equivalent_yaml(self):
+        site_name, entries = self.book._parse_nav([
+            "nav:",
+            "- User Guide:",
+            "  - 'Start': 'start.md'",
+            "- Setup: setup.md",
+            "site_name: Late",
+        ])
+        self.assertEqual(site_name, "Late")
+        self.assertEqual(entries, [
+            ("Start", "start.md", AUDIENCE_USER),
+            ("Setup", "setup.md", AUDIENCE_ADMIN),
+        ])
+
     # -- reading pages -----------------------------------------------------
 
     def test_read_module_doc_prefers_translation(self):
@@ -157,6 +186,12 @@ class TestConnectBook(TransactionCase):
     def test_read_module_doc_falls_back_to_source(self):
         self._write_doc("index.md", "# Source\n")
         html = self.book._read_module_doc(self.module_path, "index.md", "de")
+        self.assertIn("Source", html)
+
+    def test_read_module_doc_replaces_an_unusable_translation(self):
+        self._write_doc("index.md", "# Source\n")
+        self._write_doc("i18n/fr/index.md", "x" * (MAX_DOC_BYTES + 1))
+        html = self.book._read_module_doc(self.module_path, "index.md", "fr")
         self.assertIn("Source", html)
 
     def test_read_module_doc_missing_returns_none(self):

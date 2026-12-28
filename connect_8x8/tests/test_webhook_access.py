@@ -20,14 +20,14 @@ class TestEightX8WebhookAccess(EightX8TestCommon):
             'user': cls.user.id})
 
     def test_call_action_as_webhook_user(self):
-        flow = self._as_webhook('connect.call').eightx8_on_call_action(
+        flow = self._as_webhook('connect.call')._eightx8_on_call_action(
             self._vca_event()['payload'])
         self.assertEqual(flow.actions[0]['action'], 'makeCall')
 
     def test_status_and_summary_as_webhook_user(self):
         Call = self._as_webhook('connect.call')
-        Call.on_eightx8_call_status(self._vca_event()['payload'])
-        Call.on_eightx8_session_summary({
+        Call._on_eightx8_call_status(self._vca_event()['payload'])
+        Call._on_eightx8_session_summary({
             'sessionId': 'session-1', 'sessionStatus': 'COMPLETED',
             'details': {'callA': {
                 'callId': 'call-1', 'callDirection': 'INBOUND',
@@ -39,7 +39,7 @@ class TestEightX8WebhookAccess(EightX8TestCommon):
         self.assertEqual(call.status, 'completed')
 
     def test_unknown_client_action_hangs_up(self):
-        flow = self._as_webhook('connect.call').eightx8_on_call_action(
+        flow = self._as_webhook('connect.call')._eightx8_on_call_action(
             self._vca_event(callStatus='ACTION_COMPLETED',
                             clientActionId='bogus')['payload'])
         self.assertEqual([a['action'] for a in flow.actions], ['hangup'])
@@ -101,3 +101,28 @@ class TestEightX8WebhookRoutes(HttpCase):
             '/8x8/webhook/sms/inbound?token=route-token', data='nope',
             headers={'Content-Type': 'application/json'})
         self.assertEqual(response.status_code, 400)
+
+    def test_malformed_basic_header_is_unauthorized(self):
+        response = self._post(
+            '/8x8/webhook/voice/status', {'payload': {}},
+            headers={'Authorization': b'Basic \xe9'})
+        self.assertEqual(response.status_code, 401)
+
+    def test_action_and_status_of_a_leg_log_one_call(self):
+        event = {'payload': {
+            'callId': 'call-lock', 'sessionId': 'session-lock',
+            'callStatus': 'CALL_RECEIVED', 'callDirection': 'INBOUND',
+            'source': '+15550009999', 'destination': '+15550000000'}}
+        for endpoint in ('action', 'status'):
+            response = self._post(
+                '/8x8/webhook/voice/{}?token=route-token'.format(endpoint), event)
+            self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.env['connect.channel'].search_count(
+            [('eightx8_session_id', '=', 'session-lock')]), 1)
+        # Every request releases the lock of its session.
+        self.env.cr.execute("""
+            SELECT count(*) FROM pg_locks
+             WHERE locktype = 'advisory' AND pid = pg_backend_pid()
+               AND objid::bigint = hashtext('session-lock')::bigint & 4294967295
+        """)
+        self.assertEqual(self.env.cr.fetchone()[0], 0)

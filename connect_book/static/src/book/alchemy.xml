@@ -92,7 +92,7 @@
                     <small>Integrations</small>
                     <button t-foreach="item.integrations" t-as="child" t-key="child.id"
                             type="button" t-on-click="() => props.openGuide(child.pages[0].id)"
-                            t-att-title="child.stats ? child.stats.lines + ' lines of code' : child.title"
+                            t-att-title="child.stats and child.stats.lines != null ? child.stats.lines + ' lines of code' : child.title"
                             t-esc="child.label"/>
                 </div>
                 <div t-if="item.dependencies.length" class="al_deps">

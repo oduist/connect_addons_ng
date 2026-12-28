@@ -1,6 +1,10 @@
 # -*- coding: utf-8 -*-
 from unittest.mock import patch
 
+from lxml import etree
+
+from odoo.exceptions import AccessError, ValidationError
+from odoo.models import check_method_name
 from odoo.tests import tagged
 
 from odoo.addons.connect_8x8.models.settings import Settings
@@ -12,7 +16,7 @@ from .common import EightX8TestCommon
 class TestEightX8Settings(EightX8TestCommon):
 
     def test_webhook_urls_carry_the_token(self):
-        url = self.env['connect.settings'].get_eightx8_webhook_url('voice/action')
+        url = self.env['connect.settings']._get_eightx8_webhook_url('voice/action')
         self.assertEqual(
             url,
             'https://odoo.example.test/8x8/webhook/voice/action'
@@ -32,11 +36,11 @@ class TestEightX8Settings(EightX8TestCommon):
             sms.append((method, path, payload, kw.get('account_level')))
             return {}
 
-        with patch.object(Settings, 'eightx8_voice_request', autospec=True,
+        with patch.object(Settings, '_eightx8_voice_request', autospec=True,
                           side_effect=voice_api), patch.object(
-                Settings, 'eightx8_sms_request', autospec=True,
+                Settings, '_eightx8_sms_request', autospec=True,
                 side_effect=sms_api):
-            settings.eightx8_register_webhooks()
+            settings._eightx8_register_webhooks()
         self.assertEqual([p['type'] for _m, _p, p in voice],
                          ['VCA', 'VCS', 'VSS', 'VRU'])
         self.assertTrue(all(path == 'webhooks' for _m, path, _p in voice))
@@ -63,7 +67,7 @@ class TestEightX8Settings(EightX8TestCommon):
             self.assertEqual(path, 'numbers')
             return {'numbers': numbers, 'statusCode': 0}
 
-        with patch.object(Settings, 'eightx8_voice_request', autospec=True,
+        with patch.object(Settings, '_eightx8_voice_request', autospec=True,
                           side_effect=api):
             self.env['connect.8x8.number'].sync()
             self.env['connect.8x8.outgoing_callerid'].sync()
@@ -101,7 +105,92 @@ class TestEightX8Settings(EightX8TestCommon):
         with patch('odoo.addons.connect_8x8.models.settings.requests.request',
                    return_value=FakeResponse()):
             with self.assertRaises(Exception) as ctx:
-                self.env['connect.settings'].eightx8_voice_request(
+                self.env['connect.settings']._eightx8_voice_request(
                     'POST', 'callflows', payload={})
         self.assertIn('MakeCall', str(ctx.exception))
         self.assertNotIn('test-api-key', str(ctx.exception))
+
+    def test_api_key_can_be_removed_and_ignores_its_placeholder(self):
+        settings = self.env['connect.settings'].sudo().search([], limit=1)
+        settings.write({'display_eightx8_api_key': 'secret-key'})
+        settings.write({'display_eightx8_api_key': '*' * 10})
+        self.assertEqual(settings.eightx8_api_key, 'secret-key')
+        settings.write({'display_eightx8_api_key': False})
+        self.assertFalse(settings.eightx8_api_key)
+
+    def test_secrets_stay_out_of_reach_of_employees(self):
+        employee = self._create_connect_user('eightx8_no_secrets').user
+        settings = self.env['connect.settings'].with_user(employee)
+        self.assertFalse(settings.get_param('eightx8_voice_action_url'))
+        for name in ('_eightx8_api_request', '_eightx8_voice_request',
+                     '_eightx8_sms_request', '_get_eightx8_webhook_url'):
+            self.assertTrue(callable(getattr(settings, name)))
+            with self.assertRaises(AccessError):
+                check_method_name(name)
+        with self.assertRaises(AccessError):
+            self.env['connect.recording'].with_user(
+                employee).eightx8_fetch_pending_recordings()
+        with self.assertRaises(AccessError):
+            settings.eightx8_sync()
+
+    def test_unexpected_number_list_keeps_the_numbers(self):
+        number = self.env['connect.8x8.number'].create({
+            'phone_number': '+15550000003', 'sid': 'kept'})
+        with patch.object(Settings, '_eightx8_voice_request', autospec=True,
+                          return_value={}):
+            with self.assertRaises(ValidationError):
+                self.env['connect.8x8.number'].sync()
+        self.assertTrue(number.exists())
+
+    def test_released_number_removes_its_message_configuration(self):
+        number = self.env['connect.8x8.number'].create({
+            'phone_number': '+15550000004', 'sid': 'released'})
+        config = self.env['connect.8x8.message_configuration'].create({
+            'number': number.id})
+        with patch.object(Settings, '_eightx8_voice_request', autospec=True,
+                          return_value={'numbers': []}):
+            self.env['connect.8x8.number'].sync()
+        self.assertFalse(number.exists())
+        self.assertFalse(config.exists())
+
+    def test_sync_keeps_callerid_names_and_moves_the_default(self):
+        CallerID = self.env['connect.8x8.outgoing_callerid']
+        CallerID.search([]).unlink()
+        CallerID.create({
+            'number': '+15550000005', 'friendly_name': 'Released',
+            'sid': 'released', 'is_default': True})
+        kept = CallerID.create({
+            'number': '+15550000006', 'friendly_name': 'Head office', 'sid': 'kept'})
+        self.assertEqual(kept.name, '+15550000006 "Head office"')
+        with patch.object(
+                Settings, '_eightx8_voice_request', autospec=True,
+                return_value={'numbers': [
+                    {'msisdn': '+15550000006', 'referenceId': 'kept'}]}):
+            CallerID.sync()
+        self.assertEqual(kept.friendly_name, 'Head office')
+        self.assertEqual(CallerID.get_default(), kept)
+
+    def test_required_settings_have_a_database_default(self):
+        self.env.cr.execute("""
+            SELECT count(*) FROM information_schema.columns
+             WHERE table_schema = current_schema()
+               AND table_name = 'connect_settings' AND column_default IS NOT NULL
+               AND column_name IN ('eightx8_system_voice', 'eightx8_bridge_callerid')
+        """)
+        self.assertEqual(self.env.cr.fetchone()[0], 2)
+
+    def test_user_form_does_not_require_an_8x8_phone(self):
+        view = self.env.ref('connect_8x8.view_connect_user_form_8x8')
+        node = etree.fromstring(view.arch).find(
+            ".//field[@name='eightx8_phone_number']")
+        self.assertIsNotNone(node)
+        self.assertFalse(node.get('required') or node.get('attrs'))
+
+    def test_callerid_is_found_by_number_and_name(self):
+        CallerID = self.env['connect.8x8.outgoing_callerid']
+        record = CallerID.create({
+            'number': '+15557778888', 'friendly_name': 'Front desk'})
+        for term in ('7778888', 'Front desk'):
+            self.assertEqual(
+                [res[0] for res in CallerID.name_search(term)], [record.id])
+        self.assertNotIn(record, CallerID.search([('name', 'not ilike', 'Front desk')]))

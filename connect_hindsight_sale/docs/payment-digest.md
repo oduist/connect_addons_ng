@@ -64,7 +64,7 @@ every 7 days.
 
 The digest reads three `ir.config_parameter` knobs, seeded at install
 (`data/memory_sale_data.xml`, `noupdate="1"`). Edit them under **Settings ▸
-Technical ▸ System Parameters** (Connect Administrator / technical access).
+Technical ▸ System Parameters** (Odoo Settings administrators only).
 
 | Parameter | Default | Meaning |
 |-----------|---------|---------|

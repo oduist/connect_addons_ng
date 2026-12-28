@@ -85,6 +85,9 @@ class LivekitRoom(models.Model):
             lk_api.CreateRoomRequest(
                 name=self.room_name,
                 empty_timeout=self.empty_timeout or 300,
+                # empty_timeout only covers a room nobody has joined. After
+                # the last participant leaves, LiveKit waits 20 s by default.
+                departure_timeout=self.empty_timeout or 300,
                 max_participants=self.max_participants or 0,
                 metadata=json.dumps({'room_id': self.id}),
             ))

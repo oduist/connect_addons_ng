@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 import logging
+import re
 
 from odoo import fields, models, api
+from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import debug
 
@@ -16,7 +18,7 @@ class Number(models.Model):
 
     8x8 allocates numbers through the account team and has no per-number
     routing: every inbound call fires the subaccount's VCA webhook, and
-    Odoo dispatches by the dialled number (route_call).
+    Odoo dispatches by the dialled number (_route_call).
     """
     _name = 'connect.8x8.number'
     _description = '8x8 Phone Number'
@@ -41,8 +43,17 @@ class Number(models.Model):
     is_ignored = fields.Boolean('Ignored')
     sid = fields.Char(help='8x8 reference ID of the virtual number.')
 
+    @api.constrains('phone_number')
+    def _check_phone_number(self):
+        # Calls are routed by the exact E.164 number.
+        for rec in self:
+            if not re.match(r'^\+[0-9]+$', rec.phone_number or ''):
+                raise ValidationError(
+                    'Number must be in E.164 form: a + followed by digits only.')
+
     def write(self, vals):
         if 'destination' in vals:
+            vals = dict(vals)
             for field in ['user', 'callflow', 'script']:
                 if field != vals['destination']:
                     vals.update({field: None})
@@ -51,7 +62,7 @@ class Number(models.Model):
     @api.model
     def sync(self):
         settings = self.env['connect.settings']
-        numbers = settings.eightx8_list_numbers()
+        numbers = settings._eightx8_list_numbers()
         seen = []
         for item in numbers:
             seen.append(item['number'])
@@ -86,36 +97,36 @@ class Number(models.Model):
                 title='8x8 Sync', warning=True, sticky=True, message=message)
         return True
 
-    def render(self, request=None, params=None):
+    def _render(self, request=None, params=None):
         self.ensure_one()
         if self.destination == 'script' and self.script:
-            return self.script.render(request, params)
+            return self.script._render(request, params)
         elif self.destination == 'user' and self.user:
-            return self.user.eightx8_render(request, params)
+            return self.user._eightx8_render(request, params)
         elif self.destination == 'callflow' and self.callflow:
-            return self.callflow.render(request, params)
+            return self.callflow._render(request, params)
         flow = Callflow()
         flow.say('Number not configured. Goodbye!')
         flow.hangup()
         return flow
 
     @api.model
-    def route_call(self, request, params=None):
+    def _route_call(self, request, params=None):
         """Callflow for a call arriving on one of our numbers."""
         debug(self, 'Route number call: %s' % format_eightx8_debug_payload(request))
         dialed = to_e164(request.get('destination'))
         number = self.sudo().search([('phone_number', '=', dialed)], limit=1)
         if number and number.destination:
-            return number.render(request=request, params=params)
+            return number._render(request=request, params=params)
         # A number may also be routed through an extension carrying the
         # number itself.
         exten = self.env['connect.8x8.exten'].sudo().search(
             [('number', '=', dialed)], limit=1)
         if exten:
-            return exten.render(request=request, params=params)
+            return exten._render(request=request, params=params)
         flow = Callflow()
         if not number:
             flow.say('Number not found. Goodbye!')
             flow.hangup()
             return flow
-        return number.render(request=request, params=params)
+        return number._render(request=request, params=params)

@@ -1,5 +1,7 @@
 .o_connect_book {
+    // The reader keeps its light surfaces when Odoo uses the dark theme.
     background-color: #fff;
+    color: #212529;
 
     .o_connect_book_sidebar {
         width: 280px;
@@ -116,6 +118,10 @@
             scroll-margin-top: 1.25rem;
             background-color: #fff3cd;
             box-shadow: -3px 0 #e0a800;
+        }
+
+        h1, h2, h3, h4, h5, h6 {
+            color: inherit;
         }
 
         h1, h2, h3, h4 {
