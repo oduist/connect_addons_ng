@@ -135,7 +135,9 @@ class ConnectVonageController(Controller):
         params = self._json_params()
         with self._event_lock(params):
             self._webhook_model('connect.call').vonage_on_voice_event(params)
-        return 'OK'
+        # Vonage runs a body returned to a synchronous connect event as an
+        # NCCO. An empty one continues the current NCCO.
+        return ''
 
     @route('/vonage/webhook/recording', methods=['POST'], type='http',
            auth='public', csrf=False, readonly=False)

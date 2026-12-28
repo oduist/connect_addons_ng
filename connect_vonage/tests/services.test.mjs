@@ -27,10 +27,10 @@ function subscriptions(installed) {
 
 test("notifications are shown once with several providers installed", () => {
     assert.deepEqual(subscriptions([]), ["connect_notify", "reload_view"])
-    // The Telnyx adapter yields to this one.
+    // The Telnyx and Infobip adapters yield to this one.
     assert.deepEqual(subscriptions(["connectTelnyxActionService"]), ["connect_notify", "reload_view"])
+    assert.deepEqual(subscriptions(["connectInfobipActionService"]), ["connect_notify", "reload_view"])
     assert.deepEqual(subscriptions(["connectActionService"]), [])
-    assert.deepEqual(subscriptions(["connectInfobipActionService"]), [])
 })
 
 function smsReply(numbers) {

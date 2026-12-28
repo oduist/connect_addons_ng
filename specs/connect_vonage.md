@@ -109,7 +109,7 @@ outgoing errors.
   records the leg event and returns the next step's NCCO only for
   failure statuses (timeout/unanswered/busy/failed/rejected/cancelled).
   A direct entry (answer request or extension) always starts at the first
-  step. A step remembers the leg and status that started it (`trigger`):
+  step, after the user's greeting. A step remembers the leg and status that started it (`trigger`):
   a retried event gets the same NCCO, another final status of that leg
   gets an empty answer.
 - An empty or broken voicemail prompt is skipped and the message is still
@@ -134,7 +134,11 @@ renders the destination.
 IVR via `talk` (bargeIn) + `input` NCCO actions; input eventUrl
 `/vonage/webhook/callflow/<id>/input` → `gather_action()` (dtmf digits /
 speech results). `ring_users` ring **sequentially** (one endpoint per
-`connect`; NCCO advances on failure) with voicemail fallback.
+`connect`; NCCO advances on failure) with voicemail fallback. Each `connect`
+  is synchronous, and the `event` webhook answers with an empty body, so
+  Vonage continues with the next action. Without a phone number for the caller
+  the default caller ID is used, then `randomFromNumber`. Keypad timeouts are
+  limited to 1-600 seconds.
 `gather_input_type` adds speech / dtmf+speech.
 
 ### connect.recording (extension)
@@ -161,10 +165,13 @@ speech results). `ring_users` ring **sequentially** (one endpoint per
   The SMS composer validates other providers' options if a sender selector
   is installed. It honors the edited recipient, including a cleared field.
   A proposed sender that is not a Vonage number or caller ID is ignored.
+  Like `originate_call()`, it takes the webhook lock of the new message until
+  commit, so an early receipt finds the record.
 - `receive_vonage()` — idempotent inbound webhook mapping by `message_uuid`
   (channel sms/whatsapp/mms,
   media object per message_type), partner match, threading
-  (whatsapp `context.message_uuid` or last message), destination via
+  (whatsapp `context.message_uuid` or last message; if several contacts share
+  the number, the one written to is chosen), destination via
   `connect.vonage.message_configuration`, chatter. Routing and chatter failures
   keep the message; storage errors reach the controller so that Vonage retries.
 - `vonage_update_message_status()` — delivery receipts, errors on
@@ -191,7 +198,7 @@ over RPC, and extension forms do not run NccoPy or `model.method` apps.
 | Route | Purpose | Returns |
 |---|---|---|
 | `answer` (GET/POST) | Inbound number call → `number.route_call`; web phone call (`from_user`) → `user.on_client_call` | NCCO JSON |
-| `event` | Voice leg status events → `call.vonage_on_voice_event` | OK |
+| `event` | Voice leg status events → `call.vonage_on_voice_event` | Empty body |
 | `recording` / `vm_recording` | Record action events → queue recording download | OK |
 | `ncco/<id>` | Render an NCCO app | NCCO JSON |
 | `<model>/call_action/<id>` | Synchronous connect events (whitelist: connect.user, connect.vonage.callflow) | NCCO JSON or 204 |
@@ -225,7 +232,8 @@ buttons stay hidden until they are implemented.
 
 Phone fields originate for the record that owns the field, after pending
 onchanges. The Asterisk web phone keeps its own click handler. Notification
-subscriptions yield to the Twilio and Infobip adapters.
+subscriptions yield to the Twilio adapter. The Infobip and Telnyx adapters
+yield to this one.
 
 ## Security
 
