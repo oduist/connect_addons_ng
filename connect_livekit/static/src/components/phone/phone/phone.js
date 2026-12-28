@@ -86,7 +86,7 @@ export class LivekitPhone extends Component {
         })
     }
 
-    /** Another tab answered the call. */
+    /** Another tab or browser answered the call. */
     onCallTaken(roomName) {
         if (this.state.status === 'ringing' && this.state.roomName === roomName) {
             this.reset()
@@ -115,11 +115,18 @@ export class LivekitPhone extends Component {
 
     async joinCall(payload) {
         const previous = ACTIVE_STATUSES.includes(this.state.status) && this.state.roomName
+        // A widget dial still waiting for its room is replaced by this call.
+        this.dialAttempt = null
         this.state.display = true
         this.state.peer = payload.name || payload.number || ''
         this.stopSounds()
         this.ringback.play().catch(() => {})
         if (previous && previous !== payload.room_name) {
+            // Let go of the room first. Its Disconnected event would
+            // otherwise reset the new call.
+            const room = this.room
+            this.room = null
+            room?.disconnect().catch(() => {})
             // Leaving the room alone would keep the earlier carrier leg open.
             this.endRoom(previous)
         }
@@ -147,6 +154,9 @@ export class LivekitPhone extends Component {
             this.state.peer = payload.partner_name || payload.number || ''
             this.ringtone.play().catch(() => {})
             this.setTrayState()
+        } else if (action === 'answered') {
+            // The user accepted the call in another browser.
+            this.onCallTaken(payload.room_name)
         } else if (action === 'hangup') {
             if (payload.room_name === this.state.roomName) {
                 if (this.state.status === 'ringing') {

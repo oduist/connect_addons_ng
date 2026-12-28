@@ -9,4 +9,5 @@ redis:
   address: redis:6379
 # ws:// (no TLS) inside the compose network.
 insecure: true
-log_level: info
+logging:
+  level: info

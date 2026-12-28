@@ -54,6 +54,23 @@ class TestLivekitRoom(LivekitTestCommon):
         self.assertFalse(room.record)
         self.assertFalse(room.egress_sid)
 
+    def test_stop_frees_the_room_when_the_recording_is_gone(self):
+        room = self.env['connect.livekit.room'].create({
+            'name': 'Demo', 'state': 'active', 'egress_sid': 'EG_1'})
+        with self.mock_api(side_effect=ValidationError('refused')):
+            with self.assertRaises(ValidationError):
+                room.action_stop_recording()
+        self.assertEqual(room.egress_sid, 'EG_1')
+        for error in (
+                LivekitNotFound('gone'),
+                ValidationError(
+                    'LiveKit API error (failed_precondition, HTTP 412): egress '
+                    'with status EGRESS_COMPLETE cannot be stopped')):
+            room.egress_sid = 'EG_1'
+            with self.mock_api(side_effect=error):
+                room.action_stop_recording()
+            self.assertFalse(room.egress_sid)
+
     def test_close_marks_finished(self):
         room = self.env['connect.livekit.room'].create(
             {'name': 'Demo', 'state': 'active'})

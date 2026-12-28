@@ -38,7 +38,7 @@ Navigate to **Connect > LiveKit > Configuration > Settings**.
 
 | Field | Description |
 |-------|-------------|
-| **WS URL** | `wss://livekit.example.com` — what browsers and the worker connect to. |
+| **WS URL** | `wss://livekit.example.com` — what browsers connect to. The worker uses `LIVEKIT_URL` from the compose stack. |
 | **API URL** | Optional HTTP(S) server API URL; derived from the WS URL when empty. |
 | **API Key / API Secret** | Match a key from `livekit.yaml`. The secret is masked after saving. |
 | **SIP URI** | Address of the livekit-sip service; configure it as your trunk destination at the carrier. |
@@ -58,13 +58,20 @@ When upgrading to 1.0.4 or later, copy the updated `docker-compose.yml`, pull
 the current sidecar image and run `docker compose up -d`. The new one-shot
 `egress-init` service makes the recording volume writable for Egress.
 
+Restart or update the stack when no AI call or recording is running. Docker
+stops the containers after 10 seconds, which cuts AI calls off and loses
+unfinished recordings.
+
 ## Level 1 — Meetings
 
 **Connect > LiveKit > Rooms** → create a room. **Join Meeting** opens the
 public page; share the copyable **Public URL** with external guests (they
 authenticate purely by the unguessable link). Enable **Record Meeting** to
 capture an Egress recording — it lands in **Recordings** and is transcribed
-by the core OpenAI pipeline when transcription is enabled.
+by the core OpenAI pipeline when transcription is enabled. A recording takes
+about 1 MB per minute. If a reverse proxy in front of Odoo limits the request
+size (`client_max_body_size` in nginx, 1 MB by default), raise the limit for
+`/livekit/webhook/recording/`. Otherwise recordings do not arrive.
 
 ## Level 2 — SIP telephony
 
@@ -77,9 +84,9 @@ by the core OpenAI pipeline when transcription is enabled.
    dispatch rule.
 3. **Configuration > Outgoing CallerIDs** — add the numbers the carrier
    lets you present; mark one **Default**.
-4. Per user (**Connect > Users > LiveKit Phone**), enable the web phone and
-   set the outgoing caller ID. Set the user's **Click-to-call Provider** to
-   **LiveKit**.
+4. Open each user in **Connect > Users**. Enable the web phone on the
+   **LiveKit Phone** tab. Set **LiveKit Outgoing CallerID** and set
+   **Click-to-call Provider** to **LiveKit** in the main part of the form.
 
 At the carrier, point the trunk at the livekit-sip service (the **SIP URI**
 shown in settings). Inbound DID calls ring the destination user's systray
