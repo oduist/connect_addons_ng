@@ -40,7 +40,7 @@
                                 </div>
                                 <div class="o_favorite">
                                     <button aria-label="Remove from Favorite" title="Remove from Favorite" t-on-click="(ev) =&gt; this._onClickRemoveFavorite(ev, favorite.id)">
-                                        <i class="fa fa-trash-o"/>
+                                        <i class="oi" data-icon="delete"/>
                                     </button>
                                 </div>
                             </td>

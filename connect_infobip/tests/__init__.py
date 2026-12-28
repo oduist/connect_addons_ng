@@ -8,3 +8,5 @@ from . import test_settings
 from . import test_voice_events
 from . import test_whatsapp
 from . import test_exten_destination
+from . import test_icons
+from . import test_view_migration

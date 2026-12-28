@@ -59,13 +59,23 @@ class InfobipWhatsappTemplate(models.Model):
     @api.constrains('variables')
     def _check_variables_json(self):
         for rec in self:
-            if not rec.variables:
-                continue
-            try:
-                dict(json.loads(rec.variables))
-            except Exception as e:
-                raise ValidationError(
-                    'Variables must be a JSON object like {"1": "value"}.') from e
+            rec._variable_mapping(rec.variables)
+
+    @api.model
+    def _variable_mapping(self, variables_json):
+        try:
+            mapping = json.loads(variables_json) if variables_json else {}
+        except (ValueError, TypeError):
+            mapping = None
+        if not isinstance(mapping, dict):
+            raise ValidationError(
+                'Variables must be a JSON object like {"1": "value"}.')
+        return mapping
+
+    @api.model
+    def _template_status(self, status):
+        """Infobip has review states this selection does not list."""
+        return status if status in dict(WHATSAPP_STATUSES) else 'PENDING'
 
     @api.constrains('name')
     def _check_name(self):
@@ -101,15 +111,11 @@ class InfobipWhatsappTemplate(models.Model):
     def _ordered_variable_values(self, variables_json):
         """Return body parameter values ordered by the {{n}} index."""
         self.ensure_one()
-        try:
-            mapping = json.loads(variables_json) if variables_json else {}
-        except Exception:
-            mapping = {}
-        indices = []
-        for idx in re.findall(r"{{\s*(\d+)\s*}}", self.body or ''):
-            if idx not in indices:
-                indices.append(idx)
-        return [mapping.get(idx, '') for idx in indices]
+        mapping = self._variable_mapping(variables_json)
+        # Infobip fills {{1}}, {{2}}, ... by position in this list, whatever
+        # order the placeholders have in the text.
+        indices = set(re.findall(r"{{\s*(\d+)\s*}}", self.body or ''))
+        return [mapping.get(idx, '') for idx in sorted(indices, key=int)]
 
     def create_in_infobip(self):
         """Submit the template for Meta approval via Infobip."""
@@ -139,8 +145,8 @@ class InfobipWhatsappTemplate(models.Model):
         except Exception as e:
             raise ValidationError('Template submit error: {}'.format(e))
         self.write({
-            'infobip_id': response.get('id') or False,
-            'status': response.get('status') or 'PENDING',
+            'infobip_id': str(response.get('id') or '') or False,
+            'status': self._template_status(response.get('status')),
             'structure': json.dumps(response.get('structure') or structure,
                                     default=str),
         })
@@ -171,20 +177,21 @@ class InfobipWhatsappTemplate(models.Model):
                 continue
             seen_ids = set()
             for item in items:
-                template_id = item.get('id')
+                template_id = str(item.get('id') or '')
                 if not template_id:
                     continue
                 seen_ids.add(template_id)
                 structure = item.get('structure') or {}
-                status = item.get('status') or 'PENDING'
-                if status not in dict(WHATSAPP_STATUSES):
-                    status = 'PENDING'
+                category = item.get('category')
+                if category not in dict(WHATSAPP_CATEGORIES):
+                    # Older templates keep categories Meta has retired.
+                    category = 'UTILITY'
                 vals = {
                     'infobip_id': template_id,
                     'name': item.get('name'),
                     'language': item.get('language'),
-                    'category': item.get('category') or 'UTILITY',
-                    'status': status,
+                    'category': category,
+                    'status': self._template_status(item.get('status')),
                     'rejection_reason': item.get('rejectionReason') or False,
                     'structure': json.dumps(structure, default=str),
                     'sender_id': sender.id,

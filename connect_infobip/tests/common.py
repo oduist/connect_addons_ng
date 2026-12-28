@@ -15,6 +15,16 @@ def make_response(status_code=200, json_data=None, content=b'{}'):
     return response
 
 
+def call_log_event(call_id, etype, direction='INBOUND', **log):
+    """A final call event: Infobip sends a callLog instead of a call."""
+    return {
+        'callId': call_id,
+        'timestamp': '2026-07-11T10:02:00.000Z',
+        'type': etype,
+        'properties': {'callLog': dict(log, callId=call_id, direction=direction)},
+    }
+
+
 class InfobipTestCommon(TransactionCase):
 
     @classmethod

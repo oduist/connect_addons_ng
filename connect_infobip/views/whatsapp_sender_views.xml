@@ -4,7 +4,7 @@
         <field name="name">connect.infobip.whatsapp_sender.tree</field>
         <field name="model">connect.infobip.whatsapp_sender</field>
         <field name="arch" type="xml">
-            <list>
+            <list create="false">
                 <field name="number"/>
                 <field name="status"/>
                 <field name="quality_rating"/>
@@ -18,7 +18,7 @@
         <field name="name">connect.infobip.whatsapp_sender.form</field>
         <field name="model">connect.infobip.whatsapp_sender</field>
         <field name="arch" type="xml">
-            <form>
+            <form create="false">
                 <header>
                     <button name="action_sync" string="Sync" type="object" class="btn-primary"/>
                 </header>

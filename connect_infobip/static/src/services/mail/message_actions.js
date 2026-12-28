@@ -1,73 +1,68 @@
 /** @odoo-module */
 
 import {_t} from "@web/core/l10n/translation"
-import {registry} from "@web/core/registry"
+import {registerMessageAction} from "@mail/core/common/message_actions"
 
-export const messageActionsRegistry = registry.category("mail.message/actions")
+function replyAction({title, icon, sequence, channel, buildAction}) {
+    async function onSelected({message, owner}) {
+        const {orm, notification, action} = owner.env.services
+        const numbers = await orm.call("mail.message", "get_message_numbers", [message.id])
+        if (!numbers) {
+            notification.add(_t("You can't reply to this message!"), {type: "danger"})
+            return
+        }
+        const {context, ...values} = buildAction(message, numbers)
+        return action.doAction({
+            type: "ir.actions.act_window",
+            target: "new",
+            views: [[false, "form"]],
+            ...values,
+            context: {
+                default_res_model: message.thread?.model ?? message.model,
+                default_res_id: message.thread?.id ?? message.res_id,
+                ...context,
+            },
+        })
+    }
 
-messageActionsRegistry
-    .add("infobip-sms-reply", {
-        condition: (component) =>
-            component.message.message_type !== null,
-        icon: "fa fa-mail-reply",
-        title: _t("SMS Reply"),
-        onClick: async (component) => {
-            const orm = component.message.Model.env.services.orm
-            const numbers = await orm.call("mail.message", 'get_message_numbers', [component.message.id])
+    return {
+        condition: ({message}) => message.message_type === channel,
+        icon,
+        sequence,
+        name: title,
+        onSelected,
+    }
+}
 
-            if (!numbers) {
-                const notification = component.message.Model.env.services.notification
-                notification.add(_t("You can't replay to this message!"), {type: 'danger'})
-                return
-            }
-
-            component.action.doAction(
-                {
-                    type: "ir.actions.act_window",
-                    target: "new",
-                    name: _t("Send Message"),
-                    res_model: "sms.composer",
-                    views: [[false, "form"]],
-                    context: {
-                        default_res_model: component.message.model,
-                        default_res_id: component.message.res_id,
-                        default_number_field_name: component.message.record_name,
-                        default_recipient_single_number_itf: numbers.from_number,
-                        default_recipient_single_number: numbers.from_number,
-                        default_outgoing_callerid: numbers.to_number,
-                        default_composition_mode: "comment",
-                    },
-                },
-            )
+// Odoo 20 ignores actions added to the registry without this function.
+registerMessageAction("infobip-sms-reply", replyAction({
+    title: _t("SMS Reply"),
+    icon: "reply",
+    sequence: 120,
+    channel: "sms",
+    buildAction: (message, numbers) => ({
+        name: _t("Send Message"),
+        res_model: "sms.composer",
+        context: {
+            default_number_field_name: message.record_name,
+            default_recipient_single_number_itf: numbers.from_number,
+            default_recipient_single_number: numbers.from_number,
+            default_outgoing_callerid: numbers.to_number,
+            default_composition_mode: "comment",
         },
-        sequence: 120,
-    })
-    .add("infobip-whatsapp-reply", {
-        condition: (component) => component.message.message_type !== null,
-        icon: "fa fa-whatsapp",
-        title: _t("WhatsApp Reply"),
-        onClick: async (component) => {
-            const orm = component.message.Model.env.services.orm
-            const numbers = await orm.call("mail.message", 'get_message_numbers', [component.message.id])
-            if (!numbers) {
-                const notification = component.message.Model.env.services.notification
-                notification.add(_t("You can't reply to this message!"), {type: 'danger'})
-                return
-            }
-            component.action.doAction(
-                {
-                    type: "ir.actions.act_window",
-                    target: "new",
-                    name: _t("Send WhatsApp Message"),
-                    res_model: "connect.infobip.whatsapp_composer",
-                    views: [[false, "form"]],
-                    context: {
-                        default_res_model: component.message.model,
-                        default_res_id: component.message.res_id,
-                        default_phone: numbers.from_number,
-                    },
-                },
-            )
+    }),
+}))
+registerMessageAction("infobip-whatsapp-reply", replyAction({
+    title: _t("WhatsApp Reply"),
+    icon: "oi_whatsapp",
+    sequence: 121,
+    channel: "WhatsApp",
+    buildAction: (message, numbers) => ({
+        name: _t("Send WhatsApp Message"),
+        res_model: "connect.infobip.whatsapp_composer",
+        context: {
+            default_phone: numbers.from_number,
+            infobip_reply_number: numbers.to_number,
         },
-        sequence: 121,
-    })
+    }),
+}))
