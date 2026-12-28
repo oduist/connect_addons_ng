@@ -75,12 +75,31 @@ class TestAgentSync(TransactionCase):
         tool = self.env['connect.elevenlabs_agent_tool'].sudo().create({
             'name': 'conflict_tool', 'description': 'Test', 'tool_type': 'client'})
         self.client.request.reset_mock()
-        with patch.object(type(self.settings), '_elevenlabs_lock_receipts', autospec=True,
+        with patch.object(type(self.settings), '_elevenlabs_check_conflict', autospec=True,
                           side_effect=TransactionRollbackError()):
             for action in (agent.update_elevenlabs_agent, tool.update_elevenlabs_tool):
                 with self.assertRaises(TransactionRollbackError):
                     action()
         self.client.request.assert_not_called()
+
+    def test_tool_row_is_locked_before_creation(self):
+        tool = self.env['connect.elevenlabs_agent_tool'].sudo().create({
+            'name': 'locked_tool', 'description': 'Test', 'tool_type': 'client'})
+        steps = []
+        run = self.env.cr.execute
+
+        def execute(query, *args, **kwargs):
+            if 'FOR NO KEY UPDATE' in str(query):
+                steps.append(str(query).split()[3])
+            elif 'ROLLBACK TO SAVEPOINT elevenlabs_conflict' in str(query):
+                steps.append('released')
+            return run(query, *args, **kwargs)
+
+        self.client.request.side_effect = lambda operation, *args, **kwargs: steps.append(operation) or {'id': 'tool_locked'}
+        with patch.object(self.env.cr, 'execute', side_effect=execute):
+            tool.update_elevenlabs_tool()
+        # Caller lookups of other providers write to the settings row during the request.
+        self.assertEqual(steps, [tool._table, 'connect_settings', 'released', 'add_tool_route'])
 
     def test_publication_does_not_block_new_calls_of_the_agent(self):
         agent = self._import()
