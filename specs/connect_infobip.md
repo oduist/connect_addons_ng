@@ -4,7 +4,7 @@
 
 - **Name**: Oduist Connect Infobip
 - **Technical Name**: `connect_infobip`
-- **Version**: 15.0.1.2.11
+- **Version**: 15.0.1.2.12
 - **Depends**: `connect`
 - **Python Dependencies**: none (plain `requests`; the official Infobip
   Python SDK does not cover the Voice/Calls and Numbers APIs — [ADR-036](decisions/036-connect-infobip-provider.md))
@@ -75,7 +75,8 @@ template sync actions and template submission call `_infobip_require_admin()`.
 The eager agent leg is marked for stale reconciliation immediately. When a
 webhook has already logged the leg (`_infobip_leg_logged()`), originate keeps
 that channel. Originate does not wait for a webhook that holds the leg's lock. `_infobip_dial_number()` keeps an existing extension as dialed and
-turns other numbers into E.164 with the contact's or company's country.
+turns other numbers into E.164 with the contact's or company's country. It refuses
+service codes, names and fields with two numbers before the agent's phone rings.
 Number sync refuses a response without a number list and removes numbers only
 after a complete one. Webhook URLs are never sent in a notification.
 
@@ -126,6 +127,12 @@ answered child ends (`_infobip_hangup_parent()`). PHONE endpoints and their
 `from` go out without a plus, and `connectTimeout` is capped at 60 seconds. The
 stale cron reads the duration from `/calls/{id}/history`.
 
+`_infobip_ring_steps()` returns no steps for an archived `connect.user`, so the
+caller hears the unavailable message. `_infobip_set_bridged_partner()` copies the
+contact of the first leg to a user's leg and to a forwarded leg: their own numbers
+can belong to our company or to the forwarding destination. A click-to-call leg
+keeps the clicked contact when a webhook logs it first.
+
 ### call.py — `_inherit connect.call`
 
 Field `infobip_dialog_id`. `_on_infobip_voice_event(event, kind)` — the
@@ -148,7 +155,8 @@ with `infobip_file_id` + `infobip_download_pending` (created with
 the authorized `GET /calls/1/recordings/files/{id}` into
 `recording_attachment`, then sets `transcription_pending`. Retries are
 counted in `infobip_download_attempts` (Integer, default 0) and capped
-at `MAX_DOWNLOAD_ATTEMPTS`. Requires the core seam where
+at `MAX_DOWNLOAD_ATTEMPTS`. The attempt is committed before the download and the
+fewest attempts go first, so a file that kills the worker does not block the others. Requires the core seam where
 `transcribe_recording()` prefers `recording_attachment` (see
 specs/connect_core.md).
 
@@ -177,7 +185,9 @@ their failure keeps the message. Database conflicts are re-raised for a replay.
 `send()` requires read access to messages and to the linked record. Replayed inbound message IDs are ignored
 within the channel. The last outbound SMS or WhatsApp for the corresponding
 channel and numbers supplies the thread when it links to a live record.
-Otherwise the inbound routing configuration applies.
+Otherwise the inbound routing configuration applies. When several contacts share a
+number, `_infobip_find_partner()` prefers the contact written to, for sent messages
+and for replies.
 
 ### user.py — `_inherit connect.user`
 
@@ -205,7 +215,7 @@ matching `client:{identity}@infobip`, `get_user_by_infobip_identity()`,
 | Model | Purpose |
 |-------|---------|
 | `connect.infobip.number` | Synced DIDs (`number_key`, `capabilities`); `destination` user/external (+`external_callerid_mode`); pushes SMS forward-to-HTTP and the voice action best-effort (`/numbers/2/...`); `_route_call(event)` routes CALL_RECEIVED |
-| `connect.infobip.exten` | dst-Reference mechanics (duplicated block); v1 dst = `connect.user` only; no render pipeline. An extension refuses a number another extension already carries, and refuses to be a second extension for a destination that already has one (`_check_number_available()` / `_check_destination_available()`); leaving a destination goes through `_stored_dst()`, and `_repair_dst_links()` (run once by the upgrade migration) restores back-links that builds before the `_set_dst` fix lost. All four are part of the duplicated block — see the `connect.twilio.exten` section of `specs/connect_twilio.md` for what each used to do silently. |
+| `connect.infobip.exten` | dst-Reference mechanics (duplicated block); v1 dst = `connect.user` only; no render pipeline. The name is computed with sudo, because employees see all extensions but not the `connect.user` of a colleague. An extension refuses a number another extension already carries, and refuses to be a second extension for a destination that already has one (`_check_number_available()` / `_check_destination_available()`); leaving a destination goes through `_stored_dst()`, and `_repair_dst_links()` (run once by the upgrade migration) restores back-links that builds before the `_set_dst` fix lost. All four are part of the duplicated block — see the `connect.twilio.exten` section of `specs/connect_twilio.md` for what each used to do silently. |
 | `connect.infobip.outgoing_callerid` | Owned-numbers caller IDs (duplicated E.164/is_default block), synced from the Numbers API |
 | `connect.infobip.user_callflow` | Ring steps (`callflow_type` client/phone, `prio`, `ring_timeout`); no per-call progress model — progress lives on the channel |
 | `connect.infobip.whatsapp_sender` | Readonly-synced senders (`GET /whatsapp/1/senders`), `send_whatsapp()` text/template, 24h window check, `get_default_sender()`, `chatter_post()` |
