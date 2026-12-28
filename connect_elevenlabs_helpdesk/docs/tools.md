@@ -22,7 +22,9 @@ contact, a supplied `partner_id` must match it. Without a contact, Odoo
 ignores the supplied ID. It also ignores the contact ID of the employee who
 dialed and, on outgoing and internal calls, of the contact that holds the
 calling number.
-Access expires at hangup, post-call processing or after 24 hours.
+Access expires when the caller hangs up or after 24 hours. If the status of
+the caller's own line is unknown, it expires with the call or after post-call
+processing.
 A caller without a matched contact can create a ticket and
 access the unassigned customer ticket linked to that same call. Searching
 for an anonymous caller returns an empty list. Odoo ignores contact details
