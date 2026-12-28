@@ -426,6 +426,24 @@ class TestThreeCXAgentWebhooks(HttpCase):
         self.assertFalse(upload(144, 300).channel)
         self.assertFalse(upload(145, 603, caller='15559990000').channel)
 
+    def test_recording_of_a_hidden_caller_is_linked(self):
+        self._post_json('/3cx/webhook/events', [participant_event(
+            status='Connected', callid=46, legid=1, party='anonymous',
+            answered_at=T0 + 2)])
+
+        def upload(rec_id, caller):
+            self.url_open(
+                '/3cx/webhook/recording/{}.wav?to_dn=101&caller={}'
+                '&start_time=2025-07-07T14:53:25Z'.format(rec_id, caller),
+                data=b'RIFF-fake-audio',
+                headers={'X-Connect-Api-Key': API_KEY})
+            return self.env['connect.recording'].search(
+                [('sid', '=', str(rec_id)), ('source', '=', '3cx')])
+
+        self.assertEqual(upload(150, 'anonymous').channel.sid, '3cxcc-46-1')
+        self.assertEqual(upload(151, '').channel.sid, '3cxcc-46-1')
+        self.assertFalse(upload(152, '15559990000').channel)
+
     def test_heartbeat_updates_status(self):
         response = self._post_json('/3cx/webhook/heartbeat', {
             'version': '1.0.0', 'ws_connected': True})
