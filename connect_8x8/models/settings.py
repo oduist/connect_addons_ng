@@ -486,7 +486,7 @@ class Settings(models.Model):
         if internal:
             # Internal call: resolve the extension to the user's phone.
             if not target or target._name != 'connect.user' or \
-                    not target.eightx8_phone_enabled or \
+                    not target.active or not target.eightx8_phone_enabled or \
                     not target.eightx8_phone_number:
                 raise ValidationError(
                     'Extension {} cannot be dialled from 8x8: only '
@@ -546,7 +546,8 @@ class Settings(models.Model):
             'caller_pbx_user_id': connect_user.id,
         })
         channel.write({'eightx8_session_id': session_id})
-        if partner_id and not channel.partner:
+        # Several contacts can share the number. Keep the one that was clicked.
+        if partner_id and (res_model == 'res.partner' or not channel.partner):
             channel.partner = partner_id
         self.env['connect.call'].sudo().process_call_event(channel)
         if channel.call:
