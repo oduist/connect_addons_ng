@@ -21,6 +21,11 @@ user. With verification enabled a missing configured token rejects the request.
 The header and URL forms accepted by the [validator](../../connect_8x8/controllers/token_auth.py)
 make the complete webhook URL sensitive.
 
+Handle the events of one session one at a time with an advisory lock, since
+the action and the status of a new leg can arrive together. A webhook can also
+arrive before the click-to-call transaction commits. The next event then joins
+the leg it logged with the pre-created channel.
+
 ## Consequences
 
 Exercise event replay and both legs in [routing tests](../../connect_8x8/tests/test_routing.py).
