@@ -1,8 +1,8 @@
 # Configuration & Usage
 
 The Accounting bridge has **no settings of its own**. Once installed, it works
-automatically. This page explains how the automatic linking behaves and the two
-shared settings that influence it.
+automatically. This page explains how the automatic linking behaves and the
+shared setting that controls call summaries.
 
 ## How invoices are matched
 
@@ -45,7 +45,8 @@ these two as searchable fields.
 
 On the **Connect call form**, the **Invoice** notebook page shows the linked invoice
 and an **Unlink** button (visible only when an invoice is set). You can select only an
-open customer invoice that meets the conditions above. The call list gains
+open customer invoice that meets the conditions above. If you change the call's contact
+to a different customer, the invoice of the previous contact is removed. The call list gains
 an optional `Invoice` column (right of `Partner`).
 
 On the **invoice form**, a **Calls** smart button (phone icon) opens all calls
