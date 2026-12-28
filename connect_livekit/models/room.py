@@ -62,6 +62,15 @@ class LivekitRoom(models.Model):
              'Guest token must be unique!'),
         ]
 
+    @api.constrains('empty_timeout', 'max_participants')
+    def _check_limits(self):
+        # LiveKit takes unsigned numbers. A negative one would break joining.
+        for rec in self:
+            if rec.empty_timeout < 0 or rec.max_participants < 0:
+                raise ValidationError(
+                    'The empty timeout and the maximum number of '
+                    'participants cannot be negative.')
+
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:

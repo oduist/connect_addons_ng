@@ -1,4 +1,5 @@
 import json
+from contextlib import contextmanager
 from unittest.mock import patch
 
 from odoo.tests import tagged, HttpCase
@@ -59,6 +60,23 @@ class TestLivekitAgentWebhooks(HttpCase):
             [('call', '=', call.id), ('source', '=', 'livekit-ai')], limit=1)
         self.assertTrue(rec)
         self.assertFalse(rec.transcription_pending)
+
+    def test_transcript_takes_the_room_lock(self):
+        locked = []
+
+        @contextmanager
+        def lock(call, room_name):
+            locked.append(room_name)
+            yield
+
+        with patch.object(type(self.env['connect.call']),
+                          '_livekit_webhook_lock', lock):
+            resp = self._post(
+                '/livekit/webhook/agent/{}/transcript'.format(self.agent.id),
+                {'room_name': 'ai-out-lock', 'messages': []},
+                self.agent.sudo().tool_token)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(locked, ['ai-out-lock'])
 
     def test_tool_runs_as_the_webhook_user(self):
         users = []

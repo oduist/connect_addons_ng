@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect LiveKit',
-    'version': '16.0.1.0.8',
+    'version': '16.0.1.0.9',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
