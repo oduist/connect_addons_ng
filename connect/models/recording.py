@@ -12,6 +12,7 @@ from psycopg2.extensions import TransactionRollbackError
 from odoo.addons.connect.compat import check_access, has_access
 from odoo import fields, models, api, release, SUPERUSER_ID
 from odoo.exceptions import ValidationError
+from odoo.tools import plaintext2html
 from ..compat import binary_content
 
 logger = logging.getLogger(__name__)
@@ -24,6 +25,8 @@ TIMESTAMP_RE = re.compile(r'\b\d{1,2}:\d{2}:\d{2}\b')
 # Chinese and Japanese are written without spaces between words. Count about
 # two characters as one word there instead of one word per phrase.
 UNSPACED_RE = re.compile('[\\u3040-\\u30ff\\u3400-\\u4dbf\\u4e00-\\u9fff]')
+# A custom prompt can ask the model for HTML.
+HTML_TAG_RE = re.compile(r'</?[a-zA-Z][^<>]*>')
 
 
 class Recording(models.Model):
@@ -237,7 +240,11 @@ class Recording(models.Model):
                 })
             response = client.chat.completions.create(**completion_params)
             logger.info('%s', response.usage)
-            return {'summary': response.choices[0].message.content.strip('\n\n')}
+            summary = response.choices[0].message.content.strip()
+            if summary and not HTML_TAG_RE.search(summary):
+                # The summary is an HTML field, which would join all lines.
+                summary = plaintext2html(summary)
+            return {'summary': summary}
         except Exception as error:
             return {'transcription_error': self._analysis_error('Summary', error)}
 

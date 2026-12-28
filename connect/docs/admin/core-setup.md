@@ -19,7 +19,7 @@ the start time in the viewer's time zone.
 | Setting | Description |
 |---------|-------------|
 | **Debug Mode** | Enable detailed debug logging. Logs are auto-cleaned daily. |
-| **Number Search Operation** | How partner phone numbers are matched: **Equal** (exact) or **Like** (pattern). Exact is faster; pattern handles formatting differences. |
+| **Number Search Operation** | How partner phone numbers are matched: **Equal** (exact) or **Like** (pattern). Exact is faster; pattern handles formatting differences. Extensions and other numbers under seven digits always match exactly. |
 | **Proxy Recordings** | When enabled, recording audio is served through Odoo (requires authentication). When disabled, direct URLs to the provider's storage are used. |
 
 ## Transcription Tab

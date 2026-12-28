@@ -6,6 +6,7 @@ from odoo.addons.connect.compat import check_access, filtered_access, has_access
 from odoo import models, fields, api, release
 from odoo.exceptions import AccessError
 from .settings import debug
+from .user import ORIGINATE_MIN_SUFFIX_DIGITS
 
 logger = logging.getLogger(__name__)
 
@@ -176,6 +177,10 @@ class Partner(models.Model):
         if len((number or '').strip()) < 3:
             return self.browse()
         operation = self.env['connect.settings'].get_param('number_search_operation') or '='
+        if len(re.sub(r'\D', '', number)) < ORIGINATE_MIN_SUFFIX_DIGITS:
+            # A pattern search for an extension finds every customer whose
+            # number contains these digits.
+            operation = '='
         found = self.sudo().search([('phone_mobile_search', operation, number)])
         if not found:
             normalized = format_number(self, number, self.env.company.country_id.code)
@@ -232,26 +237,14 @@ class Partner(models.Model):
 
     def _get_connect_calls_count(self):
         for rec in self:
-            if rec.is_company:
-                rec.connect_calls_count = self.env[
-                    'connect.call'].sudo().search_count(
-                    ['|', ('partner', '=', rec.id),
-                          ('partner.parent_id', '=', rec.id)])
-            else:
-                rec.connect_calls_count = self.env[
-                    'connect.call'].sudo().search_count(
-                    [('partner', '=', rec.id)])
+            # The button opens the calls of child contacts for any contact.
+            rec.connect_calls_count = self.env['connect.call'].sudo().search_count(
+                ['|', ('partner', '=', rec.id), ('partner.parent_id', '=', rec.id)])
 
     def _get_connect_messages_count(self):
         for rec in self:
-            if rec.is_company:
-                rec.connect_messages_count = self.env['connect.message'].sudo().search_count(
-                    ['|', ('partner', '=', rec.id), ('partner.parent_id', '=', rec.id)]
-                )
-            else:
-                rec.connect_messages_count = self.env['connect.message'].sudo().search_count(
-                    [('partner', '=', rec.id)]
-                )
+            rec.connect_messages_count = self.env['connect.message'].sudo().search_count(
+                ['|', ('partner', '=', rec.id), ('partner.parent_id', '=', rec.id)])
 
     @api.model
     def api_get_partner(self, number):
