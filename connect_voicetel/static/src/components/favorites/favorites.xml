@@ -19,9 +19,9 @@
                         </t>
                         <t t-else="">
                             <t t-set="avatar" t-value="'/connect/static/src/images/default_contact.jpg'"/>
-                            <t t-set="caller_id" t-value="favorite.name"/>
+                            <t t-set="caller_id" t-value="favorite.name &amp;&amp; favorite.name !== favorite.phone_number ? favorite.name : this.shownNumber(favorite)"/>
                         </t>
-                        <tr class="d-flex" t-on-click="() => this._onClickContactCall(favorite.phone_number)" t-attf-title="Call to {{favorite.phone_number}}">
+                        <tr class="d-flex" t-on-click="() => this._onClickContactCall(favorite.phone_number)" t-attf-title="Call to {{this.shownNumber(favorite)}}">
                             <td class="o_partner_icon">
                                 <div class="partner-icon">
                                     <img class="rounded-circle o_user_avatar" alt="User" t-att-src="avatar"/>
@@ -34,13 +34,13 @@
                                             <t t-out="caller_id"/>
                                         </div>
                                         <div t-if="!favorite.name">
-                                            <span class="icon-phone o_contact_phone"><t t-out="favorite.phone_number"/></span>
+                                            <span class="icon-phone o_contact_phone"><t t-out="this.shownNumber(favorite)"/></span>
                                         </div>
                                     </div>
                                 </div>
                                 <div class="o_favorite">
                                     <button aria-label="Remove from Favorite" title="Remove from Favorite" t-on-click="(ev) => this._onClickRemoveFavorite(ev, favorite.id)">
-                                        <i class="fa fa-trash-o"/>
+                                        <i class="oi" data-icon="delete"/>
                                     </button>
                                 </div>
                             </td>

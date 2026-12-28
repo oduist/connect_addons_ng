@@ -29,7 +29,7 @@ VoiceTel fields of the shared Connect settings record.
 | Field | Description |
 |-------|-------------|
 | **Account SID** | The `AC…` identifier of the VoiceML account. |
-| **API Key** | The per-account API key issued by VoiceTel. It is the HTTP Basic password for the REST API **and** the key VoiceML signs its webhooks with. Stored masked; shown once at issue time on the VoiceTel side. |
+| **API Key** | The per-account API key issued by VoiceTel. It is the HTTP Basic password for the REST API **and** the key VoiceML signs its webhooks with. Stored masked. Clear the field and save to remove the key. Shown once at issue time on the VoiceTel side. |
 | **API Host** | Hostname of the VoiceML REST API, `voiceml.voicetel.com` by default. Change it only for a dedicated or self-hosted VoiceML deployment. |
 
 Press **SYNC VOICETEL ACCOUNT** after saving. The sync:
