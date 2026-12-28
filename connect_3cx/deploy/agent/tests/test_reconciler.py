@@ -194,3 +194,23 @@ async def test_reconcile_detects_reused_participant_id(settings):
     assert [(e["event"], e["state"]["callid"]) for e in events] == [
         ("remove", 1), ("upsert", 2)]
     assert events[1]["answered_at"] != 100.0
+
+
+async def test_call_ended_during_pbx_outage_ends_when_last_seen(settings):
+    entity = "/callcontrol/101/participants/5"
+    state = {"id": 5, "status": "Connected", "callid": 1, "legid": 1}
+    reconciler = make_reconciler(
+        settings, [{"dn": "101", "participants": [state]}], state)
+    info = reconciler.registry.on_upsert(entity, "101", "5", state)
+    info.confirmed_at = 100.0
+    await reconciler.run_once({"participants"})
+    assert info.confirmed_at > 100.0
+    info.confirmed_at = 100.0
+    reconciler.registry.confirm_all()
+    assert info.confirmed_at > 100.0
+    # The connection was lost long before the next successful dump.
+    info.confirmed_at = 200.0
+    reconciler.tcx.callcontrol_state = AsyncMock(return_value=[])
+    await reconciler.run_once({"participants"})
+    event = reconciler.odoo.enqueue_event.call_args.args[0]
+    assert (event["event"], event["ts"]) == ("remove", 200.0)
