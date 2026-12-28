@@ -115,7 +115,15 @@ class Schedule(models.Model):
         leaves = calendar._leave_intervals_batch(
             start_dt, stop_dt, domain=leave_domain)[False]
         att = [(s.astimezone(tz), e.astimezone(tz), r) for s, e, r in attendances]
-        lv = [(s.astimezone(tz), e.astimezone(tz), r) for s, e, r in leaves]
+        # Odoo merges overlapping leaves into one interval with several records.
+        # Split them, so each closure keeps its own hours, name and message.
+        lv = []
+        for start, stop, records in leaves:
+            for leave in records:
+                leave_start = max(start, pytz.utc.localize(leave.date_from))
+                leave_stop = min(stop, pytz.utc.localize(leave.date_to))
+                if leave_start < leave_stop:
+                    lv.append((leave_start.astimezone(tz), leave_stop.astimezone(tz), leave))
         return att, lv
 
     def get_day_data(self, date_start, days):
@@ -301,6 +309,8 @@ class Schedule(models.Model):
         """Rebuild the availability slots of these schedules over the
         rolling horizon. Slots are derived data: safe to delete and
         recreate at any time."""
+        # The slots are rebuilt with sudo and this method is callable over RPC.
+        self.check_access('write')
         horizon = self._get_horizon_days()
         Slot = self.env['connect.schedule.slot'].sudo()
         for rec in self:

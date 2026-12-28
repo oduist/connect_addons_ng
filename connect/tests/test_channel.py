@@ -61,6 +61,11 @@ class TestChannel(ConnectTestCommon):
             'sip2', called='sipuser2@domain.com')
         self.assertEqual(ch.called_number, 'sipuser2')
 
+    def test_called_number_from_secure_sip_uri(self):
+        """The sips: scheme is not part of the number."""
+        ch = self._create_channel('sip3', called='sips:+15553334444@trunk.example.com')
+        self.assertEqual(ch.called_number, '+15553334444')
+
     def test_caller_number_empty_for_none(self):
         """Test empty string for non-string caller."""
         ch = self._create_channel('none1', caller=False)

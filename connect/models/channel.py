@@ -60,7 +60,7 @@ class Channel(models.Model):
     @api.depends('caller', 'called')
     def _get_channel_numbers(self):
         re_number_domain = re.compile(
-            r'^(?:(?:sip|client):)?([^@]+)@(.+)$')
+            r'^(?:(?:sips?|client):)?([^@]+)@(.+)$')
         re_client_number = re.compile(r'^client:(\d{8})$')
         re_number = re.compile(r'^(\+?[0-9]+)$')
         re_whatsapp = re.compile(r'^whatsapp:(\+?[0-9]+)$')
@@ -152,9 +152,9 @@ class Channel(models.Model):
             # already preserved in "to", so keep the dialed destination.
             new_called = params.get('called')
             if (channel.called
-                    and not channel.called.startswith(('client:', 'sip:'))
+                    and not channel.called.startswith(('client:', 'sip:', 'sips:'))
                     and isinstance(new_called, str)
-                    and new_called.startswith(('client:', 'sip:'))):
+                    and new_called.startswith(('client:', 'sip:', 'sips:'))):
                 data.pop('called', None)
             # Same asymmetry for the call type. A WhatsApp click-to-call
             # rings the agent over ordinary voice -- the outer leg must not
