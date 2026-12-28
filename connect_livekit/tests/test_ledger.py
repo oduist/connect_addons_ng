@@ -133,17 +133,26 @@ class TestLivekitLedger(LivekitTestCommon):
             'caller': '+1', 'called': '+2', 'direction': 'incoming',
             'livekit_room_name': 'ai-out-abc',
         })
+        call.partner = self.partner
+        self.settings.sudo().set_param('register_summary', True)
         agent = self._create_agent()
+        payload = {
+            'room_name': 'ai-out-abc',
+            'messages': [
+                {'role': 'user', 'text': 'Hi'},
+                {'role': 'assistant', 'text': 'Hello!'},
+            ],
+            'summary': 'Greeting exchange',
+            'duration_secs': 12,
+        }
         rec_id = self.env['connect.call']._livekit_apply_agent_transcript(
-            agent, {
-                'room_name': 'ai-out-abc',
-                'messages': [
-                    {'role': 'user', 'text': 'Hi'},
-                    {'role': 'assistant', 'text': 'Hello!'},
-                ],
-                'summary': 'Greeting exchange',
-                'duration_secs': 12,
-            })
+            agent, payload)
+        # The worker repeats a delivery whose response was lost.
+        self.assertEqual(
+            self.env['connect.call']._livekit_apply_agent_transcript(
+                agent, payload), rec_id)
+        self.assertEqual(len(self.partner.message_ids.filtered(
+            lambda m: 'Greeting exchange' in (m.body or ''))), 1)
         rec = self.env['connect.recording'].browse(rec_id)
         self.assertEqual(rec.source, 'livekit-ai')
         self.assertIn('user: Hi', rec.transcript)
@@ -162,10 +171,25 @@ class TestLivekitLedger(LivekitTestCommon):
             'sid': 'PA_out', 'identity': 'user-{}'.format(self.connect_user.id)}}
         self._dispatch(dict(browser, event='participant_joined'))
         leave = _participant_event('participant_left', 'out-busy', 'SIP_busy')
-        leave['participant']['disconnectReason'] = 'USER_REJECTED'
+        leave['participant'].update(
+            disconnectReason='USER_REJECTED', joinedAt='1700000000')
+        leave['createdAt'] = '1700000030'
         self._dispatch(leave)
         self._dispatch(dict(browser, event='participant_left'))
         self.assertEqual(call.status, 'busy')
+        self.assertEqual(call.duration, 0)
+
+    def test_answered_call_keeps_the_leg_duration(self):
+        # LiveKit sends int64 values as strings.
+        join = _participant_event('participant_joined', 'ai-out-len', 'SIP_len')
+        self._dispatch(join)
+        leave = _participant_event('participant_left', 'ai-out-len', 'SIP_len')
+        leave['participant']['joinedAt'] = '1700000000'
+        leave['createdAt'] = '1700000030'
+        self._dispatch(leave)
+        call = self.env['connect.call'].search(
+            [('livekit_room_name', '=', 'ai-out-len')])
+        self.assertEqual((call.status, call.duration), ('completed', 30))
 
     def test_outbound_ai_call_ignores_agent_and_recorder_legs(self):
         for kind in ('AGENT', 'EGRESS'):
@@ -202,6 +226,22 @@ class TestLivekitLedger(LivekitTestCommon):
             self._dispatch(join)
         self.assertFalse([c for c in send.call_args_list
                           if c.args[2] == 'connect_livekit.call'])
+
+    def test_answer_stops_ringing_in_other_browsers(self):
+        room = self._user_room()
+        self._dispatch(
+            _participant_event('participant_joined', room, 'SIP_ring'))
+        with patch.object(
+                type(self.env['bus.bus']), '_sendone', autospec=True) as send:
+            self._dispatch({
+                'event': 'participant_joined', 'room': {'name': room},
+                'participant': {
+                    'sid': 'PA_ring',
+                    'identity': 'user-{}'.format(self.connect_user.id)}})
+        self.assertEqual(
+            [c.args[3] for c in send.call_args_list
+             if c.args[2] == 'connect_livekit.call'],
+            [{'action': 'answered', 'room_name': room}])
 
     def test_egress_end_frees_room_and_keeps_final_status(self):
         room = self.env['connect.livekit.room'].create(
