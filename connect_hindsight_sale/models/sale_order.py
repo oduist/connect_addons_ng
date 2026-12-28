@@ -37,13 +37,15 @@ class SaleOrder(models.Model):
             if not mixin._memory_sale_should_capture(partner):
                 continue
             lines = self._memory_sale_line_summary(order)
+            products = order.order_line.filtered(lambda line: not line.display_type)
             scope = mixin._memory_sale_scope(order, partner)
             source = mixin._memory_sale_source(order)
             text = "%s created for %s: %s" % (
                 order.name or "Draft order", partner.display_name,
                 ", ".join(
-                    "%s x %s" % (mixin._memory_sale_format_qty(ln["qty"]), ln["product"])
-                    for ln in lines) or "no lines")
+                    "%s x %s" % (mixin._memory_sale_format_qty(ln.product_uom_qty),
+                                 self._memory_sale_product_label(ln))
+                    for ln in products) or "no lines")
             tags = mixin._memory_sale_base_tags("sale", "customer", partner.commercial_partner_id.id) \
                 + ["stage:%s" % order.state, "via:sale.order", "res:sale.order-%s" % order.id]
             envelope = mixin._memory_sale_build(
@@ -59,6 +61,20 @@ class SaleOrder(models.Model):
                 order._memory_sale_lifecycle("confirmed")
 
     @api.model
+    def _memory_sale_line_uom(self, line):
+        return line.product_uom_id if "product_uom_id" in line._fields else line.product_uom
+
+    @api.model
+    def _memory_sale_product_label(self, line):
+        """Product name for event texts. The engine reads only the text, so a
+        unit other than the product's own, such as a pack, belongs in it."""
+        label = line.product_id.display_name or line.name or ""
+        uom = self._memory_sale_line_uom(line)
+        if line.product_id and uom and uom != line.product_id.uom_id:
+            label = "%s (%s)" % (label, uom.name)
+        return label
+
+    @api.model
     def _memory_sale_line_summary(self, order):
         lines = []
         # Sections and notes carry no product.
@@ -66,7 +82,7 @@ class SaleOrder(models.Model):
             lines.append({
                 "product": ln.product_id.display_name or ln.name or "",
                 "qty": ln.product_uom_qty,
-                "uom": (ln.product_uom_id if "product_uom_id" in ln._fields else ln.product_uom).name or "",
+                "uom": self._memory_sale_line_uom(ln).name or "",
                 "price_unit": ln.price_unit,
                 "discount": ln.discount,
                 "subtotal": ln.price_subtotal,
@@ -144,7 +160,7 @@ class SaleOrder(models.Model):
         return {
             line.id: dict(
                 {fname: line[fname] for fname in self._MEMORY_SALE_TRACKED_LINE_FIELDS},
-                product=line.product_id.display_name or line.name or "")
+                product=self._memory_sale_product_label(line))
             for line in self.order_line if not line.display_type
         }
 
