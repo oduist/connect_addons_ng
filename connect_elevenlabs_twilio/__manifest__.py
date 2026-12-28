@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect ElevenLabs for Twilio',
-    'version': '19.0.2.0.1',
+    'version': '19.0.2.0.2',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
