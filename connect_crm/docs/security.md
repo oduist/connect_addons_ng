@@ -27,7 +27,7 @@ journal telephony events into CRM. This is the group carried by the special
 | Model | Read | Create | Write | Unlink |
 |-------|:----:|:------:|:-----:|:------:|
 | `crm.lead` | ✓ | ✓ | ✓ | — |
-| `mail.alias_domain` | ✓ | — | — | — |
+| `mail.alias.domain` | ✓ | — | — | — |
 | `crm.stage` | ✓ | — | — | — |
 | `crm.team` | ✓ | — | — | — |
 
