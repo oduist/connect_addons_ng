@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import logging
+import re
 from datetime import datetime, timedelta
 
 from markupsafe import Markup
@@ -10,6 +11,8 @@ if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
 from odoo.addons.connect.models.settings import debug
+
+from .message import DLR_STATUS_MAP, FAILED_STATUSES
 
 logger = logging.getLogger(__name__)
 
@@ -157,7 +160,7 @@ class InfobipWhatsappSender(models.Model):
             ('direction', '=', 'incoming')
         ], order='create_date desc', limit=1)
         if not last_incoming:
-            debug(self, 'No inbound WhatsApp message from {} found, a template is required.'.format(recipient))
+            debug(self, 'No inbound WhatsApp message found, a template is required.')
             raise ValidationError(
                 '24 hours contact window has been expired. '
                 'Please select a message template to initiate a new contact window.'
@@ -188,14 +191,23 @@ class InfobipWhatsappSender(models.Model):
         self.ensure_one()
         if not self.number:
             raise ValidationError('WhatsApp sender has no number configured.')
+        if res_model and res_id:
+            # The note is posted with sudo(), so check the sender first.
+            self.env[res_model].browse(res_id).exists().check_access('read')
+        Message = self.env['connect.message']
+        recipient = Message._infobip_format_number(
+            Message._infobip_clean_number(recipient))
+        if not re.match(r'^\+[1-9][0-9]+$', recipient):
+            raise ValidationError(
+                'Enter the recipient number in international form, '
+                'e.g. +1234567890.')
         if template and (template.sender_id != self or template.status != 'APPROVED'):
             raise ValidationError('Select an approved template for this sender.')
         if not template:
             self._check_conversation_window(recipient)
         Settings = self.env['connect.settings']
         sender_msisdn = self.number.lstrip('+')
-        recipient_msisdn = (recipient or '').lstrip('+')
-        message_id = False
+        recipient_msisdn = recipient.lstrip('+')
         try:
             if template:
                 response = Settings._infobip_api_request(
@@ -209,28 +221,27 @@ class InfobipWhatsappSender(models.Model):
                         }],
                     })
                 messages = response.get('messages') or []
-                message_id = (messages[0].get('messageId')
-                              if messages else False)
+                result = messages[0] if messages else {}
             else:
-                response = Settings._infobip_api_request(
+                result = Settings._infobip_api_request(
                     'POST', '/whatsapp/1/message/text',
                     {
                         'from': sender_msisdn,
                         'to': recipient_msisdn,
                         'content': {'text': body or ''},
                     })
-                message_id = response.get('messageId')
         except Exception as e:
             if raise_on_error:
                 raise ValidationError(
                     'Unable to send WhatsApp message: {}'.format(e))
-            logger.error('Unable to send WhatsApp message to %s via %s: %s',
-                         recipient, self.number, e)
+            logger.error('Unable to send WhatsApp message via sender %s: %s',
+                         self.id, e)
             return False
+        message_id = result.get('messageId')
         if not message_id:
             if raise_on_error:
                 raise ValidationError('WhatsApp API did not return a message ID.')
-            logger.error('WhatsApp API did not return a message ID for recipient %s', recipient)
+            logger.error('WhatsApp API did not return a message ID.')
             return False
 
         # Create connect.message record mirroring ConnectMessage.send
@@ -248,23 +259,35 @@ class InfobipWhatsappSender(models.Model):
             'status': 'sent',
             'message_sid': message_id,
         }
+        status_info = result.get('status') or {}
+        group = (status_info.get('groupName') or '').lower()
+        if group in FAILED_STATUSES:
+            msg_vals.update({
+                'status': DLR_STATUS_MAP.get(group, group),
+                'error_code': str(status_info.get('id') or ''),
+                'error_message': status_info.get('description'),
+                'has_error': True,
+            })
         msg = self.env['connect.message'].sudo().create(msg_vals)
 
         # Post to chatter if relevant
         if res_model and res_id:
-            chatter_message = Markup(f"<div class='d-flex flex-row'>"
-                                     f"<p class='px-1'>{body}</p></div>")
+            chatter_message = Markup("<div class='d-flex flex-row'>"
+                                     "<p class='px-1'>{}</p></div>").format(body or '')
             self.chatter_post(res_model, res_id, self.env.user.partner_id.id, chatter_message)
         return msg
 
+    @api.private
     def chatter_post(self, res_model, res_id, author, body):
         try:
-            mt_note = self.env.ref('mail.mt_note').id
-            obj = self.env[res_model].browse(res_id)
-            if hasattr(obj, 'message_post'):
-                chatter = obj.sudo().with_context(mail_create_nosubscribe=True).message_post(
+            # A failed note must not lose the message that was already sent.
+            with self.env.cr.savepoint():
+                obj = self.env[res_model].sudo().browse(res_id).exists()
+                if not obj or not hasattr(obj, 'message_post'):
+                    return
+                chatter = obj.with_context(mail_create_nosubscribe=True).message_post(
                     body=body,
-                    subtype_id=mt_note,
+                    subtype_id=self.env.ref('mail.mt_note').id,
                     message_type='WhatsApp',
                     author_id=author,
                 )

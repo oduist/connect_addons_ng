@@ -32,7 +32,13 @@ class InfobipWhatsappComposer(models.TransientModel):
         res_model = ctx.get('active_model') or ctx.get('default_res_model')
         res_id = ctx.get('active_id') or ctx.get('default_res_id')
         vals.update({'res_model': res_model, 'res_id': res_id})
-        sender = self.env['connect.infobip.whatsapp_sender'].get_default_sender(self.env.user)
+        Sender = self.env['connect.infobip.whatsapp_sender']
+        # A reply must leave from the number the customer wrote to.
+        sender = Sender.search([
+            ('number', '=', ctx['infobip_reply_number']),
+            ('no_sync', '=', False),
+        ], limit=1) if ctx.get('infobip_reply_number') else Sender
+        sender = sender or Sender.get_default_sender(self.env.user)
         if sender:
             vals['whatsapp_sender_id'] = sender.id
         phone = ctx.get('default_phone')
@@ -62,9 +68,10 @@ class InfobipWhatsappComposer(models.TransientModel):
         if not template_body:
             return False
         try:
-            mapping = json.loads(variables_json) if variables_json else {}
-        except Exception:
-            mapping = {}
+            mapping = self.env[
+                'connect.infobip.whatsapp_template']._variable_mapping(variables_json)
+        except ValidationError:
+            return template_body
 
         def repl(match):
             key = match.group(1).strip()
@@ -88,12 +95,10 @@ class InfobipWhatsappComposer(models.TransientModel):
                         parsed = None
                 except Exception:
                     parsed = None
-            if parsed is None:
-                parsed = self._extract_template_variables(self.template_id.body)
-            try:
-                self.template_variables = json.dumps(parsed) if parsed is not None else False
-            except Exception:
-                self.template_variables = str(parsed)
+            # Show every placeholder, including those without a saved default.
+            parsed = {**self._extract_template_variables(self.template_id.body),
+                      **(parsed or {})}
+            self.template_variables = json.dumps(parsed)
             self.body = self._render_preview(self.template_id.body, self.template_variables)
         else:
             self.template_variables = False
@@ -114,9 +119,12 @@ class InfobipWhatsappComposer(models.TransientModel):
         body_to_send = self.body
         if self.template_id:
             kwargs['template'] = self.template_id
-            json_text = (self.template_variables or '').strip() \
-                or (self.template_id.variables or '').strip()
-            kwargs['template_variables'] = self.template_id._ordered_variable_values(json_text)
+            json_text = (self.template_variables or '').strip()
+            values = self.template_id._ordered_variable_values(json_text)
+            if any(value is None or not str(value).strip() for value in values):
+                raise ValidationError(
+                    'Fill in all template variables before sending.')
+            kwargs['template_variables'] = values
             body_to_send = self._render_preview(self.template_id.body, json_text)
         self.whatsapp_sender_id.send_whatsapp(
             recipient=self.phone,
