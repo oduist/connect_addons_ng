@@ -188,6 +188,20 @@ class TestOutbound(TransactionCase):
         self.assertEqual(rec.partner, self.partner)
         self.assertEqual(self.campaign.state, 'done')
 
+    def test_attention_campaign_stays_active_and_can_resume(self):
+        self.campaign.action_preview()
+        self.campaign.write({'state': 'active', 'remote_uid': 'c3'})
+        self.env['connect.settings'].sudo()._elevenlabs_owned('campaign', 'c3', add=True)
+        held = {'campaign_id': 'c3', 'agent_id': self.agent.agent_uid, 'status': 'attention'}
+        self.client.request.return_value = held
+        self.client.pages.return_value = []
+        # Unaffected calls go ahead, so the campaign must not look paused.
+        self.campaign.action_refresh()
+        self.assertEqual((self.campaign.state, self.campaign.remote_status), ('active', 'attention'))
+        self.client.request.side_effect = [held, self.sender, dict(held, status='active')]
+        self.campaign.action_resume()
+        self.assertEqual((self.campaign.state, self.campaign.remote_status), ('active', 'active'))
+
     def test_channels_and_contact_permissions(self):
         reader = new_test_user(self.env, login='el_outbound_reader', groups='connect.group_user')
         with self.assertRaises(AccessError):

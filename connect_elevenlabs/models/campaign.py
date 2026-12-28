@@ -307,9 +307,10 @@ class Campaign(models.Model):
         return notice('Edit the schedule and review it again.')
 
     def _status(self, result):
+        # An attention item holds back some calls. The others still go ahead.
         state = {
             'active': 'active', 'draft': 'active', 'pending': 'active', 'in_progress': 'active',
-            'paused': 'paused', 'attention': 'paused', 'stopping': 'stopped', 'stopped': 'stopped',
+            'attention': 'active', 'paused': 'paused', 'stopping': 'stopped', 'stopped': 'stopped',
             'cancelled': 'stopped', 'completed': 'done', 'failed': 'failed',
         }.get(result.get('status'), 'active')
         self.sudo().write({'remote_status': result.get('status'), 'state': state,
