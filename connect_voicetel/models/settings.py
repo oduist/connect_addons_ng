@@ -305,19 +305,23 @@ class Settings(models.Model):
         record_status_url = self.voicetel_webhook_url(
             "voicetel/webhook/recordingstatus")
         debug(self, 'Originate destination VoiceML: {}'.format(voiceml))
-        channel = client.calls.create(CreateCallRequest(
-            To=to,
-            From=callerId,
-            Twiml=voiceml,
-            StatusCallback=status_url,
-            Record=record,
-            RecordingChannels="dual",
-            RecordingStatusCallback=record_status_url,
-            RecordingStatusCallbackEvent=["completed"],
-            # VoiceML can send "initiated" before this transaction commits,
-            # creating a second channel. Seed that state from the REST result.
-            StatusCallbackEvent=["answered", "completed"],
-        ))
+        try:
+            channel = client.calls.create(CreateCallRequest(
+                To=to,
+                From=callerId,
+                Twiml=voiceml,
+                StatusCallback=status_url,
+                Record=record,
+                RecordingChannels="dual",
+                RecordingStatusCallback=record_status_url,
+                RecordingStatusCallbackEvent=["completed"],
+                # VoiceML can send "initiated" before this transaction commits,
+                # creating a second channel. Seed that state from the REST result.
+                StatusCallbackEvent=["answered", "completed"],
+            ))
+        except ApiError as e:
+            raise ValidationError('VoiceTel did not confirm the call: {}'.format(
+                format_connect_response(e))) from e
         self._voicetel_hold_webhooks(channel.sid)
         leg = self.env["connect.channel"].sudo().create(
             {
