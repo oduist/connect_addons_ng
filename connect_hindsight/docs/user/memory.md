@@ -17,7 +17,8 @@ from.
 On the customer form, click **Customer summary**. Connect asks the memory engine
 for a concise summary of everything it knows about that customer. The answer
 arrives asynchronously — it appears as an **Inbox** entry (Connect → Hindsight →
-Inbox) once the engine responds, with the readable summary text.
+Inbox) once the engine responds, with the readable summary text. If the
+entry says the memory service could not answer, try again later.
 
 ## Load past correspondence
 
@@ -25,7 +26,7 @@ New emails and messages are remembered automatically. To also pull in a
 customer's **older** correspondence, click **Load correspondence to memory** on
 their form. Connect queues their past emails and chatter messages; you'll get a
 short notice of how many were newly added. Running it again is safe — already
-remembered items are skipped.
+remembered items are skipped. Messages you have no access to are skipped too.
 
 !!! note
     Only real correspondence with an **external** contact is captured — internal

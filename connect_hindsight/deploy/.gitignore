@@ -1,4 +1,5 @@
 # Never commit real secrets / local artifacts
 .env
+docker-compose.override.yml
 __pycache__/
 *.pyc
