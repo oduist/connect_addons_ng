@@ -133,18 +133,18 @@ class Recording(models.Model):
         if (not data['duration'] and channel
                 and channel.status in ('busy', 'failed', 'no-answer', 'canceled')):
             return True
-        called_user = (
-            channel.search(
-                [
-                    '|',
-                    ('sid', '=', params['CallSid']),
-                    ('parent_channel', '=', channel.id),
-                    ('called_user', '!=', False),
-                ],
-                limit=1,
-            ).called_user
-        )
         if channel:
+            legs = channel.search([
+                '|',
+                ('id', '=', channel.id),
+                ('parent_channel', '=', channel.id),
+                ('called_user', '!=', False),
+            ])
+            # A ring group dials several colleagues: the one who answered owns
+            # the recording and may open it.
+            called_user = (legs.filtered(
+                lambda leg: leg.parent_channel == channel
+                and leg.status in ('in-progress', 'completed'))[:1] or legs[:1]).called_user
             call = channel.call
             data['channel'] = channel.id
             data['call'] = call.id
