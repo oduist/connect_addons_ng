@@ -42,7 +42,8 @@ class ElevenLabsAgent(models.Model):
     @api.model
     def _manager_extension(self, user):
         extension = user.connect_user[:1].twilio_exten
-        return extension.number if extension.is_published else False
+        # The transfer tool accepts digits only.
+        return extension.number if extension.is_published and (extension.number or "").isdigit() else False
 
     @api.model
     def _published_directory(self):
@@ -89,6 +90,14 @@ class ElevenLabsAgent(models.Model):
         if not identifier:
             response = VoiceResponse()
             response.say("ElevenLabs agent is not configured.")
+            return response
+        if request and not call_sid:
+            # Click-to-call renders the extension before Twilio creates the phone leg.
+            # Twilio requests the route again with the call ID once the leg is answered.
+            settings = self.env["connect.settings"].sudo()
+            response = VoiceResponse()
+            response.redirect(urljoin(settings.get_param("api_url"), "connect_elevenlabs/agent_call/{}#e={}".format(
+                self.id, settings.get_param("twilio_edge"))), method="POST")
             return response
         if self.twilio_ingress == "register":
             if not call_ref:
