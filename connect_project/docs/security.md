@@ -12,7 +12,8 @@ and adds two access rules of its own.
 | **Connect Webhook** | `connect.group_webhook` | Identity used by the public webhook controllers that ingest provider events |
 
 The task and project links (`connect.call.task`, `connect.call.project`) are fields
-on `connect.call`, so they inherit the call's own access rules.
+on `connect.call`, so they inherit the call's own access rules. A user can link only a
+task or project they can read, but can unlink any task or project from their own calls.
 
 ## Webhook access grants
 
