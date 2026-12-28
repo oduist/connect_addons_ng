@@ -57,8 +57,9 @@ Go to **Connect → FreeSWITCH → AI Agents**, create an agent, and configure:
   delete recordings after transcription, the audio is removed once the
   transcript and summary are saved.
 
-Use the **Extension** button to assign a unique extension number. A DID may then
-route to that extension using the normal Connect routing controls.
+Use the **Extension** button to assign a unique extension number. A phone number
+cannot point to an agent directly. Route it to a call flow with a menu choice for
+that extension, or to a queue that uses the extension as its fallback.
 
 ## Verification
 
@@ -66,6 +67,9 @@ Call the extension and confirm the greeting is heard. Speak over a long agent
 reply: playback should stop immediately (`killAudio`) and the caller's new turn
 should be processed. Ask for a human and verify the configured extension rings.
 After hangup, open the call in Connect and verify summary and transcript.
+
+Keep `LOG_LEVEL` in the sidecar at `INFO` for normal use. `DEBUG` writes agent
+prompts and caller conversations to the container log.
 
 Check these logs when diagnosing failures:
 
