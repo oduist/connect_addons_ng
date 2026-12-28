@@ -15,6 +15,12 @@ The employee link (`connect.call.employee`) is a field on `connect.call`, so it
 inherits the call's own access rules — a Connect User can read it and a Connect
 Administrator can change or unlink it.
 
+## Employee fields
+
+The **Calls** count on an employee requires both HR access and the Connect User
+group. The normalized phone fields require HR access. Other users can still read
+the public employee profile.
+
 ## Webhook access grant
 
 The module grants the webhook identity **read-only** access to `hr.employee`:
@@ -27,6 +33,6 @@ The module grants the webhook identity **read-only** access to `hr.employee`:
     `process_call_event()` only sets `call.employee`, a field on `connect.call`
     that the webhook user can already write through core security. The lookup is a
     plain search and never creates or writes an employee. Summary posting runs with
-    elevated rights, and the **Unlink** action runs as the interactive Connect user,
+    elevated rights, and the **Unlink** action runs as the Connect administrator,
     not the webhook user. So the webhook identity never needs more than read access
     to `hr.employee`.
