@@ -16,6 +16,7 @@ Normalized events POSTed to Odoo ``/3cx/webhook/events``:
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import time
@@ -51,6 +52,9 @@ class CallControlHandler:
         self.registry = registry
         self.forwarded_count = 0
         self.dropped_count = 0
+        # The WS loop and the reconciler both handle events. A Remove must
+        # not overtake an Upsert that is still fetching its entity.
+        self._lock = asyncio.Lock()
 
     async def handle_message(self, message: dict) -> None:
         """Process one decoded WS message."""
@@ -66,9 +70,11 @@ class CallControlHandler:
         entity = "/" + entity.lstrip("/")
         dn, pid = parsed
         if event_type == EVENT_UPSERT:
-            await self._on_upsert(entity, dn, pid)
+            async with self._lock:
+                await self._on_upsert(entity, dn, pid)
         elif event_type == EVENT_REMOVE:
-            self._on_remove(entity, dn, pid)
+            async with self._lock:
+                self._on_remove(entity, dn, pid)
         else:
             self.dropped_count += 1
 

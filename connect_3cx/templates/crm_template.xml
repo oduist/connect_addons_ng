@@ -8,8 +8,10 @@
      targets 3CX V20; the RecordingUrl / Transcription / Summary /
      Sentiment variables do not exist on older releases.
      ====================================================================== -->
-<Crm Country="Global" Name="Odoo Connect" Version="1" SupportsEmojis="true">
-  <Number Prefix="Plus" MaxLength="[MaxLength]"/>
+<Crm Country="Global" Name="Odoo Connect" Version="2" SupportsEmojis="true" SupportsTranscription="true">
+  <!-- MaxLength stays empty: [MaxLength] cuts the number to the digits set in
+       the 3CX contact options, and Odoo could not match or record it. -->
+  <Number Prefix="Plus" MaxLength=""/>
   <Connection MaxConcurrentRequests="2"/>
   <Parameters>
     <Parameter Name="OdooUrl" Type="String" Parent="General Configuration" Editor="String" Title="Odoo URL:" Validation="" Default="$odoo_url" ListValues="" RequestUrl="" RequestUrlParameters="" ResponseScenario="" />
