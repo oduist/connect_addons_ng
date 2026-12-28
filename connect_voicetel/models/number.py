@@ -4,8 +4,9 @@ import logging
 from odoo import fields, models, api
 from odoo.exceptions import ValidationError
 
+from odoo.addons.connect import compat
 from odoo.addons.connect.models.settings import debug
-from .settings import format_connect_response
+from .settings import format_connect_response, system_only
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +27,7 @@ class Number(models.Model):
     callflow = fields.Many2one('connect.voicetel.callflow', ondelete='set null')
     user = fields.Many2one('connect.user', ondelete='set null')
     is_ignored = fields.Boolean('Ignored')
-    sid = fields.Char()
+    sid = fields.Char(copy=False)
     voice_url = fields.Char(
         compute='_get_voicetel_urls', compute_sudo=True
     )
@@ -73,10 +74,15 @@ class Number(models.Model):
             client.incoming_phone_numbers.update(
                 self.sid,
                 voice_url=self.voice_url,
+                voice_method='POST',
                 voice_fallback_url=self.voice_fallback_url,
+                voice_fallback_method='POST',
                 sms_url=self.message_url,
+                sms_method='POST',
                 sms_fallback_url=self.message_fallback_url,
+                sms_fallback_method='POST',
                 status_callback=self.voice_status_url,
+                status_callback_method='POST',
             )
             debug(
                 self,
@@ -87,27 +93,44 @@ class Number(models.Model):
             raise ValidationError(format_connect_response(str(e)))
 
     def write(self, vals):
+        if 'phone_number' in vals and any(
+                rec.sid and rec.phone_number != vals['phone_number'] for rec in self):
+            # The SID identifies this exact number: calls to it would no
+            # longer find their route.
+            raise ValidationError(
+                'The phone number of a synced number cannot be changed!')
         if 'destination' in vals:
+            vals = dict(vals)
             for field in ['user', 'callflow', 'voiceml']:
                 if field != vals['destination']:
                     vals.update({field: None})
         res = super().write(vals)
-        if not self.env["connect.settings"].get_param(
-            "voicetel_auto_sync"
-        ):
+        if (self.env.context.get('skip_voicetel_sync')
+                or not self.env["connect.settings"].get_param("voicetel_auto_sync")):
             return res
-        client = self.env['connect.settings'].get_voicetel_client()
-        for rec in self:
-            if not self.env.context.get('skip_voicetel_sync'):
+        # A number without a SID exists only in Odoo.
+        linked = self.filtered('sid')
+        if linked:
+            client = self.env['connect.settings'].get_voicetel_client()
+            for rec in linked:
                 rec.update_voicetel_number(client)
         return res
 
     @api.model
     def sync(self):
+        # Reachable over RPC, while the API key is read with sudo.
+        compat.check_access(self, 'write')
         client = self.env['connect.settings'].get_voicetel_client()
-        numbers = client.incoming_phone_numbers.iter()
+        # Finish pagination before updating webhooks or reconciling local SIDs.
+        numbers = list(client.incoming_phone_numbers.iter())
         for number in numbers:
-            rec = self.search([('sid', '=', number.sid)])
+            rec = self.search([('sid', '=', number.sid)], limit=1)
+            if not rec:
+                # Adopt a number entered by hand together with its route.
+                rec = self.search([
+                    ('phone_number', '=', number.phone_number),
+                    ('sid', '=', False)], limit=1)
+                rec.with_context(skip_voicetel_sync=True).write({'sid': number.sid})
             if not rec:
                 rec = self.create(
                     {
@@ -146,6 +169,7 @@ class Number(models.Model):
                 message=user_message,
             )
 
+    @system_only
     def render(self, request=None, params=None):
         request = dict(request or {})
         params = dict(params or {})
@@ -159,6 +183,7 @@ class Number(models.Model):
         else:
             return '<Response><Say>Number not configured. Goodbye!</Say></Response>'
 
+    @system_only
     @api.model
     def route_call(self, request, params=None):
         params = dict(params or {})

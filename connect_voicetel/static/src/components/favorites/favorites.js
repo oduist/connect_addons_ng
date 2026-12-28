@@ -5,6 +5,7 @@ const { Component } = owl;
 const { useState } = owl.hooks;
 const { onWillStart } = owl.hooks;
 import {user} from "@connect/utils/client"
+import {shownNumber} from "@connect_voicetel/js/utils"
 
 const uid = user.userId
 
@@ -12,6 +13,7 @@ export class Favorites extends Component {
     static template = 'connect_voicetel.favorites'
     static props = {
         bus: Object,
+        isMasked: {type: Boolean, optional: true},
     }
 
     constructor() {
@@ -42,9 +44,15 @@ export class Favorites extends Component {
             "phone_number",
         ]
 
-        this.orm.searchRead("connect.favorite", [], fields, {limit: 30}).then((records) => {
+        this.orm.searchRead("connect.favorite", [], fields).then((records) => {
             this.state.favorites = records
         })
+    }
+
+    /** A colleague's extension stays readable, as on the call screen. */
+    shownNumber(favorite) {
+        const isColleague = favorite.user && !favorite.partner
+        return shownNumber(favorite.phone_number, this.props.isMasked && !isColleague)
     }
 
     _onClickContactCall(phone_number) {

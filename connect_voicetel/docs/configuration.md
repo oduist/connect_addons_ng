@@ -29,7 +29,7 @@ VoiceTel fields of the shared Connect settings record.
 | Field | Description |
 |-------|-------------|
 | **Account SID** | The `AC…` identifier of the VoiceML account. |
-| **API Key** | The per-account API key issued by VoiceTel. It is the HTTP Basic password for the REST API **and** the key VoiceML signs its webhooks with. Stored masked; shown once at issue time on the VoiceTel side. |
+| **API Key** | The per-account API key issued by VoiceTel. It is the HTTP Basic password for the REST API **and** the key VoiceML signs its webhooks with. Stored masked. Clear the field and save to remove the key. Shown once at issue time on the VoiceTel side. |
 | **API Host** | Hostname of the VoiceML REST API, `voiceml.voicetel.com` by default. Change it only for a dedicated or self-hosted VoiceML deployment. |
 
 Press **SYNC VOICETEL ACCOUNT** after saving. The sync:
@@ -37,12 +37,19 @@ Press **SYNC VOICETEL ACCOUNT** after saving. The sync:
 1. mirrors every VoiceML app as an Application on the account;
 2. creates the SIP domains defined in Odoo on the account (credential list
    and registration/call mappings included) and updates existing ones;
-3. imports the account's phone numbers and points their voice and SMS
-   webhooks at Odoo;
+3. imports the account's phone numbers and sets the voice, SMS, fallback
+   and status webhooks on non-ignored numbers to use **POST**;
 4. imports owned numbers and verified caller IDs as outgoing caller IDs.
 
 Records that exist only on the VoiceML account (domains, applications) are
-never imported; numbers removed from the account are removed in Odoo.
+never imported. Repeating the sync keeps the routing of existing numbers.
+When numbers or verified caller IDs disappear from VoiceML, sync removes
+their local entries only. Caller IDs awaiting verification without a
+VoiceML SID stay in Odoo.
+
+After upgrading, check the **API URL** and run the sync again to correct
+existing GET webhooks. Reload any open Odoo browser tabs to register the
+phone with the updated WebRTC settings.
 
 !!! warning "Set the API URL first"
     The sync writes webhook URLs built from the Connect **API URL**. A sync

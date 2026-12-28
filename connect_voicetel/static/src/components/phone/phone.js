@@ -1,18 +1,19 @@
 /** @odoo-module **/
 "use strict"
+import {_t} from "@web/core/l10n/translation"
 import { loadAssets } from "@web/core/assets";
 const loadJS = url => loadAssets({jsLibs: [url]});
 import {useService} from "@web/core/utils/hooks"
+import {sprintf} from "@web/core/utils/strings"
 import {Calls} from "@connect/components/calls/calls"
 import {Favorites} from "@connect_voicetel/components/favorites/favorites"
 import {Contacts} from "@connect_voicetel/components/contacts/contacts"
-import {browser, dialTone, setFocus, maskNumber} from "@connect_voicetel/js/utils"
+import {browser, cleanDialled, dialTone, setFocus, shownNumber} from "@connect_voicetel/js/utils"
 const { Component } = owl;
 const { useState } = owl.hooks;
 const { useRef } = owl.hooks;
 const { onWillStart } = owl.hooks;
 const { onMounted } = owl.hooks;
-const { markup } = owl;
 import {debounce as useDebounced} from "@web/core/utils/timing"
 import {user} from "@connect/utils/client"
 
@@ -50,9 +51,10 @@ export class Phone extends Component {
             accepted: 'accepted',
             ended: 'ended'
         }
-        this.title = 'Phone'
+        this.title = _t('Phone')
         this.state = useState({
             isActive: true,
+            registered: false,
             isDisplay: false,
             isDisplayLastState: false,
             isMicrophoneMute: false,
@@ -103,7 +105,6 @@ export class Phone extends Component {
             phone_realm: '',
             sip_auth_user: ''
         }
-        this.sipRegistered = false
         this.lastActiveTab = this.tabs.phone
         this.session = null
         this.userAgent = null
@@ -124,12 +125,13 @@ export class Phone extends Component {
         this.phoneRoot = useRef("phone-root")
         this.phoneHeader = useRef("phone-header")
         // BroadcastChannel
-        this.bc = new BroadcastChannel("phone")
+        this.bc = new BroadcastChannel("connect_voicetel.phone")
         this.contactSearch = 'all'
         this.id = Math.floor(Math.random() * 1000000);
         this.windows = [this.id]
         this.sipSessions = []
         this.supressBroadcastChannel = false
+        this.answeredElsewhere = null
         this.browser = navigator.userAgent.includes("Firefox") ? browser.firefox : browser.chrome
     }
 
@@ -138,8 +140,10 @@ export class Phone extends Component {
         this.orm = useService('orm')
         this.action = useService('action')
         this.notification = useService("notification")
-        this.debounceEnterPhoneNumber = useDebounced(async (ev) => {
-            this._onEnterPhoneNumber(ev)
+        this.searchContacts = useDebounced((searchQuery) => {
+            if (this.state.inCall || this.state.phoneNumber !== searchQuery) return
+            this.bus.trigger('busContactSetState', {isContact: true})
+            this.bus.trigger('busContactSearchQuery', {searchQuery})
         }, 400)
 
         this.notify = (message, {title = 'Phone', sticky = null, type = 'info'}) => {
@@ -149,6 +153,10 @@ export class Phone extends Component {
             if (this.call_popup_is_enabled) {
                 this.notification.add(message, {title, sticky, type})
             }
+        }
+        // A refused action needs an answer even when call popups are off.
+        this.warn = (message) => {
+            this.notification.add(message, {title: 'Phone', type: 'warning'})
         }
 
         onWillStart(async () => {
@@ -175,7 +183,8 @@ export class Phone extends Component {
             const {user_config, phone_config} = await this.orm.call('res.users', 'get_voicetel_sip_user_config', [uid])
             this.call_popup_is_enabled = phone_config.call_popup_is_enabled
             this.call_popup_is_sticky = phone_config.call_popup_is_sticky
-            this.phone_ring_volume = phone_config.phone_ring_volume
+            // Media volume throws outside 0..1, which would stop the phone from mounting.
+            this.phone_ring_volume = Math.min(100, Math.max(0, phone_config.phone_ring_volume || 0))
             this.isMaskCallNumber = phone_config.mask_call_number
 
             if (user_config) {
@@ -187,14 +196,10 @@ export class Phone extends Component {
             const phone_pbx_configs = await this.orm.call("connect.settings", "voicetel_get_phone_settings")
             // VoiceML has no DTMF transfer feature codes: absent values keep
             // the phone on SIP REFER (guarded below).
-            if (phone_pbx_configs['attended_transfer_sequence'] !== undefined) {
-                this.attended_transfer_sequence = phone_pbx_configs['attended_transfer_sequence']
-            }
-            if (phone_pbx_configs['disconnect_call_sequence'] !== undefined) {
-                this.disconnect_call_sequence = phone_pbx_configs['disconnect_call_sequence']
-            }
+            this.attended_transfer_sequence = phone_pbx_configs['attended_transfer_sequence'] || ''
+            this.disconnect_call_sequence = phone_pbx_configs['disconnect_call_sequence'] || ''
             this.trace_sip = phone_pbx_configs['trace_sip'] || false
-            this.contactSearch = phone_pbx_configs['transfer_contact_search']
+            this.contactSearch = phone_pbx_configs['transfer_contact_search'] || 'all'
             Object.assign(this.phone_configs, phone_pbx_configs.user_agent)
 
             this.dialPlayer = document.createElement("audio")
@@ -221,19 +226,15 @@ export class Phone extends Component {
                 }
             })
 
-            window.addEventListener("unload", (event) => {
-                if (this.session) {
-                    const params = {id: this.id, action: 'pop'}
-                    this.bc.postMessage({event: 'bcSipSession', params})
-                    this.bc.postMessage({event: "bcCloseTab", params: {id: this.id}})
-                    this.session.terminate()
-                }
+            window.addEventListener("pagehide", () => this._leaveTab())
+            window.addEventListener("pageshow", (event) => {
+                if (event.persisted) this._rejoinTabs()
             })
         })
 
         onMounted(() => {
-            for (let key in this.phone_configs) {
-                if (key !== 'sip_auth_user' && !this.phone_configs[key]) {
+            for (const key in this.phone_configs) {
+                if (!['sip_auth_user', 'phone_stun_server'].includes(key) && !this.phone_configs[key]) {
                     console.error(`Missing config: "${key}" for Phone!`)
                     this.state.isActive = false
                 }
@@ -242,6 +243,7 @@ export class Phone extends Component {
 
             const phoneRoot = this.phoneRoot.el
             this.phoneHeader.el.addEventListener("mousedown", function (e) {
+                if (e.target.closest(".o_header_close")) return
                 self.isDown = true
                 self.offset = [
                     phoneRoot.offsetLeft - e.clientX,
@@ -265,11 +267,8 @@ export class Phone extends Component {
                     const cx = document.documentElement.clientWidth
                     const cy = document.documentElement.clientHeight
 
-                    let left = px < 10 ? 0 : px
-                    left = left + 310 > cx ? cx - 300 : left
-                    let top = py < 10 ? 0 : py
-                    top = top + 530 > cy ? cy - 520 : top
-
+                    const left = Math.max(0, Math.min(px, cx - phoneRoot.offsetWidth))
+                    const top = Math.max(0, Math.min(py, cy - phoneRoot.offsetHeight))
                     phoneRoot.style.left = left + "px"
                     phoneRoot.style.top = top + "px"
                 }
@@ -278,6 +277,10 @@ export class Phone extends Component {
             const self = this
             this.bc.onmessage = ({data: {event, params}}) => {
                 // console.log('bc.onMessage', {event, params})
+                const rememberOwner = () => {
+                    // A tab opened during a call missed the original 'push'.
+                    if (params.id && !self.sipSessions.includes(params.id)) self.sipSessions.push(params.id)
+                }
                 const localStartCall = () => {
                     if (self.session) return
                     // console.log('bcStartCall -> ... INIT')
@@ -294,32 +297,35 @@ export class Phone extends Component {
                     if (!self.session && !self.state.inIncoming) {
                         self.state.isDisplayLastState = self.state.isDisplay
                     }
+                    if (!self.session) rememberOwner()
                     localStartCall()
                     if (self.id === self.windows.at(-1) && !self.session) {
-                        const ringParams = {id: self.sipSessions[0]}
+                        const ringParams = {id: params.id}
                         self.bc.postMessage({event: "bcRing", params: ringParams})
+                    } else if (self.id === self.windows.at(-1)) {
+                        self.bc.postMessage({event: "bcRinging"})
                     }
                 } else if (event === 'bcAnswerCall') {
                     // console.log('bcAnswerCall', params)
+                    self._stopRinging()
                     if (self.session && params.id === self.id) {
-                        self.session.answer()
+                        self.session.answer({pcConfig: self.pcConfig})
                     }
-                    localStartCall()
-                    self.state.inIncoming = false
-                    self.state.phone_status = self.status.accepted
-                    if (self.session) {
-                        setTimeout(() => {
-                            localStartCall()
-                            self.state.inIncoming = false
-                            self.state.phone_status = self.status.accepted
-                        }, 500)
+                    if (!self.session) {
+                        self._mirrorAnsweredCall(params)
+                    } else {
+                        self.state.inIncoming = false
+                        self.state.phone_status = self.status.accepted
+                        // The platform cancels this tab's leg once the other answer goes through.
+                        if (params.id !== self.id) self.answeredElsewhere = params
                     }
 
                 } else if (event === "bcEndCall") {
                     // console.log("bcEndCall")
+                    self.answeredElsewhere = null
                     if (self.session) {
                         self.supressBroadcastChannel = true
-                        self.session.terminate()
+                        self._terminate(self.session)
                     }
                     self.state.phone_status = self.status.ended
                     self.endCall().then()
@@ -336,7 +342,9 @@ export class Phone extends Component {
                     if (index > -1) {
                         self.windows.splice(index, 1)
                         if (self.id === self.windows.at(-1)) {
-                            self.userAgent.register()
+                            self.userAgent?.register()
+                            // The closed tab was the one playing the ringtone.
+                            if (self.session && self.state.inIncoming) self._play(self.incomingPlayer)
                         }
                     }
                 } else if (event === 'bcDtmf') {
@@ -346,20 +354,12 @@ export class Phone extends Component {
                     }
                 } else if (event === 'bcTransfer') {
                     // console.log('bcTransfer', params)
-                    if (self.session) {
-                        self.session.refer(params.phoneNumber)
-                    }
+                    if (self.session) self._refer(params.phoneNumber)
                 } else if (event === 'bcForward') {
                     // console.log('bcForward', params)
-                    this.state.isCallForwarded = true
+                    self.state.isCallForwarded = true
                     if (self.session) {
-                        if (this.attended_transfer_sequence) {
-                            this.session.sendDTMF(`${this.attended_transfer_sequence}${params.phoneNumber}#`)
-                        } else {
-                            // VoiceML has no attended-transfer feature code: a
-                            // forward is a blind transfer through SIP REFER.
-                            self.session.refer(params.phoneNumber)
-                        }
+                        self.session.sendDTMF(`${self.attended_transfer_sequence}${params.phoneNumber}#`)
                     }
                 } else if (event === 'bcMicrophoneMute') {
                     // console.log('bcMicrophoneMute')
@@ -383,11 +383,15 @@ export class Phone extends Component {
                     }
                 } else if (event === 'bcSync') {
                     // console.log('bcSync', params)
-                    if (self.state.inCall === false) {
+                    if (self.state.inCall === false && !self.session) {
                         self.state.callerId = params.callerId
                         self.state.isPartner = params.isPartner
                         self.state.inCall = true
+                        self.state.inIncoming = Boolean(params.inIncoming)
                         self.state.phone_status = params.phoneStatus
+                        self.state.isMicrophoneMute = Boolean(params.isMicrophoneMute)
+                        self.state.isCallForwarded = Boolean(params.isCallForwarded)
+                        rememberOwner()
                         self.startCall()
                     }
                 } else if (event === 'bcSipSession') {
@@ -398,17 +402,35 @@ export class Phone extends Component {
                     } else if (action === 'clear') {
                         self.sipSessions = []
                     } else if (action === 'pop') {
+                        if (self.answeredElsewhere?.id === params.id) {
+                            self.answeredElsewhere = null
+                            // The other answer fell through while this leg still rings.
+                            if (self.session?.isInProgress()) {
+                                self.state.phone_status = self.status.ended
+                                self.state.inIncoming = true
+                                self.startCall()
+                                if (self.id === self.windows.filter((id) => id !== params.id).at(-1)) {
+                                    self._play(self.incomingPlayer)
+                                }
+                            }
+                        }
                         const index = self.sipSessions.indexOf(params.id);
                         if (index > -1) {
                             self.sipSessions.splice(index, 1);
                         }
-                        if (self.sipSessions.length === 0) {
+                        if (self.sipSessions.length === 0 && !self.session) {
                             self.state.phone_status = self.status.ended
                             self.endCall().then()
                         }
                     }
                 } else if (event === 'bcRing') {
-                    if (params.id === self.id) self.incomingPlayer.play().catch()
+                    // A busy tab may reply after the call was answered or lost.
+                    if (params.id === self.id && self.session && self.state.inIncoming) {
+                        clearTimeout(self.ringFallback)
+                        self._play(self.incomingPlayer)
+                    }
+                } else if (event === 'bcRinging') {
+                    clearTimeout(self.ringFallback)
                 }
             }
             this.bc.postMessage({event: "bcNewTab", params: {id: this.id}})
@@ -422,12 +444,35 @@ export class Phone extends Component {
 
     async _busPhoneMakeTransfer(phoneNumber) {
         if (this.session) {
-            this.session.refer(phoneNumber)
+            this._refer(phoneNumber)
         } else {
             this.bc.postMessage({event: "bcTransfer", params: {phoneNumber}})
         }
-        this.state.phone_status = self.status.ended
-        await this.endCall()
+        // The call is still up until the other side takes it over.
+        this._onClickDialingPanel()
+    }
+
+    /** Hand the call over with a blind SIP REFER and leave it once that worked. */
+    _refer(phoneNumber) {
+        const session = this.session
+        const isCurrent = () => this.session === session && !session.isEnded()
+        const failed = () => {
+            if (isCurrent()) this.warn(_t('The call could not be forwarded!'))
+        }
+        try {
+            const sent = session.refer(phoneNumber, {
+                eventHandlers: {
+                    requestFailed: failed,
+                    failed,
+                    accepted: () => { if (isCurrent()) session.terminate() },
+                },
+            })
+            if (!sent) failed()
+        } catch (e) {
+            // JsSIP throws on a target it cannot parse.
+            console.error(e)
+            failed()
+        }
     }
 
     async _busPhoneHangUp() {
@@ -440,14 +485,11 @@ export class Phone extends Component {
     }
 
     async _busPhoneMakeForward(phoneNumber) {
+        // No attended-transfer feature code on VoiceML: blind transfer
+        // through SIP REFER, as the VoiceML desktop phone does.
+        if (!this.attended_transfer_sequence) return this._busPhoneMakeTransfer(phoneNumber)
         if (this.session) {
-            if (this.attended_transfer_sequence) {
-                this.session.sendDTMF(`${this.attended_transfer_sequence}${phoneNumber}#`)
-            } else {
-                // No attended-transfer feature code on VoiceML: blind
-                // transfer through SIP REFER, as the VoiceML desktop phone does.
-                return this._busPhoneMakeTransfer(phoneNumber)
-            }
+            this.session.sendDTMF(`${this.attended_transfer_sequence}${phoneNumber}#`)
         }
         this.bc.postMessage({event: "bcForward", params: {phoneNumber}})
         this.state.isDialingPanel = true
@@ -457,16 +499,75 @@ export class Phone extends Component {
     }
 
     async prepareCall(props) {
-        if (!this.state.inCall) {
-            if (!this.sipRegistered) {
-                this.notify('Not registered to the SIP server!', {title: 'Phone', sticky: false})
-                return
-            }
-            this.state.isContactList = false
-            this.state.callPhoneNumber = props.phone
-            await this.searchPartner(props.phone)
-            this.makeCall(props)
+        // The lookup below is asynchronous: a second click must not dial twice.
+        if (this.state.inCall || this.session || this.isPreparingCall) return
+        const phone = this.dialNumber(props.phone)
+        if (!phone) {
+            this.warn('The phone call has no number!')
+            return
         }
+        if (!this.state.registered) {
+            this.warn('Not registered to the SIP server!')
+            return
+        }
+        this.isPreparingCall = true
+        try {
+            this.state.isContactList = false
+            this.state.callPhoneNumber = phone
+            // An incoming call may take the line during the lookup.
+            const isFree = () => !this.state.inCall && !this.session
+            await this.searchPartner(phone, isFree)
+            if (!isFree()) return
+            this.makeCall({...props, phone})
+        } finally {
+            this.isPreparingCall = false
+        }
+    }
+
+    /** Drop the formatting of a written number; leave SIP user names alone. */
+    dialNumber(phone) {
+        return cleanDialled(phone)
+    }
+
+    /** Browsers reject play() without a user gesture or when paused early. */
+    _play(player) {
+        player.play()?.catch((error) => console.error(`Failed to play local media: ${error.message}`))
+    }
+
+    _stopRinging() {
+        clearTimeout(this.ringFallback)
+        this.incomingPlayer.pause()
+        this.incomingPlayer.currentTime = 0
+    }
+
+    /** End the call. A ringing one is refused as busy: JsSIP's own 480 reads as no answer. */
+    _terminate(session) {
+        if (session.direction === 'incoming' && session.isInProgress()) {
+            session.terminate({status_code: 486, reason_phrase: 'Busy Here'})
+        } else {
+            session.terminate()
+        }
+    }
+
+    /** Tell the other tabs, even when idle: the last open one takes the calls. */
+    _leaveTab() {
+        if (this.session) {
+            this.bc.postMessage({event: 'bcSipSession', params: {id: this.id, action: 'pop'}})
+        }
+        this.bc.postMessage({event: "bcCloseTab", params: {id: this.id}})
+        if (this.session) this.session.terminate()
+    }
+
+    _rejoinTabs() {
+        this.windows = [this.id]
+        this.bc.postMessage({event: "bcNewTab", params: {id: this.id}})
+        this.userAgent?.register()
+    }
+
+    /** The phone field calls the desk phone while this phone is offline. */
+    _setRegistered(registered) {
+        this.state.registered = registered
+        this.bus.phoneRegistered = registered
     }
 
     async setCallStatus(status) {
@@ -477,6 +578,11 @@ export class Phone extends Component {
     initUserAgent() {
         const self = this
         if (!self.state.isActive) {
+            return
+        }
+        if (!navigator.mediaDevices?.getUserMedia) {
+            this.state.isActive = false
+            this.warn('Microphone access is unavailable. Open Odoo over HTTPS in a WebRTC browser.')
             return
         }
 
@@ -499,16 +605,22 @@ export class Phone extends Component {
             return
         }
         self.socket.via_transport = phone_sip_protocol
+        const stun = (phone_stun_server || '').trim()
+        self.pcConfig = {iceServers: []}
+        if (stun) {
+            self.pcConfig.iceServers.push({urls: /^stuns?:/i.test(stun) ? stun : `stun:${stun}`})
+        }
         self.configuration = {
             sockets: [self.socket],
             realm: phone_realm,
             display_name: sip_user,
             uri: `sip:${sip_user}@${phone_sip_proxy}`,
             password: sip_password,
-            contact_uri: `sip:${sip_user}@${phone_sip_proxy}`,
+            // The registrar uses the Contact transport to select WebRTC
+            // media (ICE and DTLS) for calls delivered over this WSS socket.
+            contact_uri: `sip:${sip_user}@${phone_sip_proxy};transport=ws`,
             register: true,
-            stun_server: phone_stun_server,
-            ...(this.phone_sip_auth_user_enabled && sip_auth_user ? { authorization_user: sip_auth_user } : {})
+            ...(sip_auth_user ? { authorization_user: sip_auth_user } : {})
         }
 
         try {
@@ -525,12 +637,14 @@ export class Phone extends Component {
             JsSIP.debug.disable('JsSIP:*')
         }
 
-        self.userAgent.start()
-
+        for (const event of ['unregistered', 'registrationFailed', 'disconnected']) {
+            self.userAgent.on(event, () => self._setRegistered(false))
+        }
         self.userAgent.on('registered', function (e) {
-            self.sipRegistered = true
+            self._setRegistered(true)
             console.log('SIP Registered')
         })
+        self.userAgent.start()
 
         // HANDLE RTCSession
         self.userAgent.on("newRTCSession", async function ({session}) {
@@ -538,7 +652,7 @@ export class Phone extends Component {
                 session.connection.addEventListener("track", (e) => {
                     const remoteAudio = document.createElement('audio')
                     remoteAudio.srcObject = e.streams[0]
-                    remoteAudio.play()
+                    self._play(remoteAudio)
                     self.session = session
                 })
             }
@@ -546,44 +660,49 @@ export class Phone extends Component {
             if (session.direction === "incoming") {
                 const phoneNumber = session._request.from._uri._user
 
-                if (self.session === null) {
+                // inCall alone means another tab holds the call. Taking this one
+                // would replace its screen and later drop it over the channel.
+                if (self.session === null && !self.state.inCall) {
                     self.session = session
+                    self.answeredElsewhere = null
+                    self.state.phone_status = self.status.ended
                     self.sipSessions.push(self.id)
                     const params = {id: self.id, action: 'push'}
                     self.bc.postMessage({event: 'bcSipSession', params})
                 } else {
-                    session.terminate()
+                    self._terminate(session)
                     self.getCalls()
                     return
                 }
                 // console.log('Windows-> ', self.id, self.windows)
                 session.on("failed", async function (data) {
                     // console.log('incoming -> failed: ', data)
-                    self.incomingPlayer.pause()
-                    self.incomingPlayer.currentTime = 0
+                    self._stopRinging()
                     self.state.phone_status = self.status.ended
                     await self.failProcessing(data.cause)
                     const index = self.sipSessions.indexOf(self.id);
-                    self.sipSessions.splice(index, 1);
+                    if (index > -1) self.sipSessions.splice(index, 1);
                     const params = {id: self.id, action: 'pop'}
                     self.bc.postMessage({event: 'bcSipSession', params})
                     self.session = null
+                    self.supressBroadcastChannel = false
                     await self.endCall()
+                    if (self.answeredElsewhere) self._mirrorAnsweredCall(self.answeredElsewhere)
+                    self.answeredElsewhere = null
                 })
 
                 session.on('peerconnection', function (data) {
                     data.peerconnection.addEventListener('addstream', function (e) {
                         const remoteAudio = document.createElement('audio')
                         remoteAudio.srcObject = e.stream
-                        remoteAudio.play()
+                        self._play(remoteAudio)
                         self.state.phone_status = self.status.connecting
                     })
                 })
                 // incoming call here
                 session.on("accepted", async function (data) {
                     // console.log('incoming -> accepted: ', data)
-                    self.incomingPlayer.pause()
-                    self.incomingPlayer.currentTime = 0
+                    self._stopRinging()
                     self.createCallCounter(phoneNumber)
                     self.state.phone_status = self.status.accepted
                     await self.setCallStatus("Answered")
@@ -607,42 +726,70 @@ export class Phone extends Component {
                 let xTransferTo = session._request.headers['X-Transfer-To']
                 xTransferTo = xTransferTo ? xTransferTo[0].raw : ''
                 self.state.xTransferTo = xTransferTo
+                self.state.xTransferPartner = xTransferTo ? self.computePartnerData({}, xTransferTo) : false
                 if (xTransferTo) {
-                    const partner = await self.getPartner(xTransferTo)
-                    self.state.xTransferPartner = self.computePartnerData(partner, xTransferTo)
-                } else {
-                    self.state.xTransferPartner = false
+                    self.getPartner(xTransferTo).then((partner) => {
+                        if (partner && self.session === session) {
+                            self.state.xTransferPartner = self.computePartnerData(partner, xTransferTo)
+                        }
+                    })
                 }
 
                 self.state.isContactList = false
 
 
                 self.state.callPhoneNumber = phoneNumber
-                await self.searchPartner(phoneNumber)
+                self.state.isPartner = false
+                self.state.callerId = {
+                    phoneNumber, displayNumber: shownNumber(phoneNumber, self.isMaskCallNumber),
+                }
+                // A slow server must not keep the phone silent. A late name still replaces the number.
+                await Promise.race([
+                    self.searchPartner(phoneNumber, () => self.session === session),
+                    new Promise((resolve) => setTimeout(resolve, 1500)),
+                ])
+                // The caller hung up or another tab answered during the lookups.
+                const isWaiting = () => self.session === session && self.state.phone_status !== self.status.accepted
+                if (!isWaiting()) return
 
                 self.state.isDisplayLastState = self.state.isDisplay
 
                 let answerMode = session._request.headers['Answer-Mode']
                 answerMode = answerMode ? answerMode[0].raw : false
+                // The platform may ring every tab. If two answer, it drops one leg and
+                // that tab ends the call for all, so the last tab goes first.
+                const headStart = self.id === self.windows.at(-1) ? 0 : 500
                 if (answerMode === 'Auto') {
                     // console.log('Auto Answer', answerMode)
-                    self._onClickAcceptIncoming()
-                    self.autoAnswerPlayer.play().then()
+                    const autoAnswer = () => {
+                        if (!isWaiting()) return
+                        self._onClickAcceptIncoming()
+                        self._play(self.autoAnswerPlayer)
+                    }
+                    if (headStart) setTimeout(autoAnswer, headStart)
+                    else autoAnswer()
                     return
                 } else {
                     if (self.id === self.windows.at(-1)) {
-                        self.incomingPlayer.play().catch((error) => {
-                            console.error('Failed to play local media')
-                            console.error(error.message)
-                        })
+                        self._play(self.incomingPlayer)
+                    } else {
+                        // The last tab may be frozen or gone without a pagehide event.
+                        self.ringFallback = setTimeout(() => {
+                            if (self.session === session && self.state.inIncoming) self._play(self.incomingPlayer)
+                        }, 1000)
                     }
                 }
                 try {
                     const callInfo = session._request.headers['Call-Info']
                     const autoAnswer = callInfo ? callInfo[0].raw : ''
-                    if (autoAnswer.includes("Answer-After")) {
-                        const delay = parseInt(autoAnswer.split('=')[1])
-                        setTimeout(() => self._onClickAcceptIncoming(), delay * 1000)
+                    // Header parameters are case-insensitive; the endpoint setting offers both.
+                    const answerAfter = /answer-after\s*=\s*"?(\d+)/i.exec(autoAnswer)
+                    if (answerAfter) {
+                        setTimeout(() => {
+                            // Answered, declined or cancelled before the delay ran out.
+                            if (self.session !== session || !self.state.inIncoming) return
+                            self._onClickAcceptIncoming()
+                        }, Number(answerAfter[1]) * 1000 + headStart)
                     }
                 } catch (e) {
                     console.log(e)
@@ -681,7 +828,7 @@ export class Phone extends Component {
             let message = `${cause}<br/>Check permission for:`
             message += sound ? '' : '<br/>&emsp; - Sound'
             message += microphone ? '' : '<br/>&emsp; - Microphone'
-            this.notification.add(markup(message), {title: 'Phone', sticky: true, type: 'danger'})
+            this.notification.add(message, {title: 'Phone', sticky: true, type: 'danger', messageIsHtml: true})
         }
     }
 
@@ -715,7 +862,10 @@ export class Phone extends Component {
         return {
             id: this.session ? this.id : this.sipSessions[0],
             isPartner: this.state.isPartner,
+            inIncoming: this.state.inIncoming,
             phoneStatus: this.state.phone_status,
+            isMicrophoneMute: this.state.isMicrophoneMute,
+            isCallForwarded: this.state.isCallForwarded,
             callerId: JSON.parse(JSON.stringify(this.state.callerId)),
         }
     }
@@ -730,7 +880,7 @@ export class Phone extends Component {
         self.eventHandlers = {
             'connecting': function (data) {
                 // console.log('outgoing -> connecting: ', data)
-                self.dialPlayer.play()
+                self._play(self.dialPlayer)
                 self.dialPlayer.loop = true
                 self.state.phone_status = self.status.connecting
             },
@@ -769,15 +919,37 @@ export class Phone extends Component {
                 await self.failProcessing(data.cause)
                 self.session = null
                 await self.endCall()
+                if (!self.supressBroadcastChannel) self.bc.postMessage({event: "bcEndCall"})
+                self.supressBroadcastChannel = false
             }
         }
 
         const options = {
             'eventHandlers': self.eventHandlers,
+            'pcConfig': self.pcConfig,
             'mediaConstraints': {'audio': true, 'video': false}
         }
 
-        self.session = self.userAgent.call(`sip:${phoneNumber}`, options)
+        try {
+            self.session = self.userAgent.call(`sip:${phoneNumber}`, options)
+        } catch (e) {
+            // JsSIP throws on a target it cannot parse, after the call screen opened.
+            console.error(e)
+            self.state.phone_status = self.status.ended
+            self.endCall()
+            self.bc.postMessage({event: "bcEndCall"})
+            self.warn(sprintf(_t("Cannot call %s"), self.state.callerId.displayNumber))
+        }
+    }
+
+    /** Show the call another tab holds, so this one declines a second call. */
+    _mirrorAnsweredCall({id, callerId, isPartner}) {
+        if (id && !this.sipSessions.includes(id)) this.sipSessions.push(id)
+        this.state.callerId = callerId
+        this.state.isPartner = isPartner
+        this.state.inIncoming = false
+        this.state.phone_status = this.status.accepted
+        this.startCall()
     }
 
     startCall() {
@@ -819,11 +991,20 @@ export class Phone extends Component {
         this.state.xTransferTo = ''
         this.state.xTransferInfo = ''
         this.state.xTransferPartner = false
+        // The forward picker must not keep forwarding once the call is over.
+        this.bus.trigger('busContactSetState', {isContact: true})
     }
 
     async getPartner(phoneNumber) {
-        const partner = await this.orm.call("res.partner", 'api_get_partner', [phoneNumber])
-        return partner && partner.id ? partner : false
+        if (!phoneNumber) return false
+        try {
+            const partner = await this.orm.call("res.partner", 'api_get_partner', [phoneNumber])
+            return partner && partner.id ? partner : false
+        } catch (e) {
+            // The caller's name is optional. The call has to ring without it.
+            console.error(e)
+            return false
+        }
     }
 
     _openPartner(id) {
@@ -836,26 +1017,26 @@ export class Phone extends Component {
         })
     }
 
-    async searchPartner(phoneNumber) {
+    /** Show who `phoneNumber` is, unless another call took the screen meanwhile. */
+    async searchPartner(phoneNumber, isCurrent = () => true) {
         const partner = await this.getPartner(phoneNumber)
+        const pbxUser = partner ? false : await this.getUser(phoneNumber)
+        if (!isCurrent()) return partner
+        // A colleague has a contact too.
+        this.state.isPartner = Boolean(partner || pbxUser?.partner_id)
         if (partner) {
-            this.state.isPartner = true
             this.state.callerId = this.computePartnerData(partner, phoneNumber)
+        } else if (pbxUser) {
+            this.state.callerId = this.computeUserData(pbxUser, phoneNumber)
         } else {
-            this.state.isPartner = false
-            const pbxUser = await this.getUser(phoneNumber)
-            if (pbxUser) {
-                this.state.callerId = this.computeUserData(pbxUser, phoneNumber)
-            } else {
-                this.state.callerId = {phoneNumber, displayNumber: phoneNumber}
-            }
+            const displayNumber = shownNumber(phoneNumber, this.isMaskCallNumber)
+            this.state.callerId = {phoneNumber, displayNumber}
         }
         return partner
     }
 
     computePartnerData(partner, phoneNumber) {
-        let mask = maskNumber(phoneNumber)
-        const displayNumber = this.isMaskCallNumber ? mask : phoneNumber
+        const displayNumber = shownNumber(phoneNumber, this.isMaskCallNumber)
         return {
             partnerId: partner.id,
             partnerName: partner.name,
@@ -875,12 +1056,20 @@ export class Phone extends Component {
     }
 
     async getUser(phoneNumber) {
-        return await this.orm.call("connect.user", 'get_user_by_exten_number', [phoneNumber])
+        // An empty number would match every colleague without an extension.
+        if (!phoneNumber) return false
+        try {
+            return await this.orm.call("connect.user", 'get_user_by_exten_number', [phoneNumber])
+        } catch (e) {
+            console.error(e)
+            return false
+        }
     }
 
     computeUserData(user, phoneNumber) {
         return {
-            partnerId: user.id,
+            // get_user_by_exten_number returns the colleague's own contact.
+            partnerId: user.partner_id || false,
             partnerName: user.name,
             partnerIconUrl: this.computeUserIconUrl(user.user[0]),
             phoneNumber: phoneNumber,
@@ -896,12 +1085,13 @@ export class Phone extends Component {
         const self = this
         self.callDuration = 0
         self.state.callDurationTime = '00:00:00'
+        const startedAt = Date.now()
         self.callDurationTimerInstance = setInterval(() => {
-            self.callDuration += 1
+            self.callDuration = Math.floor((Date.now() - startedAt) / 1000)
             if (self.state.callerId.phoneNumber === phoneNumber) {
                 self.state.callDurationTime = new Date((self.callDuration) * 1000).toISOString().substring(11, 19)
             }
-        }, 2000)
+        }, 1000)
     }
 
     destroyCallCounter() {
@@ -921,6 +1111,9 @@ export class Phone extends Component {
                 this.state.isKeypad = false
                 this.state.isDialingPanel = true
                 this.state.isContacts = false
+                this.state.isTransfer = false
+                this.state.isForward = false
+                this.state.isFavorites = false
                 this.state.isCalls = false
                 this.state.activeTab = this.tabs.phone
                 this.bus.trigger('busTraySetState', {isDisplay: this.state.isDisplay, inCall: this.state.inCall})
@@ -928,7 +1121,7 @@ export class Phone extends Component {
                 setFocus(this.phoneInput.el)
             }
         } else {
-            this.notify('Missing configs! Check "User / Preferences"!', {sticky: false})
+            this.warn('Missing configs! Check "User / Preferences"!')
         }
     }
 
@@ -938,16 +1131,16 @@ export class Phone extends Component {
 
     _onClickMakeCall(ev) {
         if (this.state.phoneNumber) {
-            if (!this.sipRegistered) {
-                this.notify('Not registered to the SIP server!', {title: 'Phone', sticky: false})
+            if (!this.state.registered) {
+                this.warn('Not registered to the SIP server!')
                 return
             }
-            this.state.callPhoneNumber = this.state.phoneNumber.replace(/\(|\)|-| /gm, '')
+            const phone = this.state.phoneNumber
             this.state.phoneNumber = ''
             this.phoneInput.el.value = this.state.phoneNumber
-            this.prepareCall({phone: this.state.callPhoneNumber})
+            this.prepareCall({phone})
         } else {
-            this.notify("The phone call has no number!", {sticky: false})
+            this.warn("The phone call has no number!")
         }
     }
 
@@ -958,6 +1151,9 @@ export class Phone extends Component {
     _onClickPhone(ev) {
         this.state.activeTab = this.tabs.phone
         this.setLastActiveTab()
+        // Leaving the picker for another tab must not keep its button stuck.
+        this.state.isTransfer = false
+        this.state.isForward = false
         if (this.state.inCall) {
             this.state.isKeypad = false
             this.state.isDialingPanel = true
@@ -974,6 +1170,9 @@ export class Phone extends Component {
     _onClickContacts(ev) {
         this.state.activeTab = this.tabs.contacts
         this.setLastActiveTab()
+        // Leaving the picker for another tab must not keep its button stuck.
+        this.state.isTransfer = false
+        this.state.isForward = false
         this.state.isKeypad = false
         this.state.isContacts = true
         this.state.isContactList = false
@@ -985,6 +1184,9 @@ export class Phone extends Component {
     _onClickFavorites(ev) {
         this.state.activeTab = this.tabs.favorites
         this.setLastActiveTab()
+        // Leaving the picker for another tab must not keep its button stuck.
+        this.state.isTransfer = false
+        this.state.isForward = false
         this.state.isKeypad = false
         this.state.isContacts = false
         this.state.isContactList = false
@@ -996,6 +1198,9 @@ export class Phone extends Component {
     _onClickHistory(ev) {
         this.state.activeTab = this.tabs.calls
         this.setLastActiveTab()
+        // Leaving the picker for another tab must not keep its button stuck.
+        this.state.isTransfer = false
+        this.state.isForward = false
         this.state.isKeypad = false
         this.state.isContacts = false
         this.state.isFavorites = false
@@ -1009,6 +1214,7 @@ export class Phone extends Component {
         this.state.isContacts = false
         this.state.isTransfer = false
         this.state.isForward = false
+        this.state.isFavorites = false
         this.state.isCalls = false
         this.state.isKeypad = false
         this.state.isDialingPanel = true
@@ -1019,6 +1225,8 @@ export class Phone extends Component {
         this.state.isContacts = false
         this.state.isTransfer = false
         this.state.isForward = false
+        this.phoneInput.el.value = ""
+        this.state.isFavorites = false
         this.state.isCalls = false
         this.state.isKeypad = true
         this.state.isDialingPanel = false
@@ -1030,6 +1238,8 @@ export class Phone extends Component {
         this.state.isForward = false
         this.state.isKeypad = false
         this.state.isDialingPanel = false
+        this.state.isFavorites = false
+        this.state.isCalls = false
         this.state.isContacts = true
         this.state.isTransfer = true
         this.bus.trigger('busContactSetState', {isTransfer: true})
@@ -1040,6 +1250,8 @@ export class Phone extends Component {
         this.state.isTransfer = false
         this.state.isKeypad = false
         this.state.isDialingPanel = false
+        this.state.isFavorites = false
+        this.state.isCalls = false
         this.state.isForward = true
         this.state.isContacts = true
         this.bus.trigger('busContactSetState', {isForward: true, isContactMode: true})
@@ -1068,7 +1280,7 @@ export class Phone extends Component {
     async _onClickEndCall(ev) {
         if (this.session) {
             this.supressBroadcastChannel = true
-            this.session.terminate()
+            this._terminate(this.session)
         }
         this.bc.postMessage({event: "bcEndCall"})
         this.state.phone_status = this.status.ended
@@ -1079,8 +1291,10 @@ export class Phone extends Component {
     }
 
     _onClickAcceptIncoming() {
+        // The browser may still ask for the microphone before the call connects.
+        this._stopRinging()
         if (this.session) {
-            this.session.answer()
+            this.session.answer({pcConfig: this.pcConfig})
         }
         const params = this.getJsonCallData()
         this.bc.postMessage({event: "bcAnswerCall", params})
@@ -1092,7 +1306,7 @@ export class Phone extends Component {
     async _onClickRejectIncoming(ev) {
         if (this.session) {
             this.supressBroadcastChannel = true
-            this.session.terminate()
+            this._terminate(this.session)
         }
         this.bc.postMessage({event: "bcEndCall"})
         this.state.inIncoming = false
@@ -1108,14 +1322,16 @@ export class Phone extends Component {
     }
 
     _onClickKeypadButton(ev) {
+        const key = ev.currentTarget.textContent.trim()
         if (this.state.inCall) {
+            this.phoneInput.el.value += key
             if (this.session) {
-                this.sendDTMF(ev.target.textContent)
+                this.sendDTMF(key)
             } else {
-                this.bc.postMessage({event: "bcDtmf", params: {key: ev.target.textContent}})
+                this.bc.postMessage({event: "bcDtmf", params: {key}})
             }
         } else {
-            this.state.phoneNumber += ev.target.textContent
+            this.state.phoneNumber += key
             this.phoneInput.el.value = this.state.phoneNumber
         }
         this.phoneInput.el.focus()
@@ -1134,25 +1350,34 @@ export class Phone extends Component {
     sendDTMF(key) {
         const validDTMF = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '#']
         if (validDTMF.includes(key)) {
-            dialTone(key)
             this.session.sendDTMF(key)
+            dialTone(key)
+        }
+    }
+
+    /** Pasted and dropped text arrives without a key event. */
+    _onInputPhoneNumber(ev) {
+        if (!this.state.inCall) {
+            this.state.phoneNumber = this.phoneInput.el.value
+            this.state.isContactList = this.state.phoneNumber !== ''
+            this.searchContacts(this.state.phoneNumber)
+            return
+        }
+        // On keyup, "#" reads as "3" once Shift is released. Send what was typed.
+        for (const key of ev.data || '') {
+            if (this.session) {
+                this.sendDTMF(key)
+            } else {
+                this.bc.postMessage({event: "bcDtmf", params: {key}})
+            }
         }
     }
 
     _onEnterPhoneNumber(ev) {
-        if (this.state.inCall) {
-            this.sendDTMF(ev.key)
-        } else {
-            if (ev.key === "Enter") {
-                this._onClickMakeCall()
-            } else {
-                // this.phoneInput.el.value = this.phoneInput.el.value.replace(/\(|\)|-| /gm, '')
-                this.state.phoneNumber = this.phoneInput.el.value
-                this.state.isContactList = this.state.phoneNumber !== ''
-                this.bus.trigger('busContactSetState', {isContact: true})
-                this.bus.trigger('busContactSearchQuery', {searchQuery: this.phoneInput.el.value})
-            }
-        }
+        if (this.state.inCall || ev.key !== "Enter") return
+        this.state.phoneNumber = this.phoneInput.el.value
+        // A name opens the search. Only something dialable is called.
+        if (/^[+0-9*#()./\s-]+$/.test(this.state.phoneNumber.trim())) this._onClickMakeCall()
     }
 
     _createPartner() {
@@ -1172,10 +1397,8 @@ export class Phone extends Component {
 
     _cancelForward() {
         this.state.isCallForwarded = false
-        if (this.session) {
-            if (this.disconnect_call_sequence) {
-                this.session.sendDTMF(this.disconnect_call_sequence)
-            }
+        if (this.session && this.disconnect_call_sequence) {
+            this.session.sendDTMF(this.disconnect_call_sequence)
         }
         this.bc.postMessage({event: "bcCancelForward"})
     }

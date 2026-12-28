@@ -3,6 +3,7 @@ import logging
 from odoo import fields, models, api
 from .voiceml_response import Gather, VoiceResponse, Dial
 from odoo.addons.connect.models.settings import debug
+from .settings import system_only
 from .voiceml import pretty_xml
 
 logger = logging.getLogger(__name__)
@@ -14,7 +15,7 @@ class CallFlow(models.Model):
     _order = 'name asc'
 
     name = fields.Char(required=True)
-    exten = fields.Many2one('connect.voicetel.exten', ondelete='set null', readonly=True)
+    exten = fields.Many2one('connect.voicetel.exten', ondelete='set null', readonly=True, copy=False)
     exten_number = fields.Char(related='exten.number', store=True)
     language = fields.Selection(
         selection=lambda self: self._get_language_selection(),
@@ -97,16 +98,22 @@ class CallFlow(models.Model):
             rec.gather_action_url = settings.voicetel_webhook_url(
                 'voicetel/webhook/callflow/{}/gather'.format(rec.id))
 
+    @system_only
     @api.model
     def gather_action(self, flow_id, request):
         callflow = self.browse(flow_id)
         choice = callflow.choices.filtered(
-            lambda x: x.choice_digits == request.get('Digits') or
-                (x.speech and request.get('SpeechResult') and x.speech in
-                request.get('SpeechResult', '')))
+            lambda x: x.choice_digits == request.get('Digits'))
         if not choice:
-            logger.warning('Gather choice digits: %s, speech: %s not found in Call Flow %s',
-                request.get('Digits'), request.get('SpeechResult'), callflow.name)
+            # Recognized speech is capitalized and punctuated ('Sales.').
+            # 'Technical support' also contains the phrase 'support': the
+            # longest phrase is the option the caller named.
+            speech = (request.get('SpeechResult') or '').casefold()
+            choice = callflow.choices.filtered(
+                lambda x: (x.speech or '').strip() and x.speech.strip().casefold() in speech
+            ).sorted(lambda x: len(x.speech.strip()), reverse=True)
+        if not choice:
+            logger.warning('No matching choice in VoiceTel call flow %s', callflow.id)
             return callflow.render(request=request, params={'invalid_input': True})
         return choice[0].exten.render(request=request)
 
@@ -117,20 +124,19 @@ class CallFlow(models.Model):
             return hints
         return None
 
+    @system_only
     def render(self, request=None, params=None):
         self.ensure_one()
         request = dict(request or {})
         params = dict(params or {})
         settings = self.env['connect.settings'].sudo()
-        voicemail_record_status_url = settings.voicetel_webhook_url(
-            'voicetel/webhook/vm_recordingstatus')
         status_url = settings.voicetel_webhook_url('voicetel/webhook/callstatus')
         action_url = settings.voicetel_webhook_url(
             'voicetel/webhook/{}/call_action/{}'.format(self._name, self.id))
         record_status_url = settings.voicetel_webhook_url('voicetel/webhook/recordingstatus')
         invalid_input = params.get('invalid_input')
         response = VoiceResponse()
-        if invalid_input:
+        if invalid_input and self.invalid_input_message:
             self.get_gather_invalid_input_message(response)
         if self.prompt_message and self.gather_input:
             gather = Gather(
@@ -146,43 +152,57 @@ class CallFlow(models.Model):
             response.append(gather)
         elif self.prompt_message:
             self.get_prompt_message(response)
-        if self.ring_users:
-            callerId = request.get('Caller') or ''
+        # A <Dial> without a destination fails. Continue to voicemail instead.
+        ring_users = self.ring_users.filtered(
+            lambda u: u.voicetel_sip_enabled and u.voicetel_uri)
+        if ring_users:
+            # A menu choice reports the calling extension 101 as +101.
+            callerId = self.env['connect.channel']._strip_exten_plus(
+                request.get('Caller')) or ''
             if callerId.startswith('sip:') or callerId.startswith('client:'):
                 callerId = self.env['connect.voicetel.outgoing_callerid'].sudo().search(
                     [('is_default', '=', True)], limit=1).number
                 if not callerId:
                     response = VoiceResponse()
-                    response.say('Your must configure a default number for caller ID!')
+                    response.say('You must configure a default number for caller ID!')
                     return response
+            callerId = callerId or None
             if self.record_calls:
                 dial = Dial(callerId=callerId, action=action_url,
                     record='record-from-answer-dual', recordingStatusCallback=record_status_url)
             else:
                 dial = Dial(callerId=callerId, action=action_url)
-            for user in self.ring_users:
+            for user in ring_users:
                 # One <Sip> per user: the registrar rings every device
                 # registered with that credential, browser phone included.
-                if user.voicetel_sip_enabled and user.voicetel_uri:
-                    dial.sip('sip:{}'.format(user.voicetel_uri),
-                        statusCallbackEvent='answered completed',
-                        statusCallback=status_url)
+                dial.sip('sip:{}'.format(user.voicetel_uri),
+                    statusCallbackEvent='answered completed',
+                    statusCallback=status_url)
             response.append(dial)
         else:
             if self.voicemail_enabled and self.voicemail_prompt:
-                response.pause(length=1)
-                self.get_voicemail_prompt_message(response)
-                response.record(
-                    maxLength=120,
-                    finishOnKey='#',
-                    playBeep=True,
-                    recordingStatusCallback=voicemail_record_status_url)
+                self._render_voicemail(response)
             else:
                 response.say('This callflow has no actions! Goodbye!')
                 response.pause(length=1)
                 response.hangup()
         debug(self, pretty_xml(str(response)))
         return response
+
+    def _render_voicemail(self, response):
+        settings = self.env['connect.settings'].sudo()
+        response.pause(length=1)
+        self.get_voicemail_prompt_message(response)
+        # Without an action VoiceML requests the current document again and
+        # asks the caller to leave another message.
+        response.record(
+            action=settings.voicetel_webhook_url('voicetel/webhook/callaction'),
+            method='POST',
+            maxLength=120,
+            finishOnKey='#',
+            playBeep=True,
+            recordingStatusCallback=settings.voicetel_webhook_url(
+                'voicetel/webhook/vm_recordingstatus'))
 
     def get_prompt_message(self, response):
         debug(self, 'Saying prompt message for Call Flow {}'.format(self.name))
@@ -194,21 +214,14 @@ class CallFlow(models.Model):
     def get_voicemail_prompt_message(self, response):
         response.say(self.voicemail_prompt, language=self.language, voice=self.voice)
 
+    @system_only
     @api.model
     def voicetel_on_call_action(self, flow_id, request):
         response = VoiceResponse()
         if request.get('DialCallStatus') != 'completed':
             callflow = self.browse(flow_id)
             if callflow.voicemail_enabled and callflow.voicemail_prompt:
-                record_status_url = self.env['connect.settings'].sudo().voicetel_webhook_url(
-                    'voicetel/webhook/vm_recordingstatus')
-                response.pause(length=1)
-                callflow.get_voicemail_prompt_message(response)
-                response.record(
-                    maxLength=120,
-                    finishOnKey='#',
-                    playBeep=True,
-                    recordingStatusCallback=record_status_url)
+                callflow._render_voicemail(response)
             else:
                 response.say('Sorry, I could not connect your call. Goodbye!')
                 response.pause(length=1)

@@ -5,6 +5,7 @@ from lxml import etree
 
 from odoo import Command
 from odoo.tests import tagged
+from odoo.addons.connect.system_parameters import set_system_param
 
 from .common import VoiceTelTestCommon
 
@@ -54,7 +55,7 @@ class TestVoiceTelCallflow(VoiceTelTestCommon):
         prompt = arch.xpath("//field[@name='prompt_message']")[0]
 
         self.assertFalse(
-            prompt.xpath("ancestor::group[@invisible='not gather_input']")
+            prompt.xpath("ancestor::group[contains(@attrs, 'gather_input')]")
         )
 
     def test_invalid_message_is_aligned_with_gather_settings(self):
@@ -68,7 +69,8 @@ class TestVoiceTelCallflow(VoiceTelTestCommon):
 
         self.assertIs(gather_settings.getparent(), invalid_message.getparent())
         self.assertEqual(
-            gather_settings.getparent().get('invisible'), 'not gather_input'
+            gather_settings.getparent().get('attrs'),
+            "{'invisible': [('gather_input', '=', False)]}"
         )
 
     def test_callflow_with_choices(self):
@@ -103,7 +105,7 @@ class TestVoiceTelCallflow(VoiceTelTestCommon):
         self.assertIn('Sorry, I could not connect your call', str(response))
 
     def test_ring_group_voicemail_enabled_records(self):
-        self.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://odoo.test/')
+        set_system_param(self.env, 'connect.api_url', 'https://odoo.test/')
         self.callflow.write({
             'voicemail_enabled': True,
             'voicemail_prompt': 'Leave a message.',

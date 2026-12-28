@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect VoiceTel',
-    'version': '15.0.1.0.3',
+    'version': '15.0.1.0.4',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
@@ -45,6 +45,7 @@
             'connect_voicetel/static/src/components/*/*.scss',
             'connect_voicetel/static/src/components/*/*.js',
             'connect_voicetel/static/src/js/core.js',
+            'connect_voicetel/static/src/widgets/phone_field/*.js',
         ],
     },
     'images': ['static/description/banner.png'],

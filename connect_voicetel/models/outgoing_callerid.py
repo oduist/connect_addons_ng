@@ -7,8 +7,9 @@ from odoo import fields, models, api, release
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 from odoo.exceptions import ValidationError
+from odoo.addons.connect import compat
 from odoo.addons.connect.models.settings import debug
-from .settings import format_connect_response
+from .settings import format_connect_response, system_only
 
 logger = logging.getLogger(__name__)
 
@@ -73,9 +74,9 @@ class OutgoingCallerID(models.Model):
     def sync_outgoing_callerid(self, callerid_type):
         client = self.env['connect.settings'].get_voicetel_client()
         if callerid_type == 'outgoing_callerid':
-            numbers = client.outgoing_caller_ids.iter()
+            numbers = list(client.outgoing_caller_ids.iter())
         elif callerid_type == 'number':
-            numbers = client.incoming_phone_numbers.iter()
+            numbers = list(client.incoming_phone_numbers.iter())
         else:
             numbers = []
         for number in numbers:
@@ -88,7 +89,7 @@ class OutgoingCallerID(models.Model):
                 'sid': number.sid,
                 'callerid_type': callerid_type,
                 'number': number.phone_number,
-                'friendly_name': number.friendly_name,
+                'friendly_name': number.friendly_name or number.phone_number,
             }
             callerid_count = self.search_count([])
             if callerid_count == 0:
@@ -96,30 +97,29 @@ class OutgoingCallerID(models.Model):
             if callerid_type == 'outgoing_callerid':
                 data['status'] = 'validated'
             if not existing_number:
-                self.with_context(skip_validation=True).create(data)
+                self.with_context(
+                    skip_validation=True, skip_voicetel_sync=True).create(data)
                 debug(self, 'CallerID {} ({}) created in Odoo from {}'.format(
                     number.phone_number, number.friendly_name, callerid_type))
             else:
-                existing_number.with_context(skip_number_check=True).write(data)
-                if number.friendly_name != existing_number.friendly_name:
-                    debug(self, 'Update CallerID {} friendly name.'.format(existing_number.number))
-                    if callerid_type == 'outgoing_callerid':
-                        client.outgoing_caller_ids.update(
-                            existing_number.sid,
-                            friendly_name=existing_number.friendly_name)
-                    # An owned number's friendly_name is derived server-side
-                    # from the number itself and cannot be set (SDK 0.9.3+).
+                # The values come from VoiceML. Do not send them back.
+                existing_number.with_context(
+                    skip_number_check=True, skip_voicetel_sync=True).write(data)
 
         recs_to_remove = self.env[self._name].search(
-            [('sid', 'not in', [k.sid for k in numbers]), ('callerid_type', '=', callerid_type)])
+            [('sid', '!=', False), ('sid', 'not in', [k.sid for k in numbers]),
+             ('callerid_type', '=', callerid_type)])
         debug(self, 'Removing {} CallerIds: {}'.format(callerid_type, [k.number for k in recs_to_remove]))
-        recs_to_remove.unlink()
+        # Missing on VoiceML already: only remove the local mirror. A manual
+        # unlink would delete verified IDs remotely or reject owned numbers.
+        super(OutgoingCallerID, recs_to_remove).unlink()
 
     @api.model
     def sync(self):
         self.sync_outgoing_callerid('outgoing_callerid')
         self.sync_outgoing_callerid('number')
 
+    @system_only
     @api.model
     def update_status(self, params):
         self = self.sudo()
@@ -130,14 +130,23 @@ class OutgoingCallerID(models.Model):
             logger.error('Unknown validation request for number %s', called)
             return False
         if params.get('VerificationStatus') == 'success':
-            number.write({'status': 'validated', 'sid': params.get('OutgoingCallerIdSid')})
-        else:
-            number.status = 'validation failed'
+            number.write({
+                'status': 'validated',
+                'sid': params.get('OutgoingCallerIdSid') or number.sid,
+                'validation_code': False,
+            })
+        elif not number.sid:
+            # A late failure must not revoke a verified number.
+            number.write({'status': 'validation failed', 'validation_code': False})
         self.env['connect.settings'].connect_reload_view(self._name)
         return True
 
     def validate(self):
         self.ensure_one()
+        # Check before VoiceML places the verification call.
+        compat.check_access(self, 'write')
+        if self.callerid_type != 'outgoing_callerid':
+            raise ValidationError('Only an external caller ID needs validation!')
         if self.sid:
             raise ValidationError('Outgoing callerid is already validated!')
         status_url = self.env['connect.settings'].sudo().voicetel_webhook_url(
@@ -149,10 +158,13 @@ class OutgoingCallerID(models.Model):
                 friendly_name=self.friendly_name,
                 status_callback=status_url,
             )
-            self.validation_code = validation_request.validation_code
+            self.write({
+                'status': 'not validated',
+                'validation_code': validation_request.validation_code,
+            })
         except Exception as e:
             if isinstance(e, ApiError) and 'already verified' in str(e):
-                self.unlink()
+                # The sync matches this entry by number and keeps its users.
                 self.sync()
                 return {
                     'type': 'ir.actions.act_window',
@@ -169,17 +181,32 @@ class OutgoingCallerID(models.Model):
         if self.env.context.get('skip_validation'):
             return super().create(vals_list)
         for vals in vals_list:
-            if vals.get('callerid_type') == 'outgoing_callerid':
+            callerid_type = (
+                vals.get('callerid_type')
+                or self.env.context.get('default_callerid_type')
+                or 'outgoing_callerid')
+            if callerid_type == 'outgoing_callerid':
                 vals['status'] = 'not validated'
         return super().create(vals_list)
+
+    def write(self, vals):
+        # VoiceML verified the SID for this exact number. Another number
+        # would keep the validated status and have its calls rejected.
+        if not self.env.context.get('skip_number_check') and any(
+                rec.sid and key in vals and rec[key] != vals[key]
+                for rec in self for key in ('number', 'callerid_type')):
+            raise ValidationError(
+                'Create a separate caller ID for another number or type.')
+        return super().write(vals)
 
     @api.constrains('friendly_name')
     def _change_number_friendly_name(self):
         for rec in self:
             if rec.sid and rec.callerid_type == 'outgoing_callerid':
-                if self.env["connect.settings"].get_param("voicetel_auto_sync"):
+                if (self.env["connect.settings"].get_param("voicetel_auto_sync")
+                        and not self.env.context.get('skip_voicetel_sync')):
                     client = self.env['connect.settings'].get_voicetel_client()
-                    client.outgoing_caller_ids.update(rec.sid, friendly_name=self.friendly_name)
+                    client.outgoing_caller_ids.update(rec.sid, friendly_name=rec.friendly_name)
             elif rec.sid and rec.callerid_type == 'number':
                 number = self.env['connect.voicetel.number'].search([('phone_number', '=', rec.number)])
                 number.friendly_name = rec.friendly_name
@@ -194,10 +221,12 @@ class OutgoingCallerID(models.Model):
             if rec.sid and rec.callerid_type == 'outgoing_callerid':
                 sids[rec.sid] = rec.number
         res = super().unlink()
+        if not sids:
+            return res
         client = self.env['connect.settings'].get_voicetel_client()
         for sid in sids.keys():
             try:
                 client.outgoing_caller_ids.delete(sid)
-            except Exception:
-                logger.error('Could not delete outgoing callerid number %s', sids[sid])
+            except Exception as e:
+                logger.error('Could not delete outgoing callerid number %s: %s', sids[sid], e)
         return res

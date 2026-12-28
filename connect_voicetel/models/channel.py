@@ -15,7 +15,7 @@ from odoo.addons.connect.models.settings import debug
 from voiceml.models import (
     StartRecordingRequest, UpdateCallRequest, UpdateRecordingRequest)
 
-from .settings import MAX_EXTEN_LEN
+from .settings import MAX_EXTEN_LEN, system_only
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +29,7 @@ VOICETEL_LIVE_RECORDING_STATUSES = ('in-progress', 'processing', 'paused')
 class Channel(models.Model):
     _inherit = 'connect.channel'
 
+    @system_only
     @api.model
     def on_voicetel_call_status(self, params):
         """VoiceML webhook adapter: map the Twilio-shaped params and delegate to core."""
@@ -165,8 +166,8 @@ class Channel(models.Model):
                     'RecordingStatusCallback': callback_url,
                     'RecordingStatusCallbackEvent': ['completed'],
                 })
-            recording = settings.get_voicetel_client().calls(
-                channel.sid).recordings.create(**kwargs)
+            recording = settings.get_voicetel_client().calls.start_recording(
+                channel.sid, StartRecordingRequest(**kwargs))
             channel.sudo().write({
                 'recording_state': 'on',
                 'recording_control_ref': getattr(recording, 'sid', '') or '',
@@ -185,11 +186,14 @@ class Channel(models.Model):
     def _softphone_recording_stop_voicetel(self, payload):
         channel = self._softphone_recording_channel(payload)
         channel._check_softphone_recording_active()
+        call_sid, recording_ref = channel._voicetel_active_recording()
+        if not call_sid and channel.recording_control_ref == 'manual-off':
+            # Already stopped here. The marker is not a recording SID.
+            return channel._softphone_recording_payload()
         channel.sudo().write({
             'recording_state': 'stopping',
             'recording_control_error': False,
         })
-        call_sid, recording_ref = channel._voicetel_active_recording()
         if not call_sid:
             call_sid = channel.sid
             # 'Twilio.CURRENT' is the literal alias VoiceML's Recordings update
@@ -262,6 +266,11 @@ class Channel(models.Model):
             method='POST',
         )
 
+        # The redirect interrupts <Dial> without its action callback, so the
+        # finished walk stays recorded. Without this a transfer back to a
+        # colleague who already took the call skips their phone.
+        self.env['connect.voicetel.user_callflow_call'].sudo().search(
+            [('call', '=', channel.call.id)]).unlink()
         try:
             client.calls.update(other_sid, UpdateCallRequest(Twiml=str(response)))
         except Exception as e:
