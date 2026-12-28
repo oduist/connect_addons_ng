@@ -202,3 +202,36 @@ class TestLivekitNumber(LivekitTestCommon):
                          ['sip.delete_trunk', 'sip.delete_dispatch_rule'])
         self.assertEqual(undone[0][1].sip_trunk_id, 'ST_new')
         self.assertEqual(undone[1][1].sip_dispatch_rule_id, 'SD_new')
+
+    def test_failed_import_deletes_created_resources(self):
+        # The import rolls back to a savepoint and the request commits.
+        self.trunk.inbound_trunk_sid = False
+        self.settings.sudo().set_param('livekit_auto_sync', True)
+        columns = ['phone_number', 'trunk/.id', 'destination', 'user/.id']
+        rows = [[phone, str(self.trunk.id), 'user', str(self.connect_user.id)]
+                for phone in ('+15550000001', 'invalid')]
+        with self.mock_api(return_value=MagicMock(
+                sip_trunk_id='ST_new', sip_dispatch_rule_id='SD_new')):
+            result = self.env['connect.livekit.number'].load(columns, rows)
+        self.assertFalse(result['ids'])
+        undone = self.run_livekit_rollback('postcommit')
+        self.assertEqual([call[0] for call in undone],
+                         ['sip.delete_trunk', 'sip.delete_dispatch_rule'])
+
+    def test_commit_keeps_created_resources(self):
+        self.trunk.inbound_trunk_sid = False
+        self.settings.sudo().set_param('livekit_auto_sync', True)
+        with self.mock_api(return_value=MagicMock(
+                sip_trunk_id='ST_new', sip_dispatch_rule_id='SD_new')):
+            self._create()
+        self.assertFalse(self.run_livekit_rollback('postcommit'))
+
+    def test_search_by_name(self):
+        record = self._create(phone_number='+15557778888', friendly_name='Front')
+        Model = self.env[record._name]
+        for term in ('7778888', 'Front'):
+            self.assertEqual(
+                Model.search([('name', 'ilike', term)]), record)
+            self.assertEqual(
+                [res[0] for res in Model.name_search(term)], [record.id])
+        self.assertNotIn(record, Model.search([('name', 'not ilike', 'Front')]))
