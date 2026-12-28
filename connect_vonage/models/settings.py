@@ -373,6 +373,9 @@ class Settings(models.Model):
         else:
             number = self._vonage_dial_number(
                 dialed, self.env['res.partner'].browse(partner_id or []))
+        if not exten and (dialed[:1] in ('*', '#') or re.search(r'[*#]', number)):
+            # Without its * and # a service code is somebody's phone number.
+            raise ValidationError('Enter a phone number to call.')
         if not user:
             user = self.env.user
         if not user.connect_user:
