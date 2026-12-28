@@ -18,7 +18,6 @@ class InfobipWhatsappComposer(models.TransientModel):
         'connect.infobip.whatsapp_sender',
         string='Sender',
         required=True,
-        domain="[('no_sync', '=', False)]"
     )
     phone = fields.Char(string='To', required=True)
     template_id = fields.Many2one(

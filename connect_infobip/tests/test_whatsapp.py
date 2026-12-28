@@ -2,6 +2,7 @@ from unittest.mock import patch
 
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
+from odoo.tools.safe_eval import safe_eval
 
 from .common import InfobipTestCommon
 
@@ -108,6 +109,16 @@ class TestInfobipWhatsApp(InfobipTestCommon):
             infobip_reply_number='+15550009999').default_get(['whatsapp_sender_id'])
         self.assertFalse(values.get('whatsapp_sender_id'))
 
+    def test_sender_excluded_from_sync_can_be_selected(self):
+        self.second.write({'no_sync': True, 'is_default': True})
+        Composer = self.env['connect.infobip.whatsapp_composer']
+        values = Composer.default_get(['whatsapp_sender_id'])
+        self.assertEqual(values['whatsapp_sender_id'], self.second.id)
+        # The list must offer the sender that the composer selects itself.
+        domain = safe_eval(Composer.fields_get(
+            ['whatsapp_sender_id'])['whatsapp_sender_id'].get('domain') or '[]')
+        self.assertIn(self.second, self.second.search(domain))
+
     def test_ledger_message_selects_its_own_sender(self):
         self.first.is_default = True
         message = self.env['connect.message'].sudo().create({
@@ -153,6 +164,9 @@ class TestInfobipWhatsApp(InfobipTestCommon):
                           return_value={'messages': [{'messageId': 'wa-1'}]}) as request:
             message = self.first.send_whatsapp(
                 '1 (555) 000-3333', 'hello', template=self.first_template)
+            self.assertEqual(message.to_number, '+15550003333')
+            message = self.first.send_whatsapp(
+                '\u202a+1 555 000 3333\u202c', 'hello', template=self.first_template)
             self.assertEqual(message.to_number, '+15550003333')
             request.reset_mock()
             with self.assertRaises(ValidationError):
