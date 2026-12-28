@@ -13,7 +13,6 @@ const { useRef } = owl.hooks;
 const { onMounted } = owl.hooks;
 const { onWillStart } = owl.hooks;
 import { useEffect } from "@web/core/utils/hooks";
-const { markup } = owl;
 import { indexGuide, searchGuide, TEXT_BLOCKS } from "./search";
 import { currentPage, installedElements } from "./catalog";
 import { Alchemy } from "./alchemy";
@@ -25,6 +24,9 @@ export class BookApp extends Component {
     static props = { "*": true };
 
     setup() {
+        // OWL 1 has no .bind suffix for props.
+        this.openGuide = this.openGuide.bind(this);
+        this.showCatalog = this.showCatalog.bind(this);
         this.state = useState({
             activeId: null, search: "", browsing: false, section: "",
         });
@@ -74,7 +76,7 @@ export class BookApp extends Component {
             const template = document.createElement("template");
             template.innerHTML = page.html;
             const headings = outline(template.content.querySelectorAll("h2,h3,h4"));
-            this.renderedPage = {...page, headings, body: markup(template.innerHTML)};
+            this.renderedPage = {...page, headings, body: template.innerHTML};
         }
         return this.renderedPage;
     }
@@ -188,6 +190,10 @@ export class BookApp extends Component {
     }
 
     onSearchKey(ev) {
+        if (ev.isComposing) {
+            // This key belongs to the input method, for example for Japanese.
+            return;
+        }
         if (ev.key === "Escape") {
             this.state.search = "";
             this.state.browsing = false;
