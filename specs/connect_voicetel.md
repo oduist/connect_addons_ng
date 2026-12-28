@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect VoiceTel
 - **Technical:** `connect_voicetel`
-- **Version:** 19.0.1.0.6
+- **Version:** 19.0.1.0.7
 - **Depends:** `connect`
 - **Python deps:** `voiceml` (the VoiceTel VoiceML SDK, PyPI `voiceml`)
 - **Application:** False
@@ -111,7 +111,9 @@ tenant domain), `voicetel_render_voicemail()`,
 `_voicetel_get_dial_action_url()`, `_voicetel_is_call_action_final()`,
 `_voicetel_get_caller_id()`, `voicetel_caller_id()` (extension → own caller
 ID → default → username), `get_user_by_uri()` (matches `sip:user@host`
-only when `host` is one of this module's domains; bare usernames too).
+only when `host` is one of this module's domains), `_voicetel_user_by_username()`
+(bare usernames, for VoiceML requests only: other providers look up their own
+bare names through `get_user_by_uri()`).
 
 ### res_users.py — `res.users` (inherit)
 
@@ -134,8 +136,8 @@ registrations/calls mappings + credentials for the domain's SIP-enabled
 users), `_import_existing_domain_by_name()` (adopts a domain the account
 already holds; refuses one held by another tenant),
 `_import_sip_credentials_from_voicetel()` (links credentials to existing
-users by username and sets the password stored in Odoo; credentials without a
-Connect user are left alone), `create_domain()` (keeps the selected app),
+users by username and sets the password stored in Odoo, or a new one when an
+enabled user has none; credentials without a Connect user are left alone), `create_domain()` (keeps the selected app),
 `update_voicetel_domain()`, `sync()` (also creates the credentials missing for
 SIP-enabled users and deletes those of disabled users), `route_call(request, params)`
 (exten → `exten.render()`, `+E164` → `originate_external_call()`),
@@ -209,7 +211,7 @@ Fields: `voicetel_call_sid`, `voicetel_price`, `voicetel_price_unit`,
 `voicetel_is_price_fetched`. Methods: `on_voicetel_call_status(params)`
 (channel adapter → `process_call_event`, error data, incoming-call
 notification, price marking), `on_voicetel_vm_recording_status()`,
-`on_voicetel_call_action()`, `voicetel_fetch_call_prices_batch()` (cron).
+`on_voicetel_call_action()`, `voicetel_fetch_call_prices_batch()` (cron, commits after each call).
 The status and recording handlers of
 the shared models and the dialplan methods use `system_only`
 (`models/settings.py`): Odoo 15 has no `api.private`, so they refuse every
@@ -231,7 +233,8 @@ Field `voicetel_account_sid`. `voicetel_receive(params)` (inbound
 `SmsStatus=received` → message + routing + chatter; otherwise status update
 from `MessageStatus`/`SmsStatus`). A repeated `MessageSid` is stored once, and
 a late progress receipt does not replace a final status. Routing and chatter
-errors keep the message; a message that cannot be stored raises. `send()` (dispatcher override for key
+errors keep the message; a message that cannot be stored raises. An inbound text from a number
+several contacts share belongs to the contact last written to. `send()` (dispatcher override for key
 `voicetel`, SMS only, requires create access on `connect.message`), `voicetel_client_send()` (Messages create with the
 status callback, raises with the reason VoiceML gives), provider-aware `action_retry()` and `_check_retry_provider()`.
 `_owned_message_addresses()` adds VoiceTel numbers to the shared direction lookup.
@@ -255,7 +258,12 @@ fallback and status callback URLs they manage, including SMS on numbers.
 All routes `type='http'`, `auth='public'`, `csrf=False`, POST, executed as
 `connect.user_connect_webhook`, guarded by `check_signature()`
 (`RequestValidator(voicetel_api_key)` over the https URL as transmitted +
-POST form; toggle `voicetel_verify_requests`):
+POST form; toggle `voicetel_verify_requests`).
+
+`_event_lock()` handles the events of one call (parent SID), recording or
+message (sender for inbound texts) one at a time and refreshes the snapshot
+after waiting. Click-to-call takes the same lock for the new call SID until it
+commits, so a fast callback finds the leg.
 
 | Route | Handler |
 |---|---|

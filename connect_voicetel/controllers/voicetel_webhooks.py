@@ -1,8 +1,11 @@
 # -*- coding: utf-8 -*-
 import logging
+from contextlib import contextmanager
 
 from odoo.http import request, Controller, Response, route
 from voiceml.webhooks import RequestValidator
+
+from ..models.settings import WEBHOOK_LOCK
 
 logger = logging.getLogger(__name__)
 
@@ -12,6 +15,39 @@ INVALID = '<Response><Say>Invalid VoiceTel request!</Say></Response>'
 def _webhook_env(model):
     return request.env[model].with_user(
         request.env.ref("connect.user_connect_webhook"))
+
+
+def _call_key(params):
+    """The events of a dialed leg belong to the call of its parent."""
+    return params.get('ParentCallSid') or params.get('CallSid')
+
+
+@contextmanager
+def _event_lock(key):
+    """Handle the events of one call, recording or message one at a time.
+
+    Two events of a new call can arrive together, and each would log its own
+    call. Nothing is written yet, so commit after waiting: the new snapshot
+    sees what the previous event stored. The session lock is released only
+    after our own changes are visible.
+    """
+    if not key:
+        yield
+        return
+    cr = request.env.cr
+    params = (WEBHOOK_LOCK, str(key))
+    cr.execute('SELECT pg_advisory_lock(hashtext(%s), hashtext(%s))', params)
+    try:
+        cr.commit()
+        request.env.cache.invalidate()
+        yield
+        cr.commit()
+    except BaseException:
+        # A failed transaction refuses even the unlock.
+        cr.rollback()
+        raise
+    finally:
+        cr.execute('SELECT pg_advisory_unlock(hashtext(%s), hashtext(%s))', params)
 
 
 class ConnectVoiceTelController(Controller):
@@ -57,21 +93,24 @@ class ConnectVoiceTelController(Controller):
     def domain_webhook(self, **kw):
         if not self.check_signature():
             return INVALID
-        res = _webhook_env('connect.voicetel.domain').route_call(kw)
+        with _event_lock(_call_key(kw)):
+            res = _webhook_env('connect.voicetel.domain').route_call(kw)
         return f'{res}'
 
     @route('/voicetel/webhook/callstatus', methods=['POST'], type='http', auth='public', csrf=False)
     def callstatus_webhook(self, **kw):
         if not self.check_signature():
             return self._reject()
-        res = _webhook_env('connect.call').on_voicetel_call_status(kw)
+        with _event_lock(_call_key(kw)):
+            res = _webhook_env('connect.call').on_voicetel_call_status(kw)
         return f'{res}'
 
     @route('/voicetel/webhook/number', methods=['POST'], type='http', auth='public', csrf=False)
     def number_webhook(self, **kw):
         if not self.check_signature():
             return INVALID
-        res = _webhook_env('connect.voicetel.number').route_call(kw)
+        with _event_lock(_call_key(kw)):
+            res = _webhook_env('connect.voicetel.number').route_call(kw)
         return f'{res}'
 
     @route('/voicetel/webhook/outgoing_callerid', methods=['POST'], type='http', auth='public', csrf=False)
@@ -85,14 +124,16 @@ class ConnectVoiceTelController(Controller):
     def gather_webhook(self, flow_id, **kw):
         if not self.check_signature():
             return INVALID
-        res = _webhook_env('connect.voicetel.callflow').gather_action(flow_id, kw)
+        with _event_lock(_call_key(kw)):
+            res = _webhook_env('connect.voicetel.callflow').gather_action(flow_id, kw)
         return f'{res}'
 
     @route('/voicetel/webhook/vm_recordingstatus', methods=['POST'], type='http', auth='public', csrf=False)
     def vm_recording_status_webhook(self, **kw):
         if not self.check_signature():
             return self._reject()
-        res = _webhook_env('connect.call').on_voicetel_vm_recording_status(kw)
+        with _event_lock(_call_key(kw)):
+            res = _webhook_env('connect.call').on_voicetel_vm_recording_status(kw)
         return f'{res}'
 
     @route('/voicetel/webhook/<string:model_name>/call_action/<int:record_id>', methods=['POST'], type='http', auth='public', csrf=False)
@@ -101,14 +142,17 @@ class ConnectVoiceTelController(Controller):
             return INVALID
         if model_name not in ('connect.user', 'connect.voicetel.callflow'):
             return INVALID
-        res = _webhook_env(model_name).voicetel_on_call_action(record_id, kw)
+        with _event_lock(_call_key(kw)):
+            res = _webhook_env(model_name).voicetel_on_call_action(record_id, kw)
         return f'{res}'
 
     @route('/voicetel/webhook/recordingstatus', methods=['POST'], type='http', auth='public', csrf=False)
     def recording_status_webhook(self, **kw):
         if not self.check_signature():
             return self._reject()
-        res = _webhook_env('connect.recording').on_voicetel_recording_status(kw)
+        # The audio download can take long, so do not hold back the call.
+        with _event_lock(kw.get('RecordingSid')):
+            res = _webhook_env('connect.recording').on_voicetel_recording_status(kw)
         return f'{res}'
 
     @route('/voicetel/webhook/callaction', methods=['POST'], type='http', auth='public', csrf=False)
@@ -122,12 +166,16 @@ class ConnectVoiceTelController(Controller):
     def voiceml_webhook(self, voiceml_id, **kw):
         if not self.check_signature():
             return INVALID
-        res = _webhook_env('connect.voicetel.voiceml').browse(voiceml_id).render(kw)
+        with _event_lock(_call_key(kw)):
+            res = _webhook_env('connect.voicetel.voiceml').browse(voiceml_id).render(kw)
         return f'{res}'
 
     @route('/voicetel/webhook/message', methods=['POST'], type='http', auth='public', csrf=False)
     def message_webhook(self, **kw):
         if not self.check_signature():
             return INVALID
-        res = _webhook_env('connect.message').voicetel_receive(kw)
+        # Two texts from a new sender would create the contact twice.
+        key = kw.get('From' if kw.get('SmsStatus') == 'received' else 'MessageSid')
+        with _event_lock(key):
+            res = _webhook_env('connect.message').voicetel_receive(kw)
         return f'{res}'

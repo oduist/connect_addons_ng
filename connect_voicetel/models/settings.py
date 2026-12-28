@@ -34,6 +34,8 @@ DEFAULT_VOICETEL_STUN_SERVER = 'stun:stun.l.google.com:19302'
 # The SIP over WebSocket listener is tied to the SIP domain:
 # wss://<domain_name>:8443 (VoiceML Phone uses the same address).
 VOICETEL_WSS_PORT = 8443
+# Advisory lock namespace shared with the webhook controller.
+WEBHOOK_LOCK = 'connect_voicetel.webhook'
 # Marks the dialplan shown on the extension form. A plain object, because no
 # context sent over RPC can contain it.
 DIALPLAN_PREVIEW = object()
@@ -226,6 +228,17 @@ class Settings(models.Model):
             },
         }
 
+    @api.model
+    def _voicetel_hold_webhooks(self, sid):
+        """Make the webhooks of a new call wait for our commit.
+
+        They can arrive before the record exists for them. A webhook that is
+        already running keeps the lock: do not wait for it here.
+        """
+        self.env.cr.execute(
+            'SELECT pg_try_advisory_xact_lock(hashtext(%s), hashtext(%s))',
+            (WEBHOOK_LOCK, str(sid)))
+
     def voicetel_webhook_url(self, path):
         """Absolute Odoo URL for a VoiceML callback.
 
@@ -331,6 +344,7 @@ class Settings(models.Model):
             # creating a second channel. Seed that state from the REST result.
             StatusCallbackEvent=["answered", "completed"],
         ))
+        self._voicetel_hold_webhooks(channel.sid)
         leg = self.env["connect.channel"].sudo().create(
             {
                 "sid": channel.sid,

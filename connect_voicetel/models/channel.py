@@ -39,6 +39,10 @@ class Channel(models.Model):
         """VoiceML webhook adapter: map the Twilio-shaped params and delegate to core."""
         debug(self, 'On channel status: %s' % json.dumps(params, indent=2))
         generic = self._map_voicetel_params(params)
+        for party in ('caller', 'called'):
+            user = self.env['connect.user']._voicetel_user_by_username(generic[party])
+            if user:
+                generic[party + '_pbx_user_id'] = user.id
         return self.process_channel_event(generic)
 
     def _strip_exten_plus(self, number):
@@ -153,10 +157,16 @@ class Channel(models.Model):
     def _softphone_recording_start_voicetel(self, payload):
         channel = self._softphone_recording_channel(payload)
         channel._check_softphone_recording_active()
+        if channel.recording_state == 'on' and channel.recording_control_ref:
+            # A second click or browser tab must not start another recording.
+            return channel._softphone_recording_payload()
         channel.sudo().write({
             'recording_state': 'starting',
             'recording_control_error': False,
         })
+        # Lock the leg first. A conflict with a status webhook found only at
+        # the commit replays this request and starts a second recording.
+        channel.flush()
         try:
             settings = self.env['connect.settings'].sudo()
             api_url = settings.get_param('api_url')
@@ -198,6 +208,8 @@ class Channel(models.Model):
             'recording_state': 'stopping',
             'recording_control_error': False,
         })
+        # As above: a conflict must show before VoiceTel stops the recording.
+        channel.flush()
         if not call_sid:
             call_sid = channel.sid
             # 'Twilio.CURRENT' is the literal alias VoiceML's Recordings update
