@@ -449,7 +449,9 @@ with persistent warning notifications for non-fatal optional-resource and
 AI-assistant synchronization failures,
 `_ensure_telnyx_account_sid()` (stores the account SID reported by
 `GET /v2/whoami` as `organization_id`; a failure only warns),
-`_ensure_telnyx_messaging_profile()`, `originate_call()` (core
+`_ensure_telnyx_messaging_profile()` (skips matching reviewed webhooks and
+retries Telnyx 40331 once with the same profile's current SMS destinations),
+`originate_call()` (core
 dispatcher override for the `'telnyx'` key; originates via
 `POST /texml/Accounts/{sid}/Calls` with the mandatory `ApplicationSid`
 of the number application, sent through `_telnyx_api_request()` with

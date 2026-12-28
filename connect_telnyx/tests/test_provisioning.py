@@ -359,6 +359,38 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
         for call in self.client.messaging_profiles.update.call_args_list:
             self.assertNotIn('whitelisted_destinations', call.kwargs)
 
+    def test_messaging_webhook_retries_only_with_current_profile_destinations(self):
+        self.settings.set_param('telnyx_messaging_profile_id', 'existing')
+        profiles = self.client.messaging_profiles
+        required = RuntimeError('Missing whitelisted destinations')
+        required.status_code = 400
+        required.body = {'errors': [{'code': '40331'}]}
+        profiles.update.side_effect = [required, None]
+        profiles.retrieve.return_value.data = SimpleNamespace(
+            id='existing', webhook_url='https://old.example.test', whitelisted_destinations=['GB', 'IE'])
+        self.assertEqual(self.settings._ensure_telnyx_messaging_profile(), 'existing')
+        url = 'https://odoo.example.test/telnyx/webhook/message'
+        self.assertEqual(profiles.mock_calls, [
+            call.update('existing', webhook_url=url), call.retrieve('existing'),
+            call.update('existing', webhook_url=url, whitelisted_destinations=['GB', 'IE'])])
+
+    def test_missing_messaging_destinations_never_grant_worldwide_access(self):
+        self.settings.set_param('telnyx_messaging_profile_id', 'existing')
+        profiles = self.client.messaging_profiles
+        required = RuntimeError('Missing whitelisted destinations')
+        required.status_code = 400
+        required.body = {'errors': [{'code': '40331'}]}
+        profiles.update.side_effect = required
+        current = SimpleNamespace(id='existing', webhook_url=None, whitelisted_destinations=[])
+        profiles.retrieve.return_value.data = current
+        with self.assertRaisesRegex(ValidationError, 'allowed destinations'):
+            self.settings._ensure_telnyx_messaging_profile()
+        current.ai_assistant_id = 'assistant'
+        with self.assertRaisesRegex(ValidationError, 'profile changed'):
+            self.settings._ensure_telnyx_messaging_profile()
+        self.assertEqual(profiles.update.call_count, 2)
+        profiles.create.assert_not_called()
+
     def test_messaging_profile_error_quoting_404_does_not_create_another(self):
         self.settings.set_param('telnyx_messaging_profile_id', 'kept')
         profiles = self.client.messaging_profiles

@@ -952,6 +952,33 @@ class Settings(models.Model):
             str(escape(message)), title='Outbound Calls Blocked', warning=True, sticky=True)
         return False
 
+    def _update_telnyx_messaging_webhook(self, profiles, profile_id, webhook_url):
+        """Update only the webhook unless Telnyx requires the existing destinations."""
+        try:
+            profiles.update(profile_id, webhook_url=webhook_url)
+            return
+        except Exception as exc:
+            body = getattr(exc, 'body', None)
+            errors = body.get('errors') if isinstance(body, dict) else None
+            if (getattr(exc, 'status_code', None) != 400 or not isinstance(errors, list)
+                    or len(errors) != 1 or not isinstance(errors[0], dict)
+                    or str(errors[0].get('code')) != '40331'):
+                raise
+
+        # Never infer SMS permissions from voice settings or a new profile's defaults.
+        current = profiles.retrieve(profile_id).data
+        if (getattr(current, 'id', None) != profile_id or getattr(current, 'ai_assistant_id', None)
+                or self.env['connect.telnyx.ai.messaging'].sudo().search_count([('profile_sid', '=', profile_id)])):
+            raise ValidationError('The messaging profile changed. Review the routes again.')
+        if current.webhook_url == webhook_url:
+            return
+        destinations = getattr(current, 'whitelisted_destinations', None)
+        if not isinstance(destinations, list) or not destinations or not all(
+                isinstance(code, str) and re.fullmatch(r'[A-Z]{2}|\*', code) for code in destinations):
+            raise ValidationError(
+                'Set allowed destinations on the messaging profile in Telnyx, then review and sync again.')
+        profiles.update(profile_id, webhook_url=webhook_url, whitelisted_destinations=destinations)
+
     def _ensure_telnyx_messaging_profile(self):
         """Get or create the messaging profile used for Odoo messaging."""
         self._telnyx_check_binding()
@@ -963,6 +990,7 @@ class Settings(models.Model):
         profile_id = (self.env.context['telnyx_reviewed_profile'] if reviewed
                       else self.sudo().get_param('telnyx_messaging_profile_id'))
         dedicated = set(self.env['connect.telnyx.ai.messaging'].sudo().search([]).mapped('profile_sid'))
+        current = {}
         if reviewed and profile_id:
             current = self._telnyx_inventory('messaging_profiles').get(profile_id)
             if not current or current.get('ai_assistant_id') or profile_id in dedicated:
@@ -971,8 +999,8 @@ class Settings(models.Model):
             profile_id = False
         if profile_id:
             try:
-                client.messaging_profiles.update(
-                    profile_id, webhook_url=webhook_url)
+                if current.get('webhook_url') != webhook_url:
+                    self._update_telnyx_messaging_webhook(client.messaging_profiles, profile_id, webhook_url)
                 if reviewed:
                     self.sudo().set_param('telnyx_messaging_profile_id', profile_id)
                 return profile_id
@@ -988,10 +1016,9 @@ class Settings(models.Model):
         for profile in (() if reviewed else client.messaging_profiles.list()):
             if (profile.name == 'Odoo Connect' and profile.id not in dedicated
                     and not getattr(profile, 'ai_assistant_id', None)):
-                self.sudo().set_param(
-                    'telnyx_messaging_profile_id', profile.id)
-                client.messaging_profiles.update(
-                    profile.id, webhook_url=webhook_url)
+                if getattr(profile, 'webhook_url', None) != webhook_url:
+                    self._update_telnyx_messaging_webhook(client.messaging_profiles, profile.id, webhook_url)
+                self.sudo().set_param('telnyx_messaging_profile_id', profile.id)
                 return profile.id
         profile = client.messaging_profiles.create(
             name='Odoo Connect',

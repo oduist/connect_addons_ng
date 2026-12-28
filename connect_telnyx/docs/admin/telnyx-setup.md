@@ -114,6 +114,10 @@ only saves the local binding. **Apply sync** is a separate confirmation.
 The review expires after five minutes and is checked again on submission.
 Sync updates the exact messaging profile in the review. If it disappears,
 start a new review even if another profile has the same name.
+If the messaging webhook already matches, sync leaves it alone. When changing
+the URL, Connect keeps the profile's existing SMS destinations. If Telnyx
+requires a list and none is available, set the allowed countries on that
+messaging profile in Telnyx, then review and sync again.
 If a TeXML application with the same name already sends calls to another
 address, sync stops and names that address. Rename the application in one of
 the two databases and sync again. An application at this address is reused.

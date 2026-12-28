@@ -196,6 +196,20 @@ class TestTelnyxInventory(TelnyxTestCommon):
             self.assertEqual(client.messaging_profiles.update.call_args.kwargs['webhook_url'],
                              'https://example.test/odoo/telnyx/webhook/message')
 
+    def test_reviewed_matching_webhook_skips_update_and_saves_profile(self):
+        self.settings.set_param('telnyx_messaging_profile_id', False)
+        self.remote['messaging_profiles'][0].update(
+            webhook_url='https://odoo.example.test/telnyx/webhook/message',
+            whitelisted_destinations=['*'])
+        client = Mock()
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier), \
+                patch.object(type(self.settings), 'get_telnyx_client', return_value=client):
+            reviewed = self.settings._telnyx_reviewed_settings(self.settings._telnyx_sync_snapshot())
+            self.assertEqual(reviewed._ensure_telnyx_messaging_profile(), 'profile')
+            self.assertEqual(self.settings.get_param('telnyx_messaging_profile_id'), 'profile')
+            client.messaging_profiles.update.assert_not_called()
+            client.messaging_profiles.create.assert_not_called()
+
     def test_sync_uses_only_the_reviewed_messaging_profile(self):
         client = Mock()
         client.messaging_profiles.list.return_value = [SimpleNamespace(id='other', name='Odoo Connect')]
