@@ -295,6 +295,32 @@ class TestInfobipVoiceEvents(InfobipTestCommon):
         self.assertEqual(
             child_request['endpoint']['identity'], 'ib-voiceuser2')
 
+    def test_colleague_sees_who_calls(self):
+        """Click-to-call from a colleague's contact links that contact."""
+        target = self._create_connect_user('ib_voiceuser4', infobip_webrtc_enabled=True)
+        channel = self.env['connect.channel'].create({
+            'sid': 'agent-5', 'infobip_leg': True, 'status': 'in-progress',
+            'technical_direction': 'outbound-api', 'caller': '8401', 'called': '8402',
+            'caller_pbx_user': self.connect_user.id, 'caller_user': self.connect_user.user.id,
+            'partner': target.user.partner_id.id})
+        with patch(REQUESTS_PATH) as request:
+            request.return_value = make_response(json_data={'id': 'dlg-5'})
+            channel._infobip_start_user_ring(target)
+        custom = request.call_args.kwargs['json']['childCallRequest']['customData']
+        self.assertEqual(custom['CallerName'], self.connect_user.name)
+        self.assertEqual(custom['Partner'], str(self.connect_user.user.partner_id.id))
+
+    def test_formatted_forwarding_number_is_dialed(self):
+        self.number.with_context(skip_infobip_sync=True).write({
+            'destination': 'external', 'external_number': '+44 (0)20 7946-0018'})
+        with patch(REQUESTS_PATH) as request:
+            request.return_value = make_response(json_data={'id': 'dlg-1'})
+            self.env['connect.call']._on_infobip_voice_event(
+                call_received_event(), 'received')
+        self.assertEqual(
+            request.call_args.kwargs['json']['childCallRequest']['endpoint']['phoneNumber'],
+            '442079460018')
+
     def test_receive_and_terminal_replays_do_not_repeat_actions(self):
         Call = self.env['connect.call']
         with patch(REQUESTS_PATH) as request:

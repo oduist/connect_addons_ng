@@ -70,7 +70,9 @@ class ConnectMessage(models.Model):
     @api.model
     def _infobip_clean_number(self, number):
         """Drop the separators people type inside a phone number."""
-        number = (number or '').strip()
+        # Invisible direction marks come along with numbers copied from other apps.
+        number = re.sub(
+            r'[\u200e\u200f\u202a-\u202e\u2066-\u2069]', '', number or '').strip()
         if re.match(r'(\+|00)(?!\s*39)', number):
             # The zero of +44 (0)20 is dialed only inside the country. Italy
             # keeps it.

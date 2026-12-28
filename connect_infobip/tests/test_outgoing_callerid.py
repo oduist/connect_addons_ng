@@ -96,6 +96,21 @@ class TestInfobipOutgoingCallerid(InfobipTestCommon):
         self.assertFalse(released.exists())
         self.assertFalse(config.exists())
 
+    def test_auto_sync_off_leaves_infobip_numbers_alone(self):
+        Number = self.env['connect.infobip.number'].sudo()
+        Number.search([]).unlink()
+        listed = [{'numberKey': 'K1', 'number': '15550001111', 'capabilities': ['SMS', 'VOICE']}]
+        # The first sync creates the number, the later ones update it.
+        for enabled, pushes in [(False, 0), (False, 0), (True, 1)]:
+            self.settings.set_param('infobip_auto_sync', enabled)
+            with patch.object(type(self.settings), '_infobip_list_numbers',
+                              autospec=True, return_value=listed), \
+                    patch.object(type(Number), '_update_infobip_number',
+                                 autospec=True) as update:
+                Number.sync()
+            self.assertEqual(update.call_count, pushes)
+            self.assertEqual(Number.search([]).phone_number, '+15550001111')
+
     def test_number_setup_updates_what_already_exists(self):
         self.settings.set_param('infobip_calls_configuration_id', 'cfg-1')
         number = self.env['connect.infobip.number'].with_context(
