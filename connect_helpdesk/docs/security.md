@@ -7,7 +7,7 @@ groups and on Odoo's own Helpdesk access rules.
 
 | Group | Meaning for this module |
 |-------|-------------------------|
-| `connect.group_user` (Connect User) | Read access to Connect data. Users see the **Ticket** column and the linked ticket on call forms subject to their normal Helpdesk rights. |
+| `connect.group_user` (Connect User) | Read, create and edit calls within the core record rules, but not delete them. Users see the **Ticket** column and the linked ticket on call forms subject to their normal Helpdesk rights. |
 | `connect.group_admin` (Connect Administrator) | Full access, including editing the **Helpdesk** page on the Connect settings form (auto-create rules, default team and assignee). |
 | `connect.group_webhook` (Connect Webhook) | The identity used by provider webhook controllers; granted limited Helpdesk access so incoming call events can attach and create tickets (see below). |
 
