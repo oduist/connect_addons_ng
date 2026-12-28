@@ -11,8 +11,9 @@ when different).
 
 !!! info "Deduplication"
     Each event carries a stable `dedup_key` so the memory engine can collapse
-    replays. Lifecycle transitions key on the record and the transition label;
-    only free-form edits (`state_change`) key on a timestamp.
+    replays. Lifecycle transitions key on the record and the transition label.
+    A repeated transition, such as confirming a cancelled order again, adds a
+    number (`@confirmed-2`). Free-form edits (`state_change`) get a unique key.
 
 ## Sale orders — `sale.order`
 
@@ -24,23 +25,24 @@ Tracked order-line fields: `product_uom_qty`, `price_unit`, `discount`,
 === "Created"
 
     On `create`, a `kind="created"` event (`domain="sale"`) summarizing the
-    order lines.
+    order lines. Sections and notes are skipped. An order created in the `sale`
+    state also produces the `confirmed` event below.
 
     - **text** — e.g. `S00021 created for Acme Corp: 3 x Product A, 1 x Product B`
     - **data** — `amount_total`, `currency`, and a `lines` list
       (product, qty, uom, price_unit, discount, subtotal)
-    - **tags** — base tags + `stage:draft`, `via:sale.order`, `res:sale.order-<id>`
+    - **tags** — base tags + `stage:<state>`, `via:sale.order`, `res:sale.order-<id>`
     - **dedup_key** — `sale.order-<id>@created`
 
 === "Lifecycle"
 
-    On `write`, a `kind="lifecycle"` event when a state transition is detected:
+    On `write`, a `kind="lifecycle"` event when the value actually changes:
 
-    | Condition in `vals` | Label | dedup_key |
+    | Change | Label | dedup_key |
     |---------------------|-------|-----------|
-    | `state == 'sale'` | `confirmed` | `sale.order-<id>@confirmed` |
-    | `state == 'cancel'` | `cancelled` | `sale.order-<id>@cancelled` |
-    | `locked is True` | `locked` | `sale.order-<id>@locked` |
+    | `state` becomes `sale` | `confirmed` | `sale.order-<id>@confirmed` |
+    | `state` becomes `cancel` | `cancelled` | `sale.order-<id>@cancelled` |
+    | `locked` is switched on | `locked` | `sale.order-<id>@locked` |
 
     - **data** — `amount_total`, `currency`
     - **tags** — base tags + `outcome:<label>`, `via:sale.order`,
@@ -48,26 +50,29 @@ Tracked order-line fields: `product_uom_qty`, `price_unit`, `discount`,
 
 === "State change (renegotiation)"
 
-    On `write` to an order **already in `sale` state** that is not itself a
-    lifecycle transition, a `kind="state_change"` event capturing what changed.
-    Tracked scalars are snapshotted **before** `super().write()`; the order-line
-    o2m command list is parsed into per-line add / update / delete diffs.
+    On `write` to an order **already in `sale` state** that touches
+    a tracked field or the order lines, a `kind="state_change"` event capturing
+    what changed. Tracked fields and lines are read **before** and after
+    `super().write()` and compared, so recomputed totals are included. Changes
+    written directly to order lines, for example from the product catalog, are
+    not captured.
 
-    - **text** — e.g. `Sale order S00021 (Acme Corp) edited: amount_total: 900.0 -> 1100.0; Product A.price_unit: 300 -> 350`
+    - **text** — e.g. `Sale order S00021 (Acme Corp) edited: amount_total: 900.0 -> 1100.0; Product A.price_unit: 300.0 -> 350.0; line added: 2 x Product B`
     - **data** — `{"changes": {...}}` with old→new pairs per field and per line
     - **tags** — base tags + `signal:renegotiation`, `via:sale.order`,
       `res:sale.order-<id>`
-    - **dedup_key** — `sale.order-<id>@edit-<timestamp>`
+    - **dedup_key** — `sale.order-<id>@edit-<uuid>`
 
 ## Invoices & refunds — `account.move`
 
-On `action_post`, a `kind="lifecycle"` event (`domain="account"`) for moves of
+On posting (`_post`), a `kind="lifecycle"` event (`domain="account"`) for moves of
 type `out_invoice`, `out_refund`, `in_invoice`, or `in_refund`. Other move types
 (journal entries, etc.) are ignored.
 
 - **role** — `vendor` for `in_*` move types, otherwise `customer`
 - **text** — e.g. `Invoice INV/2026/0007 posted for Acme Corp: 1100.00 EUR due 2026-09-10.`
-  (refunds are labelled `Credit Note / Refund`)
+  (the other types are labelled `Credit note`, `Vendor bill` and `Vendor credit
+  note`; the amount is always positive)
 - **data** — `move_type`, `amount_total`, `amount_total_signed`,
   `company_currency`, `invoice_date_due`, `payment_state`
 - **tags** — base tags + `move_type:<type>`, `via:account.move`,
@@ -78,14 +83,21 @@ type `out_invoice`, `out_refund`, `in_invoice`, or `in_refund`. Other move types
 
 On `create` of a partial reconcile, a `kind="lifecycle"` event
 (`domain="account"`) for each reconcile that touches a customer or vendor
-invoice/refund. When both sides are documents, a real invoice
-(`out_invoice`/`in_invoice`) is preferred over a refund.
+invoice/refund and a payment. A payment is an entry in a bank, cash or credit
+card journal, which includes Point of Sale payments of invoiced orders. Credit
+note offsets, exchange differences, cash basis taxes, write-offs and other
+entries in miscellaneous journals are not payments and are skipped. A Point of
+Sale order invoiced after its session was closed is settled by an entry in the
+closing journal and produces no payment event either.
+A payment method without an outstanding account posts no journal entry, so its
+payment produces an event only once a bank statement line is reconciled.
 
-Lateness is computed from the reconcile's `max_date` versus the invoice's
-`invoice_date_due`; when the payment lands after the due date the event adds a
+Lateness is computed for invoices and bills, not refunds, from the date of the
+payment entry versus the invoice's `invoice_date_due`; when the payment lands after the due date the event adds a
 `signal:late_payment` tag and reports the day count.
 
 - **text** — e.g. `Invoice INV/2026/0007 (Acme Corp) received payment 1100.00 EUR on 2026-09-14 (4 days late).`
+  (`was paid` for vendor bills, `was refunded` for refunds)
 - **data** — `amount`, `company_currency`, `payment_date`, `days_late`,
   `invoice_ref`, `invoice_id`
 - **tags** — base tags + `kind:payment`, `via:account.partial.reconcile`,
