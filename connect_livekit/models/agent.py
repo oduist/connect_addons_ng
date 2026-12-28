@@ -241,6 +241,12 @@ class LivekitAgent(models.Model):
             Lead = self.env["crm.lead"].sudo()
             lead = Lead.get_lead_by_number(phone) if phone else Lead
             if not lead:
+                # Without the number of the call Connect CRM cannot link the
+                # call to this lead and may create a second one.
+                phone = payload.get("phone") or self._live_phone(
+                    channel_sid) or phone
+                lead = Lead.get_lead_by_number(phone) if phone else Lead
+            if not lead:
                 vals = {
                     "name": title,
                     "partner_id": partner.id if partner else False,
