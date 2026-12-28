@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Project
 - **Technical:** `connect_project`
-- **Version:** 20.0.1.0.6
+- **Version:** 20.0.1.0.7
 - **Depends:** `connect`, `project`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -20,7 +20,7 @@ since all providers funnel events through the shared `connect.call` ledger and i
 
 Responsibilities:
 - Link `connect.call` records to **two** possible targets: `project.task` (primary)
-  or `project.project` (fallback), matching the call's partner
+  or `project.project` (fallback), matching the click-to-call origin, else the call's partner
 - Create a new task (or open the already-linked one) directly from a call, via
   `create_task_button`
 - Show the linked task/project in the call form and list
@@ -54,15 +54,16 @@ Links calls to tasks/projects.
 | Method | Description |
 |--------|-------------|
 | `_match_call_records()` | Override: runs `_match_project_records()` in a savepoint, logs errors and re-raises serialization failures so Odoo retries the event |
-| `_match_project_records()` | If the call has a partner, was not unlinked and has neither `task` nor `project`, looks up an open task first, falling back to a project |
+| `_match_project_records()` | If the call was not unlinked and has neither `task` nor `project`, links the task or project the click-to-call started from. Otherwise looks up the partner's open task first, falling back to a project |
+| `_get_origin_project_record()` | Task or project a click-to-call started from, when the routing company allows it. It takes priority over the partner match, whatever its state. Private tasks are skipped |
 | `_get_ref()` | Override: returns `project.task,<id>` if `task` is set, else `project.project,<id>` if `project` is set, else falls through to `super()` |
-| `_check_project_company()` | Constraint: a call with `routing_company_id` accepts only records of that company or shared records |
+| `_check_project_company()` | Constraint, using `_is_project_record_allowed()`: a call with `routing_company_id` accepts only records of that company or shared records |
 | `create_task_button()` | UI action: opens the linked task's form, or a blank "New Task" form pre-filled with `default_partner_id` and a `default_name` derived from the external party |
 | `unlink_task()` | UI action: clears **both** `task` and `project` on this call |
 | `get_widget_fields()` | Override: adds `'task'` and `'project'` to the active-calls widget field list |
 | `_get_registration_targets()` | Adds `task`, else `project` to the core registration targets, so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
 
-**`_match_project_records()` lookup order (by-partner, open task first):**
+**`_match_project_records()` partner lookup order, without a click-to-call origin (open task first):**
 
 ```python
 task = tasks.search(domain + [
@@ -105,8 +106,7 @@ Extends tasks with call tracking, recordings, and phone display.
 | `connect_calls` | One2many → `connect.call` (field: `task`) | All calls linked to this task |
 | `connect_calls_count` | Integer | Nonstored count under the viewer’s call record rules |
 | `recorded_calls` | One2many → `connect.recording` (field: `task`) | Recordings whose call is linked to this task (see `recording.py` below) |
-| `partner_phone` | Char | `related='partner_id.phone'` — read-only display convenience |
-| `partner_mobile` | Char | `related='partner_id.mobile'` — same |
+| `partner_mobile` | Char | `related='partner_id.mobile'` — read-only display convenience. `partner_phone` is Odoo's own field |
 
 **Additional Methods:**
 
@@ -132,8 +132,7 @@ target — see Overview).
 | `connect_calls` | One2many → `connect.call` (field: `project`) | All calls linked to this project |
 | `connect_calls_count` | Integer | Nonstored count under the viewer’s call record rules |
 | `recorded_calls` | One2many → `connect.recording` (field: `project`) | Recordings whose call is linked to this project (see `recording.py` below) |
-| `partner_phone` | Char | `related='partner_id.phone'` — read-only display convenience |
-| `partner_mobile` | Char | `related='partner_id.mobile'` — same |
+| `partner_mobile` | Char | `related='partner_id.mobile'` — read-only display convenience. `partner_phone` is Odoo's own field |
 
 **Additional Methods:**
 
@@ -200,7 +199,7 @@ both models.
 - **List extension** (`connect.view_connect_call_tree`): adds `task` and `project`
   (both `optional="show"`) after `partner`
 - **Form extension** (`connect.view_connect_call_form`): adds a "Task" stat button
-  (fa-tasks icon, Project users only) after `create_partner_button`, plus a "Project" notebook page
+  (`check` icon, Project users only) after `create_partner_button`, plus a "Project" notebook page
   (`task` + `project` fields, and an `unlink_task` button visible whenever either
   is set: `invisible="not task and not project"`)
 
@@ -208,7 +207,7 @@ both models.
 - **Action** `connect_calls_task_action`: window action listing calls
   (`domain="[('task', '=', active_id)]"`, `view_mode="list,form"`)
 - **Form extension** (`project.view_task_form2`): smart button in `button_box`
-  showing `connect_calls_count` (fa-phone icon, `widget="statinfo"`), opening
+  showing `connect_calls_count` (`phone` icon, `widget="statinfo"`), opening
   `connect_calls_task_action`; inserts `partner_phone`/`partner_mobile` read-only
   fields with `widget="phone"` after `partner_id`; adds a "Recorded Calls"
   notebook page listing
@@ -220,7 +219,7 @@ both models.
 - **Action** `connect_calls_project_action`: window action listing calls
   (`domain="[('project', '=', active_id)]"`, `view_mode="list,form"`)
 - **Form extension** (`project.edit_project`): same pattern as `task_views.xml` —
-  smart button (`connect_calls_project_action`), `partner_phone`/`partner_mobile`
+  smart button (`connect_calls_project_action`), `partner_mobile`
   fields with `widget="phone"`, and a "Recorded Calls" notebook page listing
   `recorded_calls` with caller/called numbers rendered as plain fields
 
@@ -230,7 +229,7 @@ both models.
 
 | Core concept | How connect_project uses it |
 |---|---|
-| `connect.call._match_call_records()` | Override — match `call.partner` to an open task, else a project, at call start |
+| `connect.call._match_call_records()` | Override — link the click-to-call origin, else match `call.partner` to an open task or a project |
 | `connect.call.get_widget_fields()` | Override — exposes `task`/`project` in the active-calls widget |
 | `connect.call.register_summary_to_rec()` | Called by core `register_call_summary()` for each registration record, including this module's to post the summary to the task or project |
 | `connect.recording` | Extended with stored computed `task`/`project` links, powering the "Recorded Calls" pages |
