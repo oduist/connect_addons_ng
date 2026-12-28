@@ -168,7 +168,8 @@ class ConnectMessage(models.Model):
                 icon = 'check-circle'
             elif s in ('queued', 'deferred'):
                 icon = 'clock-o'
-            elif s in ('failed', 'undeliverable', 'error'):
+            elif s in ('failed', 'undeliverable', 'undelivered', 'error', 'rejected',
+                       'expired', 'sending_failed', 'delivery_failed'):
                 icon = 'times-circle'
             elif s in ('draft',):
                 icon = 'pencil-square-o'
@@ -207,7 +208,7 @@ class ConnectMessage(models.Model):
             'from_number': params.get('From'),
             'to_number': params.get('To'),
             'body': params.get('Body'),
-            'num_media': int(params.get('NumMedia', 0)),
+            'num_media': int(params.get('NumMedia') or 0),
             'from_city': params.get('FromCity'),
             'from_state': params.get('FromState'),
             'from_zip': params.get('FromZip'),
