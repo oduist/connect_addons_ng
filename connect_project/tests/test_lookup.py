@@ -83,7 +83,7 @@ class TestLookup(ConnectProjectTestCommon):
 
     def test_create_with_connect_call_id_backlinks_call(self):
         call = self._create_call()
-        task = self.Task.with_context(connect_call_id=call.id).create({
+        task = self.Task.with_context(connect_task_call_id=call.id).create({
             'name': 'T', 'partner_id': self.partner.id,
         })
         self.env.flush_all()
@@ -128,7 +128,7 @@ class TestLookup(ConnectProjectTestCommon):
         deleted.unlink()
         for call_id in (hidden.id, deleted_id):
             with self.subTest(call_id=call_id):
-                self.assertTrue(self.Task.with_user(user).with_context(connect_call_id=call_id).create({
+                self.assertTrue(self.Task.with_user(user).with_context(connect_task_call_id=call_id).create({
                     'name': 'Callback', 'user_ids': [(4, user.id)]}))
         self.assertFalse(hidden.task)
 
@@ -180,7 +180,7 @@ class TestLookup(ConnectProjectTestCommon):
     def test_subtask_does_not_take_the_call_link(self):
         call = self._create_call()
         project = self.Project.create({'name': 'Support'})
-        task = self.Task.with_context(connect_call_id=call.id).create({
+        task = self.Task.with_context(connect_task_call_id=call.id).create({
             'name': 'Main', 'project_id': project.id,
             'child_ids': [(0, 0, {'name': 'Sub', 'project_id': project.id})]})
         self.assertTrue(task.child_ids)
@@ -195,6 +195,19 @@ class TestLookup(ConnectProjectTestCommon):
         call = self._create_call(caller=False)
         self.assertEqual(call.create_task_button()['context']['default_name'], 'Call from Unknown number')
 
+    def test_only_the_task_button_links_a_new_task(self):
+        """A quotation started from a call carries connect_call_id when it is
+        confirmed. Its generated service tasks must not take the call."""
+        project = self.Project.create({'name': 'Support'})
+        call = self._create_call(partner=self.partner.id, project=project.id)
+        self.Task.with_context(connect_call_id=call.id).create({
+            'name': 'Service', 'project_id': project.id})
+        self.assertFalse(call.task)
+        self.assertEqual(call.project, project)
+        context = call.create_task_button()['context']
+        task = self.Task.with_context(**context).create({'project_id': project.id})
+        self.assertEqual(call.task, task)
+
     def test_linked_task_opens_without_the_call_context(self):
         """A contact created from that form must not replace the caller."""
         task = self._open_task()
@@ -202,6 +215,7 @@ class TestLookup(ConnectProjectTestCommon):
         action = call.create_task_button()
         self.assertEqual(action['res_id'], task.id)
         self.assertNotIn('connect_call_id', action['context'])
+        self.assertNotIn('connect_task_call_id', action['context'])
 
     def test_summary_edit_with_restricted_task(self):
         self.Settings.set_param('register_summary', True)
