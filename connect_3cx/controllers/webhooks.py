@@ -616,7 +616,8 @@ class ThreeCXWebhooksController(http.Controller):
             else:
                 own, own_number = called_ext, channel.called_number
                 other, other_number = caller, channel.caller_number
-            return bool(own and own == own_number and digits(other)
+            # Both sides of a withheld number have no digits.
+            return bool(own and own == own_number
                         and digits(other) == digits(other_number))
 
         # On-demand recordings can start long after the answer.
