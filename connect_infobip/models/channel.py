@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import logging
+import re
 
 from psycopg2.extensions import TransactionRollbackError
 
@@ -29,6 +30,10 @@ INFOBIP_FAIL_MAP = {
 }
 
 INFOBIP_FINAL_STATES = dict(INFOBIP_FAIL_MAP, FINISHED='completed', FAILED='failed')
+
+# An international number as Infobip sends it. Shorter values are extensions
+# or service codes.
+BARE_NUMBER_RE = re.compile(r'^[1-9][0-9]{6,}$')
 
 # Infobip refuses a longer ring.
 MAX_CONNECT_TIMEOUT = 60
@@ -87,33 +92,43 @@ class Channel(models.Model):
             if not status:
                 return None
 
+        is_webrtc = (endpoint.get('type') or '').upper() == 'WEBRTC'
+
+        def e164(number):
+            # The ledger and the contacts store phone numbers with the plus.
+            # The caller of a web phone can be a long extension: keep it.
+            if (not is_webrtc and isinstance(number, str)
+                    and BARE_NUMBER_RE.match(number)):
+                return '+' + number
+            return number
+
         def endpoint_address(ep):
-            if (ep.get('type') or '').upper() == 'WEBRTC' and ep.get('identity'):
+            if is_webrtc and ep.get('identity'):
                 # client:{identity}@infobip parses through the core
                 # _get_channel_numbers regex and our get_user_by_uri.
                 return 'client:{}@infobip'.format(ep['identity'])
-            return ep.get('phoneNumber') or ep.get('identity') or ''
+            return e164(ep.get('phoneNumber')) or ep.get('identity') or ''
 
         direction = (call.get('direction') or '').upper()
         if direction == 'OUTBOUND':
-            caller = call.get('from')
-            called = endpoint_address(endpoint) or call.get('to')
+            caller = e164(call.get('from'))
+            called = endpoint_address(endpoint) or e164(call.get('to'))
             tech_dir = custom.get('technical_direction') or 'outbound-dial'
         else:
-            if (endpoint.get('type') or '').upper() == 'WEBRTC':
+            if is_webrtc:
                 caller = endpoint_address(endpoint)
             else:
-                caller = call.get('from')
+                caller = e164(call.get('from'))
             # A web phone calls the application, the dialed number is in
             # customData.
-            called = custom.get('dialed_number') or call.get('to')
+            called = custom.get('dialed_number') or e164(call.get('to'))
             tech_dir = 'inbound'
         params = {
             'sid': (event.get('callId') or call.get('id')
                     or call.get('callId')),
             'caller': caller,
             'called': called,
-            'to': call.get('to'),
+            'to': e164(call.get('to')),
             'technical_direction': tech_dir,
             'status': status,
             'call_type': 'phone',
