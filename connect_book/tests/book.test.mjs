@@ -115,3 +115,13 @@ test("general styles do not override search hits in code and catalog results", (
     assert.match(search, /\.o_connect_book_page_link \{ padding:/);
     assert.match(search, /\.o_connect_book_section \{ padding:/);
 });
+
+test("fields keep readable text and table columns keep whole words", () => {
+    const read = name => readFileSync(new URL(`../static/src/book/${name}.scss`, import.meta.url), "utf8");
+    // Odoo fields are transparent, so text and background must be set together.
+    assert.match(read("alchemy"), /\n {8}input \{[^}]*color:var\(--text\); background:var\(--surface\);/);
+    assert.match(read("book"), /\.form-control, \.form-select \{\s*color: #212529;\s*background-color: #fff;/);
+    assert.match(read("book"), /mark \{[^}]*color: #212529;/);
+    // "anywhere" is inherited from the article and shrinks columns to letters.
+    assert.match(read("book"), /\n {8}table \{[^}]*overflow-x: auto;\s*overflow-wrap: break-word;/);
+});
