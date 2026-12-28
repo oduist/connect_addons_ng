@@ -97,6 +97,49 @@ class TestInfobipWhatsApp(InfobipTestCommon):
             infobip_reply_number=self.second.number).default_get(['whatsapp_sender_id'])
         self.assertEqual(values['whatsapp_sender_id'], self.second.id)
 
+    def test_reply_never_falls_back_to_another_sender(self):
+        self.first.is_default = True
+        self.second.no_sync = True
+        Composer = self.env['connect.infobip.whatsapp_composer']
+        values = Composer.with_context(
+            infobip_reply_number=self.second.number).default_get(['whatsapp_sender_id'])
+        self.assertEqual(values['whatsapp_sender_id'], self.second.id)
+        values = Composer.with_context(
+            infobip_reply_number='+15550009999').default_get(['whatsapp_sender_id'])
+        self.assertFalse(values.get('whatsapp_sender_id'))
+
+    def test_ledger_message_selects_its_own_sender(self):
+        self.first.is_default = True
+        message = self.env['connect.message'].sudo().create({
+            'message_type': 'WhatsApp', 'status': 'received',
+            'from_number': '+15550003333', 'to_number': self.second.number})
+        values = self.env['connect.infobip.whatsapp_composer'].with_context(
+            active_model='connect.message', active_id=message.id,
+            default_phone=message.from_number).default_get(['whatsapp_sender_id'])
+        self.assertEqual(values['whatsapp_sender_id'], self.second.id)
+
+    def test_national_number_uses_the_country_of_the_record(self):
+        self.env.company.country_id = self.env.ref('base.us')
+        partner = self.env['res.partner'].create({
+            'name': 'Customer', 'country_id': self.env.ref('base.uk').id})
+        values = self.env['connect.infobip.whatsapp_composer'].with_context(
+            active_model='res.partner', active_id=partner.id,
+            default_phone='020 7946 0018').default_get(['phone'])
+        self.assertEqual(values['phone'], '+442079460018')
+
+    def test_copied_template_can_be_submitted(self):
+        copy = self.first_template.copy({'name': 'hello_again'})
+        self.assertFalse(copy.infobip_id)
+        self.assertEqual(copy.status, 'unsubmitted')
+
+    def test_template_sync_reports_failed_senders(self):
+        with patch.object(type(self.settings), '_infobip_api_request', autospec=True,
+                          side_effect=ValidationError('Unavailable')), \
+                patch.object(type(self.settings), 'connect_notify', autospec=True) as notify:
+            self.Template.sync()
+        # autospec passes the settings record first.
+        self.assertIn(self.first.number, notify.call_args.args[1])
+
     def test_unlisted_review_status_does_not_lose_the_submission(self):
         template = self.Template.create({
             'name': 'new_template', 'sender_id': self.first.id, 'body': 'Hello'})

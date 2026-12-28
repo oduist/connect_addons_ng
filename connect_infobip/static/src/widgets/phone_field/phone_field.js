@@ -1,6 +1,7 @@
 /** @odoo-module **/
 "use strict"
 
+import {_t} from "@web/core/l10n/translation"
 import {patch} from "@web/core/utils/patch"
 import {PhoneField} from "@web/views/fields/phone/phone_field"
 import {useService} from "@web/core/utils/hooks"
@@ -76,7 +77,7 @@ patch(PhoneField.prototype, {
             {
                 type: "ir.actions.act_window",
                 target: "new",
-                name: "Send WhatsApp Message",
+                name: _t("Send WhatsApp Message"),
                 res_model: "connect.infobip.whatsapp_composer",
                 views: [[false, "form"]],
                 context: {
