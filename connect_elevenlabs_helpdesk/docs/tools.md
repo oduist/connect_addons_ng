@@ -38,6 +38,7 @@ The ticket phone stays empty when the caller hides the number.
 | `helpdesk_ticket_activity` | `ticket_activity` | Supply `ticket_id` and `note` to add an internal note. |
 
 Text inputs are plain text and descriptions are returned as plain text.
+The addresses behind images and linked words are left out.
 Adjust the stage names in the agent prompt if your teams use other stages.
 For creation and updates, priority is a digit from 0 to 3. If creation
 times out, check Helpdesk before submitting again.
