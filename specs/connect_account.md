@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Account
 - **Technical:** `connect_account`
-- **Version:** 18.0.1.0.4
+- **Version:** 18.0.1.0.5
 - **Depends:** `connect`, `account`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -57,6 +57,8 @@ Links calls to invoices.
 | Method | Description |
 |--------|-------------|
 | `_match_call_records()` | Override: if the call has no invoice yet, links the invoice the click-to-call started from, or else the partner's open customer invoice from `get_invoice_by_partner()` |
+| `write()` | Override: maintains `invoice_unlinked`. Changing the call's contact to one of another customer (commercial entity) clears the invoice without blocking automatic linking |
+| `_mail_track()` | Override: names the previous invoice with elevated rights, so a Connect user without invoice access can unlink it |
 | `_get_origin_invoice()` | Invoice a click-to-call started from, when it is an open customer invoice of the call's partner and the routing company allows it |
 | `_check_invoice()`, `_check_invoice_company()` | Constraints: accept only an open customer invoice of the call's partner, in the routing company or, without one, in the user's active companies |
 | `_get_ref()` | Override: returns `account.move,<id>` if `invoice` is set, else falls through to `super()` |
