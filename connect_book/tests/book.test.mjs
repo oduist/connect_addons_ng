@@ -64,12 +64,46 @@ test("a section link prefers the heading over a page title with the same ID", as
     });
     web.content.el = {
         scrollTop: 0, getBoundingClientRect: () => ({top: 0}),
-        querySelectorAll: () => [node("section")], querySelector: () => node("title"),
+        querySelectorAll: selector => selector.startsWith("img") ? [] : [node("section")], querySelector: () => node("title"),
     };
     globalThis.CSS = {escape: value => value};
     app.heading = "overview";
     app.moveToTarget();
     assert.deepEqual(scrolled, ["section"]);
+    web.content.el = null;
+});
+
+test("a jump is repeated once the embedded images above the target have loaded", async () => {
+    const app = await open({book_page: "connect/user/calls.md"});
+    const scrolled = [];
+    const node = id => ({
+        id, scrollIntoView: () => scrolled.push(id), getBoundingClientRect: () => ({top: 0}),
+    });
+    const headings = [node("setup"), node("transfer")];
+    let loaded = [];
+    web.content.el = {
+        scrollTop: 0, getBoundingClientRect: () => ({top: 0}),
+        querySelectorAll: selector => selector.startsWith("img") ? [
+            {complete: true}, {complete: false, addEventListener: (type, fn) => { loaded.push(fn); }},
+        ] : headings,
+    };
+    const finish = async () => {
+        loaded.forEach(fn => fn());
+        loaded = [];
+        await new Promise(setImmediate);
+    };
+    app.heading = "transfer";
+    app.moveToTarget();
+    assert.deepEqual(scrolled, ["transfer"]);
+    await finish();
+    assert.deepEqual(scrolled, ["transfer", "transfer"]);
+    // A newer destination wins over the one that still waits for its images.
+    app.heading = "transfer";
+    app.moveToTarget();
+    app.heading = "";
+    app.moveToTarget();
+    await finish();
+    assert.equal(scrolled.length, 3);
     web.content.el = null;
 });
 
