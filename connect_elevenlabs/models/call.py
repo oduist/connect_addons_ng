@@ -3,6 +3,7 @@ from datetime import timedelta
 from markupsafe import escape
 
 from odoo import models, fields, release, api
+from odoo.addons.connect.models.channel import CALL_END_STATUSES
 from odoo.addons.connect.models.res_partner import format_number
 from odoo.exceptions import AccessError, ValidationError
 
@@ -78,8 +79,10 @@ class Call(models.Model):
             call = self._elevenlabs_existing_call(data, sid)
         if call and call.company_id and company and call.company_id != company:
             raise ValidationError('The call belongs to a different company.')
+        # A caller can return to the agent within one carrier call. The call keeps the first conversation.
+        repeated = bool(call.elevenlabs_conversation_id and call.elevenlabs_conversation_id != uid)
         if call and ((agent and call.elevenlabs_agent and call.elevenlabs_agent != agent) or
-                     (call.elevenlabs_conversation_id and call.elevenlabs_conversation_id != uid)):
+                     (repeated and call.elevenlabs_native)):
             raise ValidationError('The call belongs to another agent or conversation.')
         if call:
             external = call.called if call.direction == 'outgoing' else call.caller
@@ -92,8 +95,8 @@ class Call(models.Model):
             failure = 'no-answer'
         status = failure if failure in ('busy', 'no-answer', 'canceled', 'failed') else (
             'failed' if data.get('failure_reason') or data.get('status') == 'failed' else 'completed')
-        values = {'elevenlabs_conversation_id': uid}
-        if summary:
+        values = {} if repeated else {'elevenlabs_conversation_id': uid}
+        if summary and not repeated:
             values['elevenlabs_summary'] = escape(summary)
         if partner and not call.partner:
             values['partner'] = partner.id
@@ -160,16 +163,21 @@ class Call(models.Model):
                 and isinstance(sid, str) and sid and len(sid) < 512):
             return self.browse()
         call = self.browse(int(key)).exists()
-        if (not call or not call.elevenlabs_agent.agent_uid or call.elevenlabs_conversation_id or
-                call.status in ('completed', 'canceled', 'cancelled', 'failed', 'no-answer', 'busy') or
-                call.elevenlabs_agent._history_disabled() or
+        if (not call or not call.elevenlabs_agent.agent_uid or call.elevenlabs_agent._history_disabled() or
                 call.create_date < fields.Datetime.now() - timedelta(hours=24)):
+            return self.browse()
+        # Events update the oldest row when a SID was logged twice.
+        leg = call.channels.filtered(lambda channel: channel.sid == sid).sorted('id')[:1]
+        if not leg and not (call.elevenlabs_native and call.elevenlabs_call_sid == sid):
+            return self.browse()
+        # The caller's own leg decides. A colleague's leg can end first, and the caller can
+        # come back to the agent after an earlier conversation.
+        if (leg.status or call.status) in (*CALL_END_STATUSES, 'cancelled') or (
+                not leg.status and call.elevenlabs_conversation_id):
             return self.browse()
         company = call.elevenlabs_agent.company_id
         if ((call.company_id and call.company_id != company) or
                 (call.partner.company_id and call.partner.company_id != company)):
-            return self.browse()
-        if (not call.elevenlabs_native or call.elevenlabs_call_sid != sid) and sid not in call.channels.mapped('sid'):
             return self.browse()
         return call
 
@@ -205,8 +213,7 @@ class Call(models.Model):
         for sid in [call_sid, dynamic.get('sip_connect_channel_sid')]:
             if isinstance(sid, str) and sid:
                 channel = self.env['connect.channel'].search([('sid', '=', sid)], limit=1)
-                if channel.call and (not uid or (channel.call.elevenlabs_agent.agent_uid == uid and
-                                                not channel.call.elevenlabs_conversation_id)):
+                if channel.call and (not uid or channel.call.elevenlabs_agent.agent_uid == uid):
                     return channel.call
         for key in ('sip_connect_call_ref', 'call_id'):
             try:
@@ -241,6 +248,9 @@ class Call(models.Model):
         for rec in self:
             recording = recordings.filtered(lambda x, uid=rec.id: x.call.id == uid and x.elevenlabs_transcript)
             if recording:
+                # The call shows the summary of its first conversation. Show the matching transcript.
+                recording = recording.filtered(
+                    lambda x, uid=rec.elevenlabs_conversation_id: uid and x.sid == uid) or recording
                 rec.elevenlabs_transcript = recording[0].elevenlabs_transcript
                 rec.elevenlabs_recording_widget = recording[0].elevenlabs_recording_widget
             else:
