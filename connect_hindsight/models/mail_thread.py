@@ -47,7 +47,9 @@ class MailThread(models.AbstractModel):
     @tools.ormcache()
     def _memory_company_partner_ids(self):
         """Partners that represent our OWN companies — never a memory target."""
-        companies = self.env["res.company"].sudo().search([])
+        # An archived company is still ours.
+        companies = self.env["res.company"].sudo().with_context(
+            active_test=False).search([])
         partners = companies.partner_id | companies.partner_id.commercial_partner_id
         return set(partners.ids)
 
@@ -60,10 +62,12 @@ class MailThread(models.AbstractModel):
 
     def _memory_is_external(self, partner):
         """External = a real partner that is neither an internal employee
-        (linked to a non-share user) nor one of our own companies."""
+        (linked to a non-share user), nor one of our own companies, nor the
+        partner that all anonymous website visitors share."""
         if not partner:
             return False
-        if self._memory_internal_users(partner):
+        users = partner.sudo().with_context(active_test=False).user_ids
+        if any(not user.share or user._is_public() for user in users):
             return False
         if partner.commercial_partner_id.id in self._memory_company_partner_ids():
             return False
