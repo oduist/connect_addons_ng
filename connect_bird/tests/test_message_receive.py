@@ -254,6 +254,45 @@ class TestBirdMessageReceive(BirdTestCommon):
                     inbound_data(message_id='sms_' + method, sender='+31676543213'),
                     'sms.received')
 
+    def test_reply_belongs_to_the_contact_written_to(self):
+        Message = self.env['connect.message']
+        partners = self.env['res.partner'].create([
+            {'name': name, 'phone': '+31676543215'} for name in ('First', 'Second')])
+        for partner in partners:
+            sent = Message._register_bird_outgoing_message(
+                {'id': 'sms_to_%s' % partner.id, 'status': 'accepted',
+                 'from': self.number.number}, self.number, 'sms',
+                '+31676543215', 'hi', partner.id, 'res.partner')
+            self.assertEqual(sent.partner, partner)
+            bird_id = 'sms_from_%s' % partner.id
+            Message._receive_bird(
+                inbound_data(message_id=bird_id, sender='+31676543215'), 'sms.received')
+            reply = Message.search([('bird_message_id', '=', bird_id)])
+            self.assertEqual(reply.partner, partner)
+            self.assertEqual(reply.res_id, partner.id)
+            chatter = partner.message_ids.filtered(
+                lambda rec: rec.connect_message == reply)
+            self.assertEqual(chatter.author_id, partner)
+
+    def test_reply_threads_past_unmerged_receipt(self):
+        Message = self.env['connect.message']
+        partner = self.env['res.partner'].create({'name': 'Without a number'})
+        values = {
+            'bird_message_id': 'sms_overtaken', 'message_type': 'sms',
+            'from_number': self.number.number, 'to_number': '+31676543216',
+            'status': 'sent',
+        }
+        sent = Message.sudo().create(dict(
+            values, sender_user=self.env.uid, bird_status_only=False,
+            res_model='res.partner', res_id=partner.id))
+        Message.sudo().create(dict(values, bird_status_only=True))
+        Message._receive_bird(
+            inbound_data(message_id='sms_threaded', sender='+31676543216'),
+            'sms.received')
+        reply = Message.search([('bird_message_id', '=', 'sms_threaded')])
+        self.assertEqual(reply.parent_message, sent)
+        self.assertEqual(reply.res_id, partner.id)
+
     def test_failed_post_keeps_message(self):
         with patch.object(type(self.env['res.partner']), 'message_post', autospec=True,
                           side_effect=ValueError('post')), \

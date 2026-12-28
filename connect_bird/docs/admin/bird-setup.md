@@ -115,7 +115,8 @@ destination model for inbound messages from unknown senders (default:
 create a partner). `default_values` is a Python dict literal merged into
 the created record. A new partner's history includes the first message.
 Replies follow a prior conversation only when the Bird channel and both
-phone numbers match.
+phone numbers match. When several contacts share a number, a reply belongs
+to the contact your last message was sent to.
 
 ## Recordings
 
@@ -146,5 +147,6 @@ other provider (OpenAI key in core Connect settings).
   number with its country code.
 - **Click-to-call error about the agent phone** — set *Bird Agent Phone*
   on the Connect user.
-- Enable *Debug Mode* in core Connect settings to log every Bird API
-  request/response into the Debug Log.
+- Enable *Debug Mode* in core Connect settings to log the path and response
+  status of every Bird API request into the Debug Log. Error messages from
+  Bird are in the Odoo log.

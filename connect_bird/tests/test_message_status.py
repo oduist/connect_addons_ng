@@ -182,6 +182,46 @@ class TestBirdMessageStatus(BirdTestCommon):
         self.assertEqual(first.status, 'sent')
         self.assertEqual(second.status, 'delivered')
 
+    def _patch_commit(self, **kwargs):
+        return patch('odoo.addons.connect_bird.models.message.odoo_config',
+                     {'test_enable': False}), patch.object(
+                         self.env.cr, 'commit', **kwargs)
+
+    def test_poll_commits_after_each_message(self):
+        self._make_message('sms_commit1')
+        self._make_message('sms_commit2')
+        mock = BirdApiMock(default={'status': 'sent'})
+        config, commit = self._patch_commit()
+        with patch_bird_request(mock), config, commit as committed:
+            self.env['connect.message']._cron_poll_bird_status()
+        self.assertGreaterEqual(len(mock.calls), 2)
+        self.assertEqual(committed.call_count, len(mock.calls))
+
+    def test_poll_skips_message_finished_meanwhile(self):
+        messages = self._make_message('wam_first') | self._make_message('wam_second')
+
+        def webhook():
+            if any(messages.mapped('bird_last_poll')):
+                messages.filtered(lambda rec: not rec.bird_last_poll).status = 'read'
+
+        mock = BirdApiMock(default={'status': 'sent'})
+        config, commit = self._patch_commit(side_effect=webhook)
+        with patch_bird_request(mock), config, commit:
+            self.env['connect.message']._cron_poll_bird_status()
+        polled = [call['path'] for call in mock.calls if '/wam_' in call['path']]
+        self.assertEqual(len(polled), 1)
+        self.assertEqual(sorted(messages.mapped('status')), ['read', 'sent'])
+
+    def test_send_rejected_at_once_shows_the_error(self):
+        message = self.env['connect.message']._register_bird_outgoing_message(
+            {'id': 'sms_refused', 'status': 'rejected',
+             'last_error': {'code': 'insufficient_balance', 'description': 'No balance'}},
+            self.number, 'sms', '+31612345678', 'hello')
+        self.assertEqual(message.status, 'failed')
+        self.assertTrue(message.has_error)
+        self.assertEqual(message.error_code, 'insufficient_balance')
+        self.assertEqual(message.error_message, 'No balance')
+
     def test_read_receipt_of_received_message_is_ignored(self):
         ledger = self.env['connect.message']
         data = {

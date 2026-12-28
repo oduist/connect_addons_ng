@@ -18,7 +18,8 @@
                                     <div colspan="2">
                                         <small><strong>Create an access key (bk_...) in your
                                             <a href="https://bird.com/" target="_blank">Bird workspace</a>
-                                            with sms, whatsapp, voice and webhooks scopes
+                                            with sms, whatsapp, voice, numbers and webhooks scopes and
+                                            read access to sms_management and whatsapp_management
                                         </strong></small>
                                     </div>
                                     <field name="display_bird_access_key" string="Access Key" password="1"/>

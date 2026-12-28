@@ -32,6 +32,17 @@ class BirdNumber(models.Model):
         'Default',
         help='Default sender for outgoing messages and calls.')
 
+    @api.model
+    def _name_search(self, name='', args=None, operator='ilike', limit=100,
+                     name_get_uid=None):
+        # Odoo 15 has no _rec_names_search.
+        domain = list(args or [])
+        if name:
+            negative = operator.startswith('not') or operator == '!='
+            domain += ['&' if negative else '|',
+                       ('name', operator, name), ('number', operator, name)]
+        return self._search(domain, limit=limit, access_rights_uid=name_get_uid)
+
     def name_get(self):
         names = []
         for rec in self:
