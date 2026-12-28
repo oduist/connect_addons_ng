@@ -40,6 +40,27 @@ class TestHrRecruitmentPhoneDocuments(TransactionCase):
         self.assertEqual(applicant.partner_name, self.contact.name)
         self.assertEqual(applicant.email_from, self.contact.email)
 
+    def test_archived_application_is_not_listed(self):
+        candidate = self._create_applicant()
+        self._create_applicant(active=False)
+        doc, = self._documents(self.recruiter)
+        self.assertEqual(doc['count'], 1)
+        self.assertEqual(self.env['hr.applicant'].search(doc['domain']), candidate)
+
+    def test_only_selected_companies_are_listed(self):
+        company = self.env.company
+        other = self.env['res.company'].create({'name': 'Other recruitment company'})
+        self.recruiter.company_ids = [(4, other.id)]
+        own = self._create_applicant(company_id=company.id)
+        shared = self._create_applicant(company_id=False)
+        foreign = self._create_applicant(company_id=other.id)
+        contact = self.contact.with_user(self.recruiter)
+        for companies, expected in ((company, own | shared), (company | other, own | shared | foreign)):
+            scoped = contact.with_context(allowed_company_ids=companies.ids)
+            doc, = scoped._connect_contact_documents('applicants')
+            self.assertEqual(doc['count'], len(expected))
+            self.assertEqual(scoped.env['hr.applicant'].search(doc['domain']), expected)
+
     def test_recruitment_access_limits_documents(self):
         operator = new_test_user(
             self.env, login='phone_operator', groups='base.group_user,connect.group_user')
