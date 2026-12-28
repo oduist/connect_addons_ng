@@ -17,6 +17,11 @@ dedicated field. Keys can include `conversation_config`, `platform_settings`,
 `workflow`, `tags` and, on existing agents, `procedures`. Use a workspace
 secret reference for credentials. Keep a single source for each setting.
 
+Each prompt edit adds a **Prompt Version**, including edits made after
+selecting an earlier version. Loading a remote agent also loads the
+transfer rules whose target agents are linked in Odoo. Publish every
+transfer target and enter its condition before publishing the rules.
+
 Choose an active language model and an optional fallback from **Models and
 dictionaries**. An existing deprecated model remains visible until you
 choose its replacement. The language is a code such as `en`, `ru` or
@@ -81,7 +86,10 @@ The calendar tools use the verified call's company and an active internal
 organizer. Use an IANA time zone such as `Europe/Paris` or a whole-hour UTC
 offset. If omitted, the organizer's time zone applies. Availability covers
 08:00 to 18:00 local time. At a daylight saving transition, choose a unique
-time or supply a fixed offset. The booking tool rejects overlaps.
+time or supply a fixed offset. The booking tool rejects overlaps. All-day
+events and accepted or unanswered invitations block time. Events shown as
+**Available** and declined invitations do not. The agent reads existing
+appointments in the organizer's time zone.
 
 The agent can list or cancel an appointment booked through Connect for this
 customer while the customer is still an attendee. Manage older unmarked

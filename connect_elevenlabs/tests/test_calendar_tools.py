@@ -8,8 +8,9 @@ both the access path and the timezone arithmetic are worth pinning.
 import json
 from unittest.mock import patch
 
-from odoo import Command
+from odoo import Command, fields
 from odoo.tests import HttpCase, tagged, new_test_user
+from odoo.tools import mute_logger
 
 from ..controllers import calendar
 
@@ -104,6 +105,73 @@ class TestCalendarTools(HttpCase):
         }).json()
         self.assertEqual(slots, [{'start': '2026-09-02 10:00:00', 'stop': '2026-09-02 16:00:00'}])
 
+    def _availability(self, zone='UTC', day='2026-09-02'):
+        return self._post('get_available_slots', {
+            'user_id': self.organizer.id, 'start': day, 'timezone': zone}).json()
+
+    def test_all_day_event_blocks_the_organizer_day(self):
+        self.organizer.tz = 'America/Los_Angeles'
+        self.env['calendar.event'].with_user(self.organizer).sudo().create({
+            'name': 'Vacation', 'user_id': self.organizer.id, 'allday': True, 'show_as': 'busy',
+            'start_date': '2026-09-02', 'stop_date': '2026-09-02',
+            'start': '2026-09-02 08:00:00', 'stop': '2026-09-02 18:00:00'})
+        self.assertEqual(self._availability('America/Los_Angeles'), [])
+        booking = {'user_id': self.organizer.id, 'start': '2026-09-02 15:00:00',
+                   'stop': '2026-09-02 16:00:00', 'timezone': 'America/Los_Angeles'}
+        self.assertEqual(self._post('create_event', booking).json()['status'], 409)
+        # The day off ends at 16:00 on the next day in Tokyo.
+        self.assertEqual(self._availability('Asia/Tokyo', '2026-09-03'),
+                         [{'start': '2026-09-03 16:00:00', 'stop': '2026-09-03 18:00:00'}])
+
+    def test_hidden_caller_id_is_not_saved_as_a_phone(self):
+        for number in ('+266696687', 'anonymous'):
+            call = self.env['connect.call'].sudo().create({
+                'caller': number, 'called': '+15553330000', 'direction': 'incoming',
+                'elevenlabs_agent': self.agent.id})
+            sid = 'CAhidden%s' % call.id
+            self.env['connect.channel'].sudo().create({'call': call.id, 'sid': sid})
+            payload = {'call_id': str(call.id), 'channel_sid': sid, 'name': 'Hidden caller'}
+            self.assertEqual(self._post('create_partner', payload).status_code, 200)
+            self.assertEqual(call.partner.name, 'Hidden caller')
+            self.assertFalse(call.partner.phone)
+            contacts = self.env['res.partner'].search_count([('name', '=', 'Hidden caller')])
+            self.assertEqual(self._post('create_partner', payload).status_code, 400)
+            self.assertEqual(self.env['res.partner'].search_count([('name', '=', 'Hidden caller')]), contacts)
+
+    def test_invitations_block_time_and_free_events_do_not(self):
+        host = new_test_user(self.env, login='el_calendar_host', groups='base.group_user')
+        whole_day = [{'start': '2026-09-02 08:00:00', 'stop': '2026-09-02 18:00:00'}]
+        event = self.env['calendar.event'].with_user(host).sudo().create({
+            'name': 'Team meeting', 'user_id': host.id, 'start': '2026-09-02 08:00:00',
+            'stop': '2026-09-02 12:00:00',
+            'partner_ids': [Command.set((host.partner_id | self.organizer.partner_id).ids)]})
+        self.assertEqual(self._availability(), [{'start': '2026-09-02 12:00:00', 'stop': '2026-09-02 18:00:00'}])
+        event.attendee_ids.filtered(lambda row: row.partner_id == self.organizer.partner_id).state = 'declined'
+        self.assertEqual(self._availability(), whole_day)
+        event.write({'user_id': self.organizer.id, 'show_as': 'free'})
+        self.assertEqual(self._availability(), whole_day)
+
+    def test_meetings_are_listed_in_the_organizer_timezone(self):
+        self.organizer.tz = 'Europe/Paris'
+        self._post('create_event', {
+            'user_id': self.organizer.id, 'start': '2026-09-02 14:00:00', 'stop': '2026-09-02 15:00:00'})
+        meeting = self._post('get_meetings', {}).json()['meetings'][0]
+        self.assertEqual((meeting['start'], meeting['stop'], meeting['timezone']),
+                         ('2026-09-02 14:00:00', '2026-09-02 15:00:00', 'Europe/Paris'))
+        event = self.env['calendar.event'].sudo().browse(meeting['id'])
+        self.assertEqual(fields.Datetime.to_string(event.start), '2026-09-02 12:00:00')
+
+    def test_failed_initiation_answers_without_context(self):
+        def broken(agents, **kwargs):
+            agents.env.cr.execute('SELECT 1/0')
+
+        with (patch.object(type(self.agent), 'build_initiation_payload', broken),
+              mute_logger('odoo.sql_db', 'odoo.addons.connect_elevenlabs.controllers.main')):
+            response = self._post('conversation_initiation', {'agent_id': self.agent.agent_uid})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('application/json', response.headers['Content-Type'])
+        self.assertEqual(response.json()['dynamic_variables'], {})
+
     def test_create_event_is_idempotent(self):
         payload = {
             'user_id': self.organizer.id,
@@ -143,8 +211,9 @@ class TestCalendarTools(HttpCase):
         self.assertEqual(self._post('remove_meeting', {'event_id': event_id}).json()['status'], 404)
 
     def test_rejects_bad_dates_and_expired_call(self):
-        data = {'user_id': self.organizer.id, 'start': '2026-03-29 03:15:00',
-                'stop': '2026-03-29 05:15:00', 'timezone': 'Europe/Chisinau'}
+        # Chisinau would depend on the installed tzdata release.
+        data = {'user_id': self.organizer.id, 'start': '2026-03-29 02:15:00',
+                'stop': '2026-03-29 05:15:00', 'timezone': 'Europe/Paris'}
         for values in ({}, {'timezone': 'nowhere'}, {'timezone': 40}, {'start': []}, {'stop': None}):
             self.assertEqual(self._post('create_event', dict(data, **values)).json()['status'], 400)
         # With the tzdata package a region without a city names a directory.

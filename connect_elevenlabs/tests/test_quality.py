@@ -73,6 +73,21 @@ class TestPublication(TransactionCase):
         self.assertEqual(self.actions, [('patch_agent_settings_route', {
             'conversation_config': {'agent': {'first_message': 'Good morning'}}})])
 
+    def test_detached_draft_with_required_tests_can_be_published_again(self):
+        self.agent.action_detach_agent()
+        self.agent.action_review()
+        self.client.request.side_effect = lambda operation, *args, **kw: dict(self.remote, agent_id='agent_new')
+        self.agent.update_elevenlabs_agent()
+        self.assertEqual((self.agent.agent_uid, self.agent.required_tests), ('agent_new', 't1'))
+
+    def test_test_options_require_the_expected_types(self):
+        self.agent.write({'test_name': 'Greeting', 'test_message': 'Hello', 'test_success': 'Greets'})
+        for options in ('{"chat_history": "x"}', '{"tool_call_parameters": [1]}'):
+            self.agent.test_options = options
+            with self.assertRaises(ValidationError):
+                self.agent.action_create_test()
+        self.assertFalse(self.actions)
+
     def test_simulation_cannot_use_live_tools(self):
         self.agent.name = 'Edited'
         self.agent.action_review()

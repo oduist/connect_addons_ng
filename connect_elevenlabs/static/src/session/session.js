@@ -116,6 +116,7 @@ export class AgentSession extends Component {
     }
 
     async startVoice(epoch) {
+        this.interrupted = -1;
         const context = this.audio = new AudioContext();
         await context.resume();
         await context.audioWorklet.addModule("/connect_elevenlabs/static/src/session/worklet.js");
@@ -177,9 +178,11 @@ export class AgentSession extends Component {
         audio.createMediaStreamSource(mic).connect(capture);
         capture.connect(audio.destination);
         capture.port.onmessage = ({ data }) => {
-            if (epoch === this.epoch && !this.state.muted && socket.readyState === WebSocket.OPEN &&
+            if (epoch === this.epoch && socket.readyState === WebSocket.OPEN &&
                     socket.bufferedAmount < 256000) {
-                socket.send(JSON.stringify({ user_audio_chunk: encodeFrame(data, audio.sampleRate, this.input) }));
+                // Send silence while muted. The agent needs it to detect the end of the last turn.
+                const frame = this.state.muted ? new Float32Array(data.length) : data;
+                socket.send(JSON.stringify({ user_audio_chunk: encodeFrame(frame, audio.sampleRate, this.input) }));
             }
         };
         clearTimeout(this.openTimeout);
@@ -199,9 +202,14 @@ export class AgentSession extends Component {
                 this.socket.send(JSON.stringify({ type: "pong", event_id: event.ping_event.event_id }));
                 break;
             case "interruption":
+                this.interrupted = Number(event.interruption_event?.event_id ?? this.interrupted);
                 this.cancelAudio();
                 break;
             case "audio": {
+                // Audio of the interrupted response can still be in transit.
+                if (Number(event.audio_event.event_id) < this.interrupted) {
+                    break;
+                }
                 const samples = decodeFrame(event.audio_event.audio_base_64, this.output);
                 if (!samples.length) {
                     break;

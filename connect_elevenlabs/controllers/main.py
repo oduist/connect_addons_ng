@@ -5,12 +5,14 @@ import json
 import logging
 import time
 
+from psycopg2.extensions import TransactionRollbackError
 from werkzeug.exceptions import BadRequest, Forbidden, RequestEntityTooLarge, Unauthorized
 
 from odoo import fields, http
 from odoo.exceptions import AccessError, ValidationError
 
 from ..api.client import MAX_BYTES
+from ..models.call import is_withheld_caller
 
 logger = logging.getLogger(__name__)
 
@@ -94,15 +96,16 @@ class ConnectElevenlabsController(http.Controller):
         name = data.get('name')
         if not call or call.partner or not isinstance(name, str) or not name.strip():
             raise BadRequest('An unassigned agent call and a contact name are required.')
-        if call.direction == 'outgoing':
-            data['partner_phone'] = call.called
-        else:
-            data['partner_phone'] = call.caller
+        phone = call.called if call.direction == 'outgoing' else call.caller
+        if is_withheld_caller(phone):
+            # All hidden callers share this label. Saved as a phone, it would
+            # identify every later one as this contact.
+            phone = False
         partner = http.request.env['res.partner'].sudo().with_company(call.elevenlabs_agent.company_id).with_context(
             connect_call_id=call.id).create({
                 'company_id': call.elevenlabs_agent.company_id.id,
                 'name': name.strip(),
-                'phone': data.get('partner_phone')
+                'phone': phone,
             })
         # Now assign partner to the call.
         call.partner = partner.id
@@ -131,19 +134,24 @@ class ConnectElevenlabsController(http.Controller):
                 return http.request.make_json_response({
                     'type': 'conversation_initiation_client_data', 'dynamic_variables': {}})
             sip_headers = data.get('sip_headers') or {}
-            payload = http.request.env['connect.elevenlabs_agent'].sudo().build_initiation_payload(
-                caller=data.get('caller_id') or '',
-                called=data.get('called_number') or '',
-                agent_uid=data.get('agent_id') or '',
-                call_sid=data.get('call_sid') or '',
-                call_ref=sip_headers.get('X-Connect-Call-Ref') or '',
-                parent_sid=sip_headers.get('X-Connect-Channel-Sid') or '',
-            )
+            # A failed query must not abort the transaction that logs the request.
+            with http.request.env.cr.savepoint():
+                payload = http.request.env['connect.elevenlabs_agent'].sudo().build_initiation_payload(
+                    caller=data.get('caller_id') or '',
+                    called=data.get('called_number') or '',
+                    agent_uid=data.get('agent_id') or '',
+                    call_sid=data.get('call_sid') or '',
+                    call_ref=sip_headers.get('X-Connect-Call-Ref') or '',
+                    parent_sid=sip_headers.get('X-Connect-Channel-Sid') or '',
+                )
+        except TransactionRollbackError:
+            # Odoo replays the request in a fresh transaction.
+            raise
         except Exception:
             logger.warning('Conversation initiation context unavailable')
             payload = {"type": "conversation_initiation_client_data",
                        "dynamic_variables": {}}
-        return json.dumps(payload)
+        return http.request.make_json_response(payload)
 
     @http.route('/connect_elevenlabs/post_call', methods=['POST'],
                 type='http', auth='public', csrf=False)
