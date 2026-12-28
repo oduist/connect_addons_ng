@@ -20,6 +20,7 @@ REPLACED_MAPS = {
     'language_presets': ('conversation_config', 'language_presets'),
     'dynamic_variable_placeholders': ('conversation_config', 'agent', 'dynamic_variables',
                                       'dynamic_variable_placeholders'),
+    'procedures': ('procedures',),
 }
 
 
@@ -106,6 +107,16 @@ def snapshot(local, remote, previous=None):
     return {'local': local, 'remote': hashes}
 
 
+def adopt(baseline, local, remote):
+    """Accept local edits which already match the provider. Other fields keep their ancestor."""
+    before = dict(_leaves(baseline['local']))
+    hashes = dict(baseline['remote'])
+    for path, value in _leaves(local):
+        if path not in before or value != before[path]:
+            hashes[json.dumps(path)] = digest(_get(remote, path))
+    return {'local': local, 'remote': hashes}
+
+
 def _references(path, previous, local, remote):
     """Keep unknown IDs, remote order and options on existing references."""
     field = {'knowledge_base': 'id', 'pronunciation_dictionary_locators': 'pronunciation_dictionary_id'}.get(path[-1])
@@ -142,6 +153,13 @@ def _without_nulls(value):
     return value
 
 
+def _procedure_refs(items):
+    """Reduce provider details and shortened local entries to the references accepted on PATCH."""
+    if any(not isinstance(item, dict) or not item.get('version_id') for item in items.values()):
+        raise ValidationError('Select a published version for every procedure of this agent.')
+    return {key: {'procedure_id': key, 'version_id': item['version_id']} for key, item in items.items()}
+
+
 def _complete_maps(baseline, local, remote, patch, lines, conflicts):
     """Overlay reviewed leaf changes onto the latest complete provider dictionaries."""
     for field, path in REPLACED_MAPS.items():
@@ -171,7 +189,11 @@ def _complete_maps(baseline, local, remote, patch, lines, conflicts):
                 conflicts.append(label)
             lines.append('Remove · ' + label)
         if complete != live:
-            _put(patch, path, _without_nulls(complete) if field == 'language_presets' else complete)
+            if field == 'language_presets':
+                complete = _without_nulls(complete)
+            elif field == 'procedures':
+                complete = _procedure_refs(complete)
+            _put(patch, path, complete)
 
 
 def compare(baseline, local, remote):
@@ -222,6 +244,9 @@ def compare(baseline, local, remote):
                 desired = False
             elif path[-1] == 'backup_llm_config':
                 desired = {'preference': 'default'}
+            elif isinstance(old, list) and not path[-1].endswith('_events'):
+                # An empty event list would switch events off instead of restoring the default.
+                desired = []
         if desired == old:
             if changed and desired != live:
                 lines.append('Keep remote · ' + label)
