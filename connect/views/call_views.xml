@@ -4,7 +4,7 @@
         <field name="name">connect.call.tree</field>
         <field name="model">connect.call</field>
         <field name="arch" type="xml">
-            <list default_order="started_at desc, id desc">
+            <list default_order="started_at desc, id desc" create="false">
                 <field name="direction"/>
                 <field name="call_type" optional="hide"/>
                 <field name="caller"/>
@@ -83,7 +83,7 @@
                         </page>
                         <page name="error" string="Error" invisible="not has_error">
                             <group>
-                                <field name="has_error"/>
+                                <field name="has_error" readonly="1"/>
                                 <field name="error_code"/>
                                 <field name="error_message"/>
                             </group>
@@ -99,7 +99,7 @@
         <field name="name">Calls</field>
         <field name="res_model">connect.call</field>
         <field name="view_mode">list,form</field>
-        <field name="context">{'search_default_filter_today': 1}</field>
+        <field name="context">{}</field>
     </record>
 
     <menuitem id="menu_connect_calls_list"

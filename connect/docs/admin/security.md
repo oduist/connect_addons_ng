@@ -13,7 +13,7 @@ Connect defines four security groups.
 
 ### Assigning Groups
 
-When you create a PBX user and link it to an Odoo user, the Connect User group is automatically assigned. Assign **Supervisor** or **Admin** in Odoo user settings. Supervisors
+When you create a PBX user and link it to an Odoo user, the Connect User group is automatically assigned. An Odoo administrator receives Connect Admin instead. Assign **Supervisor** or **Admin** in Odoo user settings. Supervisors
 can select **Company totals** on the dashboards. They have no additional
 record, recording, cost, mailbox, queue or document access. The role also
 excludes individual contact and recording filters in company totals.
@@ -60,9 +60,9 @@ Two things this deliberately does **not** do:
 | Extensions (per provider) | Read | Full | — |
 | Call Flows (per provider) | Read | Full | — |
 | Endpoints (per provider) | Read, Write (own) | Full | — |
-| Settings | — | Full | — |
+| Settings | — | Read, Write, Create | — |
 | Favorites | Full | Full | — |
-| Debug Log | — | Full | Create |
+| Debug Log | — | Full | Read, Create |
 
 Numbers, caller IDs, extensions, call flows and endpoints are per-provider
 models owned by `connect_twilio`, `connect_freeswitch` and `connect_asterisk`;
@@ -70,11 +70,14 @@ their access rules ship with those modules and follow the same pattern.
 
 ## Protected Fields
 
-Sensitive fields are masked in the UI for non-managers (`base.group_erp_manager`):
+The settings forms show these saved secrets as asterisks to everyone:
 
-- **OpenAI API Key** — displays `****` unless user is an ERP Manager
-- **Twilio Auth Token** — displays `****` unless user is an ERP Manager
-- **Twilio API Secret** — displays `****` unless user is an ERP Manager
+- **OpenAI API Key**
+- **Twilio Auth Token**
+- **Twilio API Secret**
+
+The stored values can be read only by Odoo users with the access-management
+right (`base.group_erp_manager`).
 
 ## Webhook Security
 
@@ -87,7 +90,7 @@ When **Verify Requests** is enabled in settings, all incoming Twilio webhooks ar
 
 ### FreeSWITCH
 
-FreeSWITCH webhooks (`/freeswitch/xml`, `/freeswitch/webhook/*`) do not have signature verification. Ensure FreeSWITCH and Odoo communicate over a trusted network or use firewall rules to restrict access.
+FreeSWITCH requests (`/freeswitch/xml`, `/freeswitch/webhook/*`) must carry the shared webhook token. Odoo rejects a request without the valid token, and every request while no token is configured. The token travels with each request, so use HTTPS or a trusted network and restrict access with firewall rules.
 
 ### Webhook User
 
@@ -95,7 +98,7 @@ A special inactive Odoo user (`connect.user_connect_webhook`) is defined in core
 
 ## Record Rules
 
-- **Users** see only calls, messages, and recordings associated with their PBX user account
+- **Users** see only calls, messages, and recordings associated with their PBX user account. Messages without a sender, such as incoming ones, are visible to every Connect user
 - **Admins** see all records across all users
 - PBX user records are restricted: each user can only see their own PBX user record
 

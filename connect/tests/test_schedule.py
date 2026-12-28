@@ -304,6 +304,28 @@ class TestSchedule(ConnectTestCommon):
         status = self._status(datetime(2026, 8, 14, 7, 0))
         self.assertEqual(status['next_open'], datetime(2026, 8, 14, 22, 0))
 
+    def test_all_day_slots_store_the_local_date(self):
+        """The calendar view shows an all-day slot on its stored date."""
+        self.calendar.tz = 'America/New_York'
+        closed = self.schedule.slot_ids.filtered(lambda s: s.slot_type == 'closed')
+        self.assertTrue(closed)
+        for slot in closed:
+            self.assertEqual(slot.start.time().isoformat(), '00:00:00')
+            self.assertEqual(slot.start.date(), slot.stop.date())
+            self.assertIn(slot.start.weekday(), (5, 6))
+
+    def test_day_data_accepts_unfinished_special_day(self):
+        """The form preview sees a new line before its name is entered."""
+        draft = self.env['connect.schedule'].new({
+            'name': 'Draft', 'calendar_id': self.calendar.id,
+            'special_day_ids': [(0, 0, {
+                'date': date(2026, 8, 15), 'work_from': -1.0, 'work_to': 2.0})],
+        })
+        day = draft.get_day_data(date(2026, 8, 15), 1)[0]
+        self.assertEqual(day['source'], 'special')
+        self.assertFalse(day['label'])
+        self.assertEqual(day['windows'][0][0].hour, 0)
+
     def test_preview_html(self):
         self.assertIn('table', self.schedule.preview_html)
 

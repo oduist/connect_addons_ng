@@ -1,6 +1,8 @@
 from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
 
+from psycopg2.errors import DeadlockDetected, SerializationFailure
+
 from odoo.tests import new_test_user, tagged
 from odoo.exceptions import ValidationError
 from odoo.tools import mute_logger
@@ -387,6 +389,33 @@ class TestRecording(ConnectTestCommon):
         rollback.assert_called_once_with()
         self.assertEqual(seen, recs.ids)
         self.assertFalse(any(recs.mapped('transcription_pending')))
+
+    def test_cron_retries_after_a_transaction_conflict(self):
+        """A conflict or deadlock keeps the recording in the queue."""
+        Recording = self.env['connect.recording']
+        Recording.search([('transcription_pending', '=', True)]).transcription_pending = False
+        rec = Recording.with_context(skip_transcription=True).create({
+            'media_url': 'https://example.com/conflict.mp3', 'transcription_pending': True})
+        for error in (SerializationFailure, DeadlockDetected):
+            with patch(
+                'odoo.addons.connect.models.recording.Recording.get_transcript',
+                side_effect=error(),
+            ), patch.object(self.env.cr, 'commit') as commit, patch.object(
+                self.env.cr, 'rollback',
+            ) as rollback:
+                Recording._cron_transcribe_recordings()
+            rollback.assert_called_once_with()
+            commit.assert_not_called()
+            self.assertTrue(rec.transcription_pending)
+
+    def test_silent_audio_is_not_a_transcription_error(self):
+        rec = self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'recording_attachment': b'YXVkaW9fZGF0YQ==', 'recording_filename': 'silence.wav'})
+        with self.mock_openai_client() as client:
+            client.audio.transcriptions.create.return_value.segments = None
+            rec.transcribe_recording('test-key', 'Summarize this')
+        self.assertFalse(rec.transcription_error)
+        self.assertFalse(rec.transcript)
 
     def test_cron_keeps_results_written_before_an_error(self):
         """A failed audio cleanup must not discard a paid transcript."""
