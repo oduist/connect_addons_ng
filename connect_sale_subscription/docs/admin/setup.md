@@ -1,7 +1,7 @@
 # Enable Subscriptions
 
 Install `connect_sale_subscription` in Apps. This optional extension needs `connect_sale`
-and Odoo `sale_subscription` (Enterprise). It shares the Connect Sale entitlement.
+and Odoo `sale_subscription` (Enterprise).
 Assign read and, where appropriate, create access in Odoo Subscriptions.
 No permissions or telephone numbers are added by installation.
 
