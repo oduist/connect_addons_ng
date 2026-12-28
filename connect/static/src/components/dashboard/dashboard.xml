@@ -15,7 +15,7 @@
                             t-att-class="this.state.company ? 'btn-primary' : 'btn-secondary'"
                             t-att-disabled="this.state.loading" t-att-aria-pressed="this.state.company"
                             t-on-click="this.switchScope" title="Toggle company totals">
-                        <i class="fa fa-building-o me-2"/>Company totals
+                        <i class="oi me-2" data-icon="business"/>Company totals
                     </button>
                     <div class="btn-group" role="group" aria-label="Period">
                         <button t-foreach="[1,7,30,90]" t-as="d" t-key="d" type="button"
@@ -26,11 +26,11 @@
                     </div>
                     <button class="btn btn-secondary" type="button" t-on-click="() => this.state.expanded = !this.state.expanded"
                             t-att-aria-expanded="this.state.expanded">
-                        <i class="fa fa-sliders me-2"/>Filters
+                        <i class="oi me-2" data-icon="tune"/>Filters
                         <span class="badge text-bg-primary ms-2" t-if="this.filterCount" t-out="this.filterCount"/>
                     </button>
                     <button class="btn btn-secondary" type="button" title="Refresh" aria-label="Refresh" t-on-click="this.reload" t-att-disabled="this.state.loading">
-                        <i t-attf-class="fa fa-refresh {{this.state.loading ? 'fa-spin' : ''}}"/>
+                        <i class="oi" data-icon="refresh" t-att-class="{'oi-spin': this.state.loading}"/>
                     </button>
                 </header>
                 <form class="cd_panel cd_filters" t-if="this.state.expanded" t-on-submit.prevent="() => this.preset(0)">
@@ -95,11 +95,11 @@
                             <span class="cd_legend"><i/><t t-out="this.range(r.current)"/></span>
                             <span class="cd_legend cd_prior"><i/><t t-out="this.range(r.previous)"/></span>
                             <button t-if="!r.aggregate_only" class="btn btn-link ms-auto" t-on-click="() => this.open(this.metric.filter, this.metric.label)">
-                                View calls <i class="fa fa-arrow-right ms-1"/>
+                                View calls <i class="oi ms-1" data-icon="arrow_forward"/>
                             </button>
                         </div>
                         <div class="cd_empty" t-if="!r.current.summary.total and !r.previous.summary.total">
-                            <i class="fa fa-phone me-2"/>No calls match these dates and filters.
+                            <i class="oi oi-filled me-2" data-icon="phone"/>No calls match these dates and filters.
                         </div>
                         <t t-else="">
                             <div class="cd_chart">
@@ -130,7 +130,7 @@
                         <div class="cd_foot">
                             <span>Handled includes employee answers and completed outgoing calls. Consultations count with the original call.</span>
                             <button t-if="!r.aggregate_only" class="btn btn-link" t-on-click="() => this.open([['recording_ids', '!=', false]])">
-                                <i class="fa fa-microphone me-1"/>With recording · <t t-out="r.recorded"/>
+                                <i class="oi oi-filled me-1" data-icon="mic"/>With recording · <t t-out="r.recorded"/>
                             </button>
                         </div>
                     </section>

@@ -95,7 +95,7 @@ class TestCall(ConnectTestCommon):
         """Test voicemail icon shows when URL exists."""
         self.call.voicemail_url = 'https://example.com/vm.mp3'
         self.call.invalidate_recordset()
-        self.assertIn('fa-envelope-o', self.call.voicemail_icon)
+        self.assertIn('data-icon="mail"', self.call.voicemail_icon)
 
     def test_voicemail_widget_uses_internal_attachment_url_directly(self):
         """Internal voicemail attachment URLs should not be proxied."""

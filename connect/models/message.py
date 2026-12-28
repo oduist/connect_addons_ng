@@ -151,9 +151,9 @@ class ConnectMessage(models.Model):
     def _compute_direction_display(self):
         for rec in self:
             if rec.direction == 'incoming':
-                rec.direction_display = '<span class="fa fa-arrow-down p-1"/>'
+                rec.direction_display = '<span class="oi p-1" data-icon="arrow_downward"/>'
             elif rec.direction == 'outgoing':
-                rec.direction_display = '<span class="fa fa-arrow-up p-1"/>'
+                rec.direction_display = '<span class="oi p-1" data-icon="arrow_upward"/>'
             else:
                 rec.direction_display = ''
 
@@ -163,17 +163,17 @@ class ConnectMessage(models.Model):
             s = (rec.status or '').lower()
             icon = ''
             if s in ('sent', 'sending'):
-                icon = 'paper-plane'
+                icon = 'send'
             elif s in ('delivered', 'read', 'received'):
-                icon = 'check-circle'
+                icon = 'check_circle'
             elif s in ('queued', 'deferred'):
-                icon = 'clock-o'
+                icon = 'schedule'
             elif s in ('failed', 'undeliverable', 'undelivered', 'error', 'rejected',
                        'expired', 'sending_failed', 'delivery_failed'):
-                icon = 'times-circle'
+                icon = 'cancel'
             elif s in ('draft',):
-                icon = 'pencil-square-o'
-            rec.status_display = f'<span class="fa fa-{icon}"/>' if icon else ''
+                icon = 'edit_square'
+            rec.status_display = f'<span class="oi oi-filled" data-icon="{icon}"/>' if icon else ''
 
     @staticmethod
     def _format_phone_number(number):

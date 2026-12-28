@@ -12,15 +12,15 @@
                 <span t-if="this.state.call.duration_human" class="o_partner_name"><t t-out="this.state.call.duration_human"/></span>
                 <div class="text-center action-container" title="Customer" t-if="!(this.state.call.called_users.length &gt; 0 &amp;&amp; this.state.call.caller_user)">
                     <button t-if="this.state.call.partner" class="btn  p-3 border rounded-circle" t-on-click="this._openPartner">
-                        <i aria-label="Customer" class="fa fa-fw fa-lg fa-user"/>
+                        <i aria-label="Customer" class="oi oi-filled oi-fw oi-lg" data-icon="person"/>
                     </button>
                     <button t-else="" class="btn  p-3 border rounded-circle" t-on-click="this._createPartner">
-                        <i aria-label="Create Customer" class="fa fa-fw fa-lg fa-user-plus"/>
+                        <i aria-label="Create Customer" class="oi oi-filled oi-fw oi-lg" data-icon="person_add"/>
                     </button>
                 </div>
                 <div class="text-center action-container" title="Open in History">
                     <button class="btn  p-3 border rounded-circle" t-on-click="this._OpenInCallHistory">
-                        <i aria-label="Open in History" class="fa fa-fw fa-lg fa-address-card"/>
+                        <i aria-label="Open in History" class="oi oi-filled oi-fw oi-lg" data-icon="contact_page"/>
                     </button>
                 </div>
             </div>
@@ -66,7 +66,7 @@
                                 <div class="o_favorite" t-if="call.has_contact_number">
                                     <button aria-label="Favorite" t-attf-title="{{call.favorite ? 'Remove' : 'Add'}} {{peer.name || peer.number}} {{call.favorite ? 'from' : 'to'}} Favorites"
                                             t-on-click="() => this._onClickFavorite(call)">
-                                        <i t-attf-class="fa {{call.favorite ? 'fa-star' : 'fa-star-o'}}"/>
+                                        <i class="oi" data-icon="star" t-att-class="{'oi-filled': call.favorite}"/>
                                     </button>
                                 </div>
                             </td>
@@ -77,7 +77,7 @@
         </div>
         <div t-if="this.state.call" class="o_history_list">
             <div class="o_call_detail_header">
-                <i class="fa fa-arrow-circle-left" t-on-click="this._close_call_detail"/>
+                <i class="oi oi-filled" data-icon="arrow_circle_left" t-on-click="this._close_call_detail"/>
             </div>
             <CallDetail call="this.state.call"/>
         </div>

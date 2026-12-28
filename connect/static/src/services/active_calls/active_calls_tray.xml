@@ -3,7 +3,7 @@
 
     <div t-name="connect.active_calls_tray" owl="1">
         <button type="button" class="o-dropdown dropdown-toggle dropdown" tabindex="0" aria-expanded="false" title="Toggle Calls" t-on-click="this._onClick">
-            <i aria-label="Toggle Calls" class="fa fa-server" role="img"/>
+            <i aria-label="Toggle Calls" class="oi oi-filled" data-icon="dns" role="img"/>
         </button>
     </div>
 

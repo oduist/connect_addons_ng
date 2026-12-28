@@ -70,7 +70,7 @@ class TestMessage(ConnectTestCommon):
 
     def test_direction_display_incoming(self):
         """Test incoming direction shows down arrow."""
-        self.assertIn('fa-arrow-down', self.message.direction_display)
+        self.assertIn('data-icon="arrow_downward"', self.message.direction_display)
 
     def test_direction_display_outgoing(self):
         """Test outgoing direction shows up arrow."""
@@ -81,16 +81,16 @@ class TestMessage(ConnectTestCommon):
             'sender_user': self.admin_user.id,
             'status': 'sent',
         })
-        self.assertIn('fa-arrow-up', msg.direction_display)
+        self.assertIn('data-icon="arrow_upward"', msg.direction_display)
 
     def test_status_display_sent(self):
-        """Test sent status shows paper-plane icon."""
+        """Test sent status shows the send icon."""
         msg = self.env['connect.message'].create({
             'from_number': '+15551111111',
             'to_number': '+15552222222',
             'status': 'sent',
         })
-        self.assertIn('paper-plane', msg.status_display)
+        self.assertIn('data-icon="send"', msg.status_display)
 
     def test_status_display_delivered(self):
         """Test delivered status shows check icon."""
@@ -99,23 +99,23 @@ class TestMessage(ConnectTestCommon):
             'to_number': '+15552222222',
             'status': 'delivered',
         })
-        self.assertIn('check-circle', msg.status_display)
+        self.assertIn('data-icon="check_circle"', msg.status_display)
 
     def test_status_display_failed(self):
-        """Test failed status shows times icon."""
+        """Test failed status shows the cancel icon."""
         msg = self.env['connect.message'].create({
             'from_number': '+15551111111',
             'to_number': '+15552222222',
             'status': 'failed',
         })
-        self.assertIn('times-circle', msg.status_display)
+        self.assertIn('data-icon="cancel"', msg.status_display)
 
     def test_status_display_provider_failures(self):
         """Every provider failure status shows the failure icon."""
         for status in ('undelivered', 'rejected', 'expired', 'sending_failed', 'delivery_failed'):
             with self.subTest(status=status):
                 self.message.status = status
-                self.assertIn('times-circle', self.message.status_display)
+                self.assertIn('data-icon="cancel"', self.message.status_display)
 
     def test_receive_values_accept_an_empty_media_count(self):
         for count in ('', None):

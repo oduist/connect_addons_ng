@@ -24,7 +24,7 @@
             <form create="false">
                 <header>
                     <button name="get_transcript" type="object" string="Transcribe" groups="connect.group_admin"
-                            class="btn-primary" icon="fa-microphone"/>
+                            class="btn-primary" icon="mic"/>
                 </header>
                 <sheet>
                     <group name="summary" string="Summary" invisible="not summary">

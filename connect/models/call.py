@@ -250,7 +250,7 @@ class Call(models.Model):
             if recording:
                 recording = max(recording, key=lambda x: x.id)
                 rec.recording = recording
-                rec.recording_icon = '<span class="fa fa-file-sound-o"/>'
+                rec.recording_icon = '<span class="oi" data-icon="audio_file"/>'
                 rec.recording_widget = recording.recording_widget
             else:
                 rec.recording_icon = ''
@@ -300,7 +300,7 @@ class Call(models.Model):
     def _get_voicemail_icon(self):
         for rec in self:
             if rec.voicemail_url:
-                rec.voicemail_icon = '<span class="fa fa-envelope-o"/>'
+                rec.voicemail_icon = '<span class="oi" data-icon="mail"/>'
             else:
                 rec.voicemail_icon = ''
 
