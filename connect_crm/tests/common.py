@@ -62,7 +62,7 @@ class ConnectCrmTestCommon(TransactionCase):
         for key, value in defaults.items():
             self.Settings.set_param(key, value)
         self.Settings.set_param('auto_create_leads_sales_person', self.salesperson.id)
-        self.env.flush_all()
+        self.env['base'].flush()
 
 
     @contextmanager

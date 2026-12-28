@@ -38,15 +38,27 @@ class TestWebhookAccess(ConnectCrmTestCommon):
         teams = self.env['crm.team'].with_user(self.webhook_user).search([], limit=1)
         self.assertIsNotNone(teams.ids)
 
-    def test_webhook_user_can_read_mail_alias_domain(self):
-        domains = self.env['mail.alias.domain'].with_user(self.webhook_user).search([], limit=1)
-        self.assertIsNotNone(domains.ids)
-
     def test_salesperson_without_connect_reads_a_whole_lead(self):
         lead = self.Lead.create({'name': 'Mine', 'user_id': self.salesperson.id})
         values = lead.with_user(self.salesperson).read()[0]
         self.assertEqual(values['name'], 'Mine')
         self.assertNotIn('connect_calls', values)
+
+    def test_summary_is_saved_when_the_lead_is_not_readable(self):
+        self.Settings.set_param('register_summary', True)
+        agent = new_test_user(
+            self.env, login='crm_summary_agent', groups='base.group_user,connect.group_user')
+        lead = self.Lead.create({'name': 'Private', 'partner_id': self.partner.id})
+        call = self._create_call(lead=lead.id, answered_user=agent.id)
+        lead.flush()
+        self.env.cache.invalidate()
+        with self.mock_reload_view():
+            call.with_user(agent).summary = '<p>Send the offer.</p>'
+        for record in (lead, self.partner):
+            self.assertEqual(self.env['mail.message'].search_count([
+                ('model', '=', record._name), ('res_id', '=', record.id),
+                ('body', 'ilike', 'Send the offer'),
+            ]), 1, record._name)
 
     def test_lead_button_needs_sales_access(self):
         agent = new_test_user(
