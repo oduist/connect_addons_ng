@@ -1,5 +1,5 @@
 from odoo.exceptions import AccessError
-from odoo.tests import tagged
+from odoo.tests import new_test_user, tagged
 from odoo.tools import mute_logger
 
 from .common import ConnectCrmTestCommon
@@ -40,3 +40,18 @@ class TestWebhookAccess(ConnectCrmTestCommon):
     def test_webhook_user_can_read_mail_alias_domain(self):
         domains = self.env['mail.alias.domain'].with_user(self.webhook_user).search([], limit=1)
         self.assertIsNotNone(domains.ids)
+
+    def test_salesperson_without_connect_reads_a_whole_lead(self):
+        lead = self.Lead.create({'name': 'Mine', 'user_id': self.salesperson.id})
+        values = lead.with_user(self.salesperson).read()[0]
+        self.assertEqual(values['name'], 'Mine')
+        self.assertNotIn('connect_calls', values)
+
+    def test_lead_button_needs_sales_access(self):
+        agent = new_test_user(
+            self.env, login='crm_connect_only', groups='base.group_user,connect.group_user')
+        view_id = self.env.ref('connect.view_connect_call_form').id
+        views = self.env['connect.call'].with_user(agent)
+        self.assertNotIn('create_lead_button', views.get_view(view_id, 'form')['arch'])
+        agent.groups_id += self.env.ref('sales_team.group_sale_salesman')
+        self.assertIn('create_lead_button', views.get_view(view_id, 'form')['arch'])

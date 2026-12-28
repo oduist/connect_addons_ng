@@ -74,3 +74,21 @@ class TestCallActions(ConnectCrmTestCommon):
         lead.invalidate_recordset(['connect_calls', 'connect_calls_count'])
         self.assertEqual(len(lead.connect_calls), 2)
         self.assertEqual(lead.connect_calls_count, 2)
+
+    def test_lead_button_keeps_contact_phone_and_offers_source(self):
+        source = self.Source.create({'name': 'Button campaign', 'phone': '+380440000055'})
+        call = self._create_call(caller='+380672323231', partner=self.partner.id, source=source.id)
+        context = call.create_lead_button()['context']
+        self.assertNotIn('default_phone', context)
+        lead = self.Lead.with_context(**context).create({'name': 'From the button'})
+        self.assertEqual(lead.mobile, '+380672323231')
+        self.assertEqual(lead.source_id, source)
+        self.assertEqual(self.partner.phone, '+380671010101')
+        self.assertEqual(call.lead, lead)
+
+    def test_merge_keeps_calls(self):
+        leads = self._create_lead(name='First') + self._create_lead(name='Second', mobile='+380672323233')
+        calls = self._create_call(lead=leads[0].id) + self._create_call(lead=leads[1].id)
+        merged = leads.merge_opportunity()
+        self.assertTrue(all(call.lead == merged for call in calls))
+        self.assertEqual(merged.mobile, '+380672323233')

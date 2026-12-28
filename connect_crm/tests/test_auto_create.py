@@ -166,3 +166,26 @@ class TestAutoCreateLead(ConnectCrmTestCommon):
         call = self._create_call(caller='+380670000040', status='completed')
         call._auto_create_lead()
         self.assertEqual(call.lead.user_id, self.salesperson)
+
+    def test_second_number_of_a_contact_is_found_again(self):
+        self._set_autocreate_flags(auto_create_leads_for_in_calls=True)
+        first = self._create_call(caller='+380672323232', partner=self.partner.id)
+        first._auto_create_lead()
+        self.assertEqual(first.lead.mobile, '+380672323232')
+        self.assertEqual(self.partner.phone, '+380671010101')
+        second = self._create_call(caller='+380672323232', partner=self.partner.id)
+        second._match_call_records()
+        self.assertEqual(second.lead, first.lead)
+
+    def test_missing_caller_number_still_creates_a_lead(self):
+        self._set_autocreate_flags(auto_create_leads_for_in_calls=True)
+        call = self._create_call(caller=False)
+        self.assertTrue(call._auto_create_lead())
+        self.assertTrue(call.lead.name)
+
+    def test_outgoing_extension_creates_no_lead(self):
+        self._set_autocreate_flags(auto_create_leads_for_out_calls=True)
+        for called in ('600', '*97', False):
+            call = self._create_call(called=called, direction='outgoing')
+            self.assertFalse(call._auto_create_lead())
+            self.assertFalse(call.lead)
