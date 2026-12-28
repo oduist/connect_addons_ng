@@ -35,9 +35,9 @@ class TestProcessEvent(ConnectSaleTestCommon):
         call.sale_order = order
         self.assertEqual(call.ref, order)
 
-    def test_create_with_connect_call_id_backlinks_call(self):
+    def test_create_from_order_button_backlinks_call(self):
         call = self._create_call()
-        order = self.Order.with_context(connect_call_id=call.id).create({
+        order = self.Order.with_context(connect_sale_order_call_id=call.id).create({
             'partner_id': self.partner.id,
         })
         self.env.flush_all()
