@@ -6,15 +6,18 @@ shared settings that influence it.
 
 ## How invoices are matched
 
-Matching runs inside `connect.call.process_call_event()` — the hook every provider
-calls when a call is created — right after the core has recorded the call and
-resolved its partner:
+Matching runs inside `connect.call.process_call_event()`, which every provider calls
+for each call event, right after the core has recorded the call and resolved its
+partner:
 
 1. If the call already has a linked invoice, nothing happens (a manual assignment is
-   never overwritten).
-2. Otherwise, if the call has a **partner**, the module looks up that partner's most
-   recent open customer invoice.
-3. If one is found, it is attached to the call's `invoice` field.
+   never overwritten). A removed invoice is not linked again automatically.
+2. If the call was started from an open customer invoice of the same contact, that
+   invoice is used.
+3. Otherwise, if the call has a **partner**, the module looks up that partner's most
+   recent open customer invoice in the call's routing company. Without a routing
+   company, it searches the current company.
+4. If one is found, it is attached to the call's `invoice` field.
 
 An invoice qualifies only when **all** of these hold:
 
@@ -22,7 +25,7 @@ An invoice qualifies only when **all** of these hold:
 |-----------|-------|
 | Move type | `out_invoice` (customer invoice) |
 | State | `posted` |
-| Payment state | not `paid` |
+| Payment state | not `in_payment`, `paid` or `reversed` |
 
 The most recent qualifying invoice wins (ordered by invoice date, then id).
 
@@ -41,11 +44,12 @@ these two as searchable fields.
 ## Working with a linked call
 
 On the **Connect call form**, the **Invoice** notebook page shows the linked invoice
-and an **Unlink** button (visible only when an invoice is set). The call list gains
+and an **Unlink** button (visible only when an invoice is set). You can select only an
+open customer invoice that meets the conditions above. The call list gains
 an optional `Invoice` column (right of `Partner`).
 
 On the **invoice form**, a **Calls** smart button (phone icon) opens all calls
-linked to that invoice.
+linked to that invoice. Only Connect users see it.
 
 ## Call summaries
 
