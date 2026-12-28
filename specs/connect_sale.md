@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Sale
 - **Technical:** `connect_sale`
-- **Version:** 19.0.1.0.5
+- **Version:** 19.0.1.0.6
 - **Depends:** `connect`, `sale`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -28,7 +28,8 @@ Responsibilities:
 
 Unlike `connect_hr`, this bridge matches **by partner**, not by phone number — the
 call must already have `partner` populated (set by core's own partner-matching in
-`_match_call_records()`) before the sale lookup runs.
+`_match_call_records()`) before the sale lookup runs. A call started from a sale
+order links to that order.
 
 ---
 
@@ -50,7 +51,8 @@ Links calls to sale orders.
 
 | Method | Description |
 |--------|-------------|
-| `_match_call_records()` | Override: if the call has a partner and no order yet, looks up an open order for that partner via `get_order_by_partner()` and links it |
+| `_match_call_records()` | Override: if the call has no order yet, links the order the click-to-call started from, or else the partner's open order from `get_order_by_partner()` |
+| `_get_origin_sale_order()` | Order a click-to-call started from, when the routing company allows it. It takes priority over the partner match, whatever its state |
 | `_get_ref()` | Override: returns `sale.order,<id>` if `sale_order` is set, else falls through to `super()` |
 | `create_sale_order_button()` | UI action: if not already linked, links (or creates via the target form) a sale order for the call's partner; opens the order form (existing or blank `New Sale Order` with `default_partner_id`/`connect_call_id` in context) |
 | `unlink_sale_order()` | UI action: clear `sale_order` on this call |
@@ -60,17 +62,18 @@ Links calls to sale orders.
 **`_match_call_records()` behavior:**
 
 ```python
-if not call.sale_order and call.partner:
-    order = call._find_open_sale_order()
+if not call.sale_order:
+    order = call._find_sale_order()
     if order:
         call.sale_order = order
 ```
 
-`_find_open_sale_order()` searches the call's routing company and returns nothing
-after an unlink. A broad `try/except` keeps a lookup failure from breaking call
-ingestion.
+`_find_sale_order()` returns the origin order first, then searches the call's routing
+company. It returns nothing after an unlink. A savepoint and a broad `try/except` keep
+a lookup failure from breaking call ingestion. Serialization failures are raised so
+Odoo retries the event.
 
-**`create_sale_order_button()` behavior:** re-runs the same partner lookup as a
+**`create_sale_order_button()` behavior:** re-runs the same matching as a
 fallback (in case the call was answered before a matching order existed and one was
 created meanwhile), unless the order was unlinked, then opens the sale order form.
 For a new order only, `default_partner_id`, `connect_call_id` and, on a routed call,
