@@ -9,7 +9,7 @@
             <field name="path">/connect_elevenlabs_sale/get_orders</field>
             <field name="method">POST</field>
             <field name="param_type">body</field>
-            <field name="body_params_description">Partner ID must be known before calling this tool.</field>
+            <field name="body_params_description">The customer is identified by the call. Do not ask for an ID.</field>
             <field name="response_timeout_secs">20</field>
         </record>
 
@@ -26,12 +26,12 @@
         <!-- Sale Order Info -->
         <record id="tool_get_sale_order_info" model="connect.elevenlabs_agent_tool">
             <field name="name">get_sale_order_info</field>
-            <field name="description">get_sale_order_info is used to retrieve information about a sale order. </field>
+            <field name="description">get_sale_order_info is used to retrieve the status, items and delivery date of one of the customer's quotations or sales orders.</field>
             <field name="tool_type">webhook</field>
             <field name="path">/connect_elevenlabs_sale/get_order</field>
             <field name="method">POST</field>
             <field name="param_type">body</field>
-            <field name="body_params_description">Partner ID and order name must be known before calling this tool.</field>
+            <field name="body_params_description">The order reference must be known before calling this tool. The customer is identified by the call.</field>
             <field name="response_timeout_secs">20</field>
         </record>
 
@@ -57,11 +57,11 @@
         <!-- Elevenlabs Agent Tool: create_sale_order -->
         <record id="create_sale_order_tool" model="connect.elevenlabs_agent_tool">
             <field name="name">create_sale_order</field>
-            <field name="description">Create sales order.</field>
+            <field name="description">Create a draft quotation for the customer on the call. A salesperson confirms it later.</field>
             <field name="tool_type">webhook</field>
             <field name="path">/connect_elevenlabs_sale/create_order</field>
             <field name="method">POST</field>
-            <field name="body_params_description">Make sure you have all parameters before calling this method.</field>
+            <field name="body_params_description">Get product_id from get_products and confirm the product and quantity with the customer first.</field>
             <field name="response_timeout_secs">20</field>
             <field name="param_type">body</field>
         </record>
@@ -98,7 +98,7 @@
         <!-- Elevenlabs Agent Tool: get_products -->
         <record id="get_products_tool" model="connect.elevenlabs_agent_tool">
             <field name="name">get_products</field>
-            <field name="description">Get list of product and categories.</field>
+            <field name="description">Get the published products with their categories, prices and currency. A null items_in_stock means that availability is unknown.</field>
             <field name="tool_type">webhook</field>
             <field name="path">/connect_elevenlabs_sale/get_products</field>
             <field name="method">POST</field>
