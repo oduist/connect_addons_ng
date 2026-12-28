@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from odoo.tests import tagged
 
-from .common import BirdTestCommon, FakeResponse
+from .common import BirdApiMock, BirdTestCommon, FakeResponse, patch_bird_request
 
 # Live item of GET /v1/sms/templates (trimmed).
 SMS_TEMPLATE_ITEM = {
@@ -181,3 +181,38 @@ class TestBirdTemplates(BirdTestCommon):
         self.assertEqual(set(whatsapp.mapped('status')), {'approved'})
         self.assertEqual(whatsapp[0].get_variable_keys(), ['order_id'])
         self.assertIn('Order {{order_id}}', whatsapp.mapped('body_preview'))
+
+    def test_sms_language_comes_from_the_live_version(self):
+        Template = self.env['connect.bird.message_template']
+        version = {
+            'default_language': 'en', 'variables': [],
+            'languages': {'de': {'text': 'Hallo'}, 'en': {'text': 'Hello'}},
+        }
+        item = {'id': 'smt_draft', 'name': 'Draft', 'live_version_id': 'smv_1',
+                'default_language': 'fr', 'available_languages': ['de', 'en']}
+        with patch_bird_request(BirdApiMock(default=version)):
+            rows = [Template._map_remote_sms_template(row)
+                    for row in Template._with_remote_content(item, 'sms')]
+        self.assertEqual([(row['locale'], row['body_preview']) for row in rows],
+                         [('en', 'Hello')])
+
+    def test_whatsapp_language_lists_only_its_variables(self):
+        Template = self.env['connect.bird.message_template']
+        version = {
+            'variables': [{'key': key, 'type': 'text', 'required': True}
+                          for key in ('first_name', 'last_name', 'vip', 'header_url')],
+            'languages': {
+                'en': {'components': [{'type': 'body', 'text': 'Hi {{first_name}}'}]},
+                'fr': {'components': [{'type': 'body', 'text': 'Bonjour {{ last_name }}'}],
+                       'parameter_bindings': {
+                           'last_name': '{% if vip %}VIP {% endif %}{{ last_name }}'}},
+            },
+        }
+        item = {'id': 'wat_names', 'slug': 'names', 'live_version_id': 'wav_1',
+                'available_languages': ['en', 'fr']}
+        with patch_bird_request(BirdApiMock(default=version)):
+            rows = [Template._map_remote_whatsapp_template(row)
+                    for row in Template._with_remote_content(item, 'whatsapp')]
+        self.assertEqual(
+            [[v['key'] for v in json.loads(row['variables'])] for row in rows],
+            [['first_name', 'header_url'], ['last_name', 'vip', 'header_url']])
