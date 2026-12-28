@@ -79,8 +79,9 @@ Remote deletion is restricted to resources created by this database.
 After upgrading the provider and its Sales and Helpdesk extensions, publish
 the tools again. Customer actions require the call reference and channel
 identifier from the current phone leg. A supplied customer ID must match
-the call. The context expires at hangup, post-call processing or after 24
-hours. A previously linked Odoo webhook can be updated if its name and
+the call. The context expires when the caller's phone leg ends or after 24
+hours. On a native ElevenLabs number it also expires at post-call
+processing. A previously linked Odoo webhook can be updated if its name and
 URL still match. Other external tools remain read-only.
 
 Open **Recent executions** to check the latest 25 invocations, their
