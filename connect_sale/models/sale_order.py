@@ -9,9 +9,10 @@ logger = logging.getLogger(__name__)
 class SaleOrder(models.Model):
     _inherit = 'sale.order'
 
-    connect_calls = fields.One2many('connect.call', 'sale_order')
+    # Sales users without Connect access must still be able to read whole orders.
+    connect_calls = fields.One2many('connect.call', 'sale_order', groups='connect.group_user')
     connect_calls_count = fields.Integer(
-        compute='_get_connect_calls_count', string='Calls',
+        compute='_get_connect_calls_count', string='Calls', groups='connect.group_user',
     )
     partner_phone = fields.Char(related='partner_id.phone')
     partner_mobile = fields.Char(related='partner_id.mobile')
@@ -28,17 +29,17 @@ class SaleOrder(models.Model):
     def get_order_by_partner(self, partner):
         if not partner:
             return self.env['sale.order']
-        return self.search(
-            [('company_id', '=', self.env.company.id),
-             ('partner_id', '=', partner.id), ('state', 'in', ('draft', 'sent', 'sale'))],
-            order='id desc', limit=1,
-        )
+        domain = [('company_id', '=', self.env.company.id),
+                  ('partner_id', '=', partner.id), ('state', 'in', ('draft', 'sent', 'sale'))]
+        if self.env.context.get('connect_scoped_call'):
+            domain.append(('partner_id.company_id', 'in', [False, self.env.company.id]))
+        return self.search(domain, order='id desc', limit=1)
 
     @api.model_create_multi
     def create(self, vals_list):
         recs = super().create(vals_list)
         if self.env.context.get('connect_call_id') and recs:
-            call = self.env['connect.call'].browse(self.env.context['connect_call_id'])
-            if not call.sale_order:
+            call = self.env['connect.call'].browse(self.env.context['connect_call_id']).exists()
+            if call and not call.sale_order:
                 call.sale_order = recs[0]
         return recs
