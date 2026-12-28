@@ -324,8 +324,6 @@ class Campaign(models.Model):
         if self.state != 'sending':
             return
         submitted = False
-        if self.mode == 'campaign':
-            self.env['connect.settings']._elevenlabs_lock_receipts()
         try:
             operation, body = self._submission()
             if self._fingerprint(operation, body) != self.reviewed:

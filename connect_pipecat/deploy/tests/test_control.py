@@ -1,10 +1,12 @@
 """Offline call-control and CDR recovery tests for the Pipecat worker."""
 import asyncio
+import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
+import uvicorn
 from deepgram.listen.v1.client import AsyncV1Client
 from loguru import logger as pipecat_logger
 from pipecat.frames.frames import (
@@ -14,8 +16,10 @@ from pipecat.frames.frames import (
     LLMFullResponseStartFrame,
     LLMTextFrame,
     TTSAudioRawFrame,
+    TTSStoppedFrame,
 )
 from pipecat.processors.filters.identity_filter import IdentityFilter
+from pipecat.processors.frame_processor import FrameProcessor
 from pipecat.services.llm_service import LLMService
 from pipecat.services.settings import LLMSettings, TTSSettings
 from pipecat.services.tts_service import TTSService
@@ -25,6 +29,7 @@ from starlette.websockets import WebSocketState
 from connect_pipecat_service import bot
 from connect_pipecat_service.app import build_app
 from connect_pipecat_service.bot import CallState, run_call
+from connect_pipecat_service.config import ServiceSettings
 from connect_pipecat_service.odoo_client import OdooClient
 
 
@@ -144,6 +149,66 @@ async def test_greeting_is_transcribed_once():
             patch.object(bot, '_summarize', new_callable=AsyncMock, return_value=''):
         await asyncio.wait_for(run_call(FakeWebSocket(), 'leg', 1, odoo), 30)
     assert odoo.post_call_result.await_args.args[1] == 'Agent: Hello there'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('provider, service, rate', [
+    ('openai', bot.OpenAITTSService, 24000),
+    ('elevenlabs', bot.ElevenLabsTTSService, 16000),
+    ('deepgram', bot.DeepgramTTSService, 16000),
+])
+async def test_end_of_a_reply_leaves_the_mod_audio_fork_buffer(provider, service, rate):
+    tts = bot._build_tts({'language': 'en-US', 'tts': {
+        'provider': provider, 'model': 'x', 'voice': 'x', 'api_key': 'x',
+    }})
+    assert isinstance(tts, service)
+    tts._sample_rate = rate
+    pushed = []
+
+    async def push(_self, frame, _direction=None):
+        pushed.append(frame)
+
+    with patch.object(FrameProcessor, 'push_frame', autospec=True, side_effect=push):
+        await tts.push_frame(TTSStoppedFrame())
+    silence, stopped = pushed
+    assert isinstance(stopped, TTSStoppedFrame)
+    assert not any(silence.audio)
+    # The module's largest block, plus 40 ms that Pipecat's output can hold back.
+    assert len(silence.audio) / 2 / rate >= 0.24 + 0.04
+
+
+@pytest.mark.asyncio
+async def test_whole_greeting_is_played_without_a_next_reply():
+    websocket = FakeWebSocket()
+    packets = []
+    websocket.send_bytes = AsyncMock(side_effect=packets.append)
+
+    async def run_tts(_self, _text, context_id):
+        yield TTSAudioRawFrame(b'\0\x20' * 27120, 24000, 1, context_id=context_id)
+
+    odoo = AsyncMock()
+    odoo.hangup.return_value = {'ok': True}
+    odoo.get_agent.return_value = {
+        'greeting': 'Hello there', 'max_duration': 30, 'language': 'en-US',
+        'stt': {'api_key': 'x'}, 'llm': {'api_key': 'x'},
+        'tts': {'provider': 'openai', 'model': 'x', 'voice': 'alloy', 'api_key': 'x'},
+    }
+    with patch.object(bot, '_build_stt', return_value=IdentityFilter()), \
+            patch.object(bot, '_build_llm', return_value=IdentityFilter()), \
+            patch.object(bot.OpenAITTSService, 'run_tts', run_tts), \
+            patch.object(bot, '_summarize', new_callable=AsyncMock, return_value=''):
+        call = asyncio.create_task(run_call(websocket, 'leg', 1, odoo))
+        await asyncio.sleep(4)
+        await websocket.close()
+        await asyncio.wait_for(call, 30)
+    # mod_audio_fork releases audio once 3840 samples are waiting (8 kHz call).
+    played = waiting = b''
+    for packet in packets:
+        waiting += packet
+        if len(waiting) >= 2 * 3840:
+            played, waiting = played + waiting, b''
+    # 1.13 seconds of speech.
+    assert sum(sample > 4000 for sample in memoryview(played).cast('h')) >= 1.12 * 16000
 
 
 class GoodbyeLLM(LLMService):
@@ -287,6 +352,22 @@ def test_info_level_keeps_conversations_out_of_the_log(capsys):
     output = capsys.readouterr().err
     assert 'Sending killAudio' in output
     assert 'Generating chat' not in output
+
+
+@pytest.mark.parametrize('name, level', [
+    ('warn', logging.WARNING), ('DEBUG', logging.DEBUG), ('verbose', logging.INFO),
+])
+def test_log_level_names_do_not_stop_the_service(name, level):
+    from connect_pipecat_service.__main__ import parse_level
+    assert parse_level(name) == level
+    uvicorn.Config(None, log_level=parse_level(name))
+
+
+def test_service_token_ignores_surrounding_spaces():
+    settings = ServiceSettings(
+        ODOO_URL='https://odoo.invalid ', PIPECAT_SERVICE_TOKEN=' {}\n'.format('t' * 24))
+    assert settings.pipecat_service_token == 't' * 24
+    assert settings.odoo_url == 'https://odoo.invalid'
 
 
 @pytest.mark.parametrize('code, expected', [
