@@ -1,4 +1,7 @@
-from odoo import fields, models
+from datetime import datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+from odoo import api, fields, models
 
 
 class CalendarEvent(models.Model):
@@ -10,6 +13,35 @@ class CalendarEvent(models.Model):
     elevenlabs_booking_company_id = fields.Many2one(
         'res.company', readonly=True, index=True, copy=False, ondelete='set null',
         groups='connect.group_admin')
+
+    @api.model
+    def _elevenlabs_busy(self, organizer, start, stop):
+        """Return the organizer's sorted busy intervals between two UTC times."""
+        partner = organizer.partner_id
+        # A day off is a day where the organizer lives, not where the caller does.
+        tz = ZoneInfo(partner.tz or 'UTC')
+        # All-day events store fixed hours instead of UTC times, so widen the search.
+        events = self.search([
+            ('show_as', '!=', 'free'), '|', ('user_id', '=', organizer.id), ('partner_ids', 'in', partner.ids),
+            ('start', '<', stop + timedelta(days=1)), ('stop', '>', start - timedelta(days=1)),
+        ])
+
+        def midnight(day):
+            return datetime.combine(day, time.min, tz).astimezone(timezone.utc).replace(tzinfo=None)
+
+        busy = []
+        for event in events:
+            # A declined invitation stays on the event. The organizer still owns the slot.
+            if event.user_id != organizer and any(
+                    attendee.partner_id == partner and attendee.state == 'declined'
+                    for attendee in event.attendee_ids):
+                continue
+            begin, end = event.start, event.stop
+            if event.allday:
+                begin, end = midnight(event.start_date), midnight(event.stop_date + timedelta(days=1))
+            if begin < stop and end > start:
+                busy.append((begin, end))
+        return sorted(busy)
 
     def _elevenlabs_bookings(self, call, event_id=None):
         """Only expose single appointments booked for this caller through Connect."""

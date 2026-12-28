@@ -1,3 +1,4 @@
+import logging
 from unittest.mock import patch
 
 from odoo import Command
@@ -31,8 +32,11 @@ class TestIntegration(TransactionCase):
 
     def test_token_only_on_internal_tools(self):
         internal = self.env.ref('connect_elevenlabs.agent_tool_create_partner')
-        with self.assertNoLogs('odoo.addons.connect_elevenlabs.models.agent_tool', level='INFO'):
+        # Odoo 16 on Python 3.9 has an unreliable assertNoLogs.
+        with patch.object(logging.Logger, 'handle', autospec=True) as handle:
             schema = internal._compute_agent_tools_config()['api_schema']
+        self.assertFalse([entry for entry in handle.call_args_list if 'test-token' in entry.args[1].getMessage()
+                          or entry.args[1].name.startswith('odoo.addons.connect_elevenlabs')])
         self.assertEqual(schema['request_headers']['x-elevenlabs-agent-token'], 'test-token')
         self.assertEqual(schema['request_body_schema']['properties']['call_id']['dynamic_variable'],
                          'sip_connect_call_ref')

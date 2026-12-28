@@ -34,7 +34,7 @@
                             t-att-title="item.path">
                         <span class="o_el_method" t-att-data-method="item.method" t-out="item.method"/>
                         <span class="flex-grow-1" t-out="item.title"/>
-                        <i t-if="item.mode !== 'catalog'" t-att-class="item.mode === 'form' ? 'fa fa-external-link' : 'fa fa-lock'"
+                        <i t-if="item.mode !== 'catalog'" class="oi" t-att-data-icon="item.mode === 'form' ? 'open_in_new' : 'lock'"
                            aria-hidden="true"/>
                     </button>
                 </div>
@@ -174,7 +174,7 @@
                                               t-on-input="(ev) => this.change(field.key, ev.target.value)" spellcheck="false"/>
                                     <input t-else="" t-att-type="field.secret ? 'password' : 'text'" t-att-id="field.key"
                                            t-att-value="this.state.values[field.key] || ''" t-att-placeholder="field.example"
-                                           class="form-control" t-att-readonly="field.const !== undefined"
+                                           class="form-control" t-att-readonly="field.preset"
                                            autocomplete="off" t-on-input="(ev) => this.change(field.key, ev.target.value)"/>
                                 </div>
                             </section>

@@ -142,6 +142,10 @@ class AgentSync(models.Model):
         if any(
                 t.tool_type != 'system' and not t.tool_id for t in self.tools):
             raise ValidationError('Publish local tools before assigning them to the agent.')
+        if (prompt.get('built_in_tools') or {}).get('transfer_to_agent') and any(
+                not rule.transfer_to_agent.agent_uid or not (rule.condition or '').strip()
+                for rule in self.transfer_to_agent):
+            raise ValidationError('Publish each transfer target and enter its transfer condition first.')
         if any(
                 not d.knowledge_id or d.state != 'active' for d in self.knowledge_base):
             raise ValidationError('Upload pending knowledge documents first.')
@@ -226,6 +230,15 @@ class AgentSync(models.Model):
             linked = tools.search(['|', ('tool_id', 'in', prompt.get('tool_ids') or []),
                                    '&', ('tool_type', '=', 'system'), ('name', 'in', systems)])
             values['tools'] = [Command.set(linked.ids)]
+        transfer = (prompt.get('built_in_tools') or {}).get('transfer_to_agent') or {}
+        rules = (transfer.get('params') or {}).get('transfers')
+        if isinstance(rules, list):
+            values['transfer_to_agent'] = [Command.clear()]
+            for rule in rules:
+                target = self._linked_agent(rule.get('agent_id'))
+                if target:
+                    values['transfer_to_agent'].append(Command.create({
+                        'transfer_to_agent': target.id, 'condition': rule.get('condition')}))
         if 'knowledge_base' in prompt:
             ids = [row['id'] for row in prompt['knowledge_base'] or []]
             docs = self.env['connect.elevenlabs_knowledge'].search([('knowledge_id', 'in', ids)])
@@ -264,7 +277,8 @@ class AgentSync(models.Model):
         if not ids:
             ids = [agent['agent_id'] for agent in client.pages(
                 'get_agents_route', 'agents', query={'page_size': 100, 'archived': False})]
-        imported = skipped = 0
+        selected = self.browse()
+        skipped = 0
         for uid in dict.fromkeys(ids):
             rec = self._linked_agent(uid)
             if rec and rec.company_id not in self.env.companies:
@@ -282,9 +296,11 @@ class AgentSync(models.Model):
                     continue
             if not rec:
                 rec = self.create({'name': uid, 'agent_uid': uid, 'use_context': False})
+            selected |= rec
+        # Load after creating every link so that transfer rules find their targets.
+        for rec in selected:
             rec._load_agent(rec._remote(client))
-            imported += 1
-        return imported, skipped
+        return len(selected), skipped
 
     def _load_agent(self, remote):
         values = self._remote_values(remote)
@@ -392,7 +408,9 @@ class AgentSync(models.Model):
         self.write({'agent_uid': False, 'baseline': False, 'review': False, 'review_token': False,
                     'published_zero_retention': False, 'include_delivery': False,
                     'remote_details': False, 'el_virtual_number_uid': False, 'branch_id': False,
-                    'main_branch_id': False, 'version_id': False})
+                    'main_branch_id': False, 'version_id': False, 'review_kind': False, 'release_review': False,
+                    'branch_inventory': False, 'target_branch': False, 'source_branch': False,
+                    'restore_version': False})
         return notice('Local link detached. Remote resources are unchanged.')
 
     def delete_elevenlabs_agent(self):

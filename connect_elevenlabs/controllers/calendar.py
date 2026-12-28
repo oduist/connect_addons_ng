@@ -73,19 +73,17 @@ class CalendarController(http.Controller):
             stop = self._utc(midnight + timedelta(hours=18), tz)
         except (ValueError, KeyError, TypeError, OverflowError):
             return http.request.make_json_response({'status': 400, 'detail': 'Invalid date or time zone.'})
-        events = http.request.env['calendar.event'].sudo().search([
-            ('user_id', '=', organizer.id), ('start', '<', stop), ('stop', '>', start)
-        ], order='start asc')
+        busy = http.request.env['calendar.event'].sudo()._elevenlabs_busy(organizer, start, stop)
 
         def local(value):
             return value.replace(tzinfo=timezone.utc).astimezone(tz).strftime('%Y-%m-%d %H:%M:%S')
 
         free_intervals = []
         cursor = start
-        for event in events:
-            if event.start > cursor:
-                free_intervals.append({'start': local(cursor), 'stop': local(event.start)})
-            cursor = max(cursor, event.stop)
+        for busy_start, busy_stop in busy:
+            if busy_start > cursor:
+                free_intervals.append({'start': local(cursor), 'stop': local(busy_start)})
+            cursor = max(cursor, busy_stop)
             if cursor >= stop:
                 break
         if cursor < stop:
@@ -115,14 +113,13 @@ class CalendarController(http.Controller):
             return http.request.make_json_response({'status': 400, 'detail': 'Invalid date or time zone.'})
         if stop_date <= start_date:
             return http.request.make_json_response({'status': 400, 'detail': 'Invalid meeting interval.'})
-        events = http.request.env['calendar.event'].sudo().search([
-            ('user_id', '=', organizer.id), ('start', '<', stop_date), ('stop', '>', start_date)])
-        if any(event.start == start_date and event.stop == stop_date
-               and event.elevenlabs_booking_partner_id == partner
-               and event.elevenlabs_booking_company_id == company
-               and partner in event.partner_ids for event in events):
+        events = http.request.env['calendar.event'].sudo()
+        if events.search_count([
+                ('user_id', '=', organizer.id), ('start', '=', start_date), ('stop', '=', stop_date),
+                ('elevenlabs_booking_partner_id', '=', partner.id),
+                ('elevenlabs_booking_company_id', '=', company.id), ('partner_ids', 'in', partner.ids)]):
             return http.request.make_json_response({'status': 200, 'detail': 'Event already exist!'})
-        if events:
+        if events._elevenlabs_busy(organizer, start_date, stop_date):
             return http.request.make_json_response({'status': 409, 'detail': 'Time slot is busy.'})
         # Apply sudo last so the public route can flush the attendee relation.
         http.request.env['calendar.event'].with_user(organizer).sudo().with_company(company).create({
@@ -151,9 +148,19 @@ class CalendarController(http.Controller):
         call = self._booking_call(kwargs)
         if not call.partner:
             return http.request.make_json_response({'status': 400, 'detail': 'Known caller required'})
-        events = http.request.env['calendar.event'].sudo()._elevenlabs_bookings(call).read(
-            ['id', 'name', 'start', 'stop', 'user_id'])
-        return http.request.make_json_response({'status': 200, 'meetings': events})
+        meetings = []
+        for event in http.request.env['calendar.event'].sudo()._elevenlabs_bookings(call):
+            # The agent reads these times to the caller. Name the zone they are in.
+            tz = event.user_id.partner_id.tz or 'UTC'
+
+            def local(value, zone=ZoneInfo('UTC' if event.allday else tz)):
+                return value.replace(tzinfo=timezone.utc).astimezone(zone).strftime('%Y-%m-%d %H:%M:%S')
+
+            meetings.append({
+                'id': event.id, 'name': event.name, 'start': local(event.start), 'stop': local(event.stop),
+                'timezone': tz, 'user_id': [event.user_id.id, event.user_id.display_name],
+            })
+        return http.request.make_json_response({'status': 200, 'meetings': meetings})
 
     @http.route('/connect_elevenlabs/remove_meeting', methods=['POST'], type='http', auth='public',
                 csrf=False)
