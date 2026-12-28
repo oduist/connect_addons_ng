@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 from psycopg2.errors import SerializationFailure
 
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import TransactionCase, new_test_user, tagged
 
 
@@ -129,6 +129,11 @@ class TestTicketFromCall(TransactionCase):
             'caller': '+12025550141', 'called': '+12025550142', 'status': 'no-answer',
             'direction': 'incoming', **values})
 
+    def _hide_ticket(self, ticket):
+        self.env['ir.access'].create({
+            'operation': 'crud', 'name': 'Hide the ticket', 'model_id': self.env['ir.model']._get_id('helpdesk.ticket'),
+            'domain': "[('id', '!=', %d)]" % ticket.id})
+
     def test_conflicting_updates_reach_odoo_retry(self):
         call = self._call()
         channel = self.env['connect.channel'].create({
@@ -159,7 +164,7 @@ class TestTicketFromCall(TransactionCase):
         self.assertEqual(self.tickets.get_ticket_by_number('+15123456789'), foreign)
 
     def test_withheld_callers_get_separate_tickets(self):
-        for caller in ('anonymous', False):
+        for caller in ('anonymous', '+266696687', False):
             first, second = self._call(caller=caller), self._call(caller=caller)
             self.assertTrue(first._auto_create_ticket())
             self.assertTrue(first.ticket.name)
@@ -267,15 +272,45 @@ class TestTicketFromCall(TransactionCase):
         operator = new_test_user(self.env, login='summary_operator', groups='base.group_user,connect.group_user')
         ticket = self.tickets.create({'name': 'Private team', 'team_id': self.team.id})
         call = self._call(ticket=ticket.id, caller_user=operator.id)
-        self.env['ir.access'].create({
-            'operation': 'crud', 'name': 'Hide the ticket', 'model_id': self.env['ir.model']._get_id('helpdesk.ticket'),
-            'domain': "[('id', '!=', %d)]" % ticket.id})
+        self._hide_ticket(ticket)
         self.env['connect.settings'].sudo().set_param('register_summary', True)
         # A cached customer would hide the missing access.
         self.env.invalidate_all()
         with patch.object(type(call), 'register_summary_to_rec', autospec=True) as post:
             call.with_user(operator).summary = 'Customer asked for a return call.'
         self.assertIn(ticket, [args[1] for args, _ in post.call_args_list])
+
+    def test_unreadable_ticket_cannot_be_linked(self):
+        operator = new_test_user(self.env, login='link_operator', groups='base.group_user,connect.group_user')
+        ticket = self.tickets.create({'name': 'Private request', 'team_id': self.team.id})
+        self._hide_ticket(ticket)
+        call = self._call(answered_user=operator.id)
+        calls = self.env['connect.call'].with_user(operator)
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            calls.browse(call.id).ticket = ticket.id
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            calls.create({'answered_user': operator.id, 'ticket': ticket.id})
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            calls.with_context(default_ticket=ticket.id).create({'answered_user': operator.id})
+        call.invalidate_recordset()
+        self.assertFalse(call.ticket)
+
+    def test_unreadable_ticket_can_be_unlinked(self):
+        operator = new_test_user(self.env, login='unlink_operator', groups='base.group_user,connect.group_user')
+        ticket = self.tickets.create({'name': 'Private request', 'team_id': self.team.id})
+        self._hide_ticket(ticket)
+        call = self._call(ticket=ticket.id, answered_user=operator.id)
+        # Run the pending tracking of the fixtures. It would cache the ticket.
+        self.env.cr.flush()
+        self.env.invalidate_all()
+        # The fixture call disables tracking, so take the call without its context.
+        self.env['connect.call'].with_user(operator).browse(call.id).unlink_ticket()
+        self.env.cr.flush()
+        self.assertFalse(call.ticket)
+        tracking = self.env['mail.message'].sudo().search([
+            ('model', '=', 'connect.call'), ('res_id', '=', call.id), ('message_type', '=', 'tracking')])
+        self.assertEqual(len(tracking), 1)
+        self.assertIn(ticket.name, tracking.body)
 
     def test_calls_field_is_hidden_without_connect_role(self):
         agent = new_test_user(self.env, login='helpdesk_reader', groups='helpdesk.group_helpdesk_user')
