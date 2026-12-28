@@ -35,5 +35,9 @@ The module grants the webhook identity **read-only** access to both target model
 
 !!! note "Creating tasks from a call"
     A user who creates a task via the call form does so with their **own** Project
-    permissions. If they lack the right to create tasks, that action is blocked by
-    the Project security model, independently of this bridge.
+    permissions. The **Task** button is hidden from users without the Project User
+    role. The standard Odoo 19 task form needs that role even to open a linked task.
+
+The call and recording fields on tasks and projects are available to Connect users
+only. Project users without a Connect role can still read, export and edit tasks and
+projects.
