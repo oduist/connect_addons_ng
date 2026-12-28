@@ -33,7 +33,9 @@ before manually creating a follow-up.
 
 !!! note "Calls to internal users are skipped"
     Outgoing calls that reach a local PBX user (`called_pbx_users`) never
-    auto-create a lead — only external destinations do.
+    auto-create a lead — only external destinations do. Calls to extensions
+    and service codes of up to four digits are skipped too, unless the number
+    belongs to a contact.
 
 ### Options
 
@@ -60,6 +62,7 @@ rule:
        called PBX user, then the **Default Salesperson**.
     4. The lead name is the matched partner's name, or the caller number; the
        caller number is stored as the lead `phone` when there is no partner.
+       A number that differs from the contact's main phone is stored as `mobile`.
 
 === "Outgoing"
 
@@ -69,7 +72,8 @@ rule:
        **For Not Answered Calls**.
     4. The salesperson is the calling user, then the **Default Salesperson**.
     5. The lead name is the partner name or the called number; the called number
-       is stored as `phone` when there is no partner.
+       is stored as `phone` when there is no partner. A number that differs
+       from the contact's main phone is stored as `mobile`.
 
 If a call already has a lead linked, auto-create does nothing.
 
@@ -85,8 +89,10 @@ credited to it.
 - Edit a **UTM Source** (standard Odoo UTM app) and set its **Phone** field. The
   number is unique across sources — reusing one raises *"This phone number is
   already used!"*.
-- On an incoming call, Connect looks up the source whose **Phone** equals the
-  *called* number and sets the call's `source`.
+- On an incoming call, Connect looks up the source whose **Phone** is the
+  *called* number and sets the call's `source`. Spaces, punctuation and the
+  local or international form do not matter.
+- Duplicating a source leaves **Phone** empty on the copy.
 - When a lead is auto-created (or created from the call form) the matched source
   is copied to the lead's **Source**, so campaign reporting attributes the
   opportunity correctly.
@@ -96,12 +102,15 @@ credited to it.
 While a call is still active (`process_call_event()`), `connect_crm` tries to
 attach an existing **open** lead to the call record:
 
+- A call started from a lead links to that lead.
 - Incoming calls match on the **caller** number; outgoing calls match on the
   **called** number.
 - `get_lead_by_number()` searches active leads in non-won stages (or with no
-  stage) by normalized `phone`/`mobile`, trying the stripped number, a
-  `+`-prefixed variant, and the E.164 form.
-- Very short or `unknown` numbers are skipped. If several leads match, the most
+  stage) by normalized `phone`/`mobile`, trying the E.164 form in the company's
+  country, a `+`-prefixed variant, and the stripped number.
+- Local numbers on a lead are read in the lead's country, then the country of
+  its contact or company.
+- Very short, `unknown` or `anonymous` numbers are skipped. If several leads match, the most
   recent is used and a warning is logged.
 
 Matching only **links** an existing lead; it never creates one. Creation is the
@@ -110,12 +119,13 @@ job of the auto-create rules above (or manual creation from the call form).
 ## Working with leads and calls in the UI
 
 - **Lead form** — a **Calls** stat button (phone icon) shows the number of
-  linked calls and opens the filtered call list.
+  linked calls and opens the filtered call list. Merging leads moves their
+  calls to the remaining lead, except calls routed to another company.
 - **Lead search** — the CRM leads filter gains **Phone** and **Mobile** search
   fields.
 - **Call form** — a **Lead** button creates or links a lead (reusing an existing
-  match when one is found), and a **CRM** tab shows the linked **Lead** and
-  **Source** with an **Unlink** button.
+  match when one is found) for users with Sales access, and a **CRM** tab
+  shows the linked **Lead** and **Source** with an **Unlink** button.
 - **Call list** — a **Lead** column (shown by default) and an optional
   **Source** column (hidden by default).
 

@@ -24,3 +24,12 @@ class TestLeadCallOrigin(ConnectCrmTestCommon):
                 ('body', 'ilike', 'call back tomorrow'),
             ])
             self.assertEqual(len(posted), 1, record._name)
+
+    def test_origin_lead_wins_over_a_newer_number_match(self):
+        lead = self._create_lead(name='Origin', phone='+441865600009')
+        self._create_lead(name='Newer', phone='+441865600009')
+        call = self._create_call(
+            called='+441865600009', direction='outgoing',
+            origin_model='crm.lead', origin_res_id=lead.id)
+        call._match_call_records()
+        self.assertEqual(call.lead, lead)
