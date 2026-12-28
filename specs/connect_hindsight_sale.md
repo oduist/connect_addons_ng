@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Hindsight — Sale & Payment Behavior
 - **Technical:** `connect_hindsight_sale`
-- **Version:** 18.0.1.0.6
+- **Version:** 18.0.1.0.7
 - **Depends:** `connect_hindsight`, `sale`, `account`
 - **Python deps:** none
 - **Application:** False
@@ -80,7 +80,8 @@ The counterpart must be in a bank, cash or credit card journal or belong to a Po
 payment, so exchange differences, cash basis taxes and write-offs are skipped. Computes `days_late` of invoices
 and bills from the payment entry date vs `invoice_date_due`, adds `signal:late_payment` when late
 (`kind=lifecycle`, `dedup_key=account.partial.reconcile-<id>`), `data` with
-amount, currency, payment date, days late, invoice ref.
+amount, currency, payment date, days late, invoice ref. The amount is the money paid: a discount or
+write-off registered with an `account.payment` is excluded and named separately in the text.
 
 ### `res.partner` (extension) — models/res_partner.py
 
