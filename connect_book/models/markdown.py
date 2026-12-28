@@ -22,7 +22,7 @@ from markupsafe import escape
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
 _HR_RE = re.compile(r"^\s*([-*_])(?:\s*\1){2,}\s*$")
 _UL_RE = re.compile(r"^(\s*)[-*+]\s+(.*)$")
-_OL_RE = re.compile(r"^(\s*)\d+[.)]\s+(.*)$")
+_OL_RE = re.compile(r"^(\s*)(\d+)[.)]\s+(.*)$")
 _QUOTE_RE = re.compile(r"^\s*>")
 #: The language may be followed by options, such as ``yaml title="compose.yml"``.
 _FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})\s*([\w+#.-]*)[^`]*$")
@@ -35,6 +35,15 @@ _TAB_RE = re.compile(r'^(\s*)===\s+"(.*)"\s*$')
 #: A backslash escape or an inline code span, whichever starts first.
 _LITERAL_RE = re.compile(r"\\([!-/:-@\[-`{-~])|(?<!`)(`+)(?!`)(.+?)(?<!`)\2(?!`)")
 _TOKEN_RE = re.compile(r"\x00(\d+)\x00")
+#: A link target may hold balanced parentheses, such as ``/wiki/SIP_(protocol)``.
+_LINK_TARGET = r"\(((?:[^()\s]|\([^()\s]*\))+)\)"
+_IMAGE_RE = re.compile(r"!\[([^\]]*)\]" + _LINK_TARGET)
+_LINK_RE = re.compile(r"\[([^\]]+)\]" + _LINK_TARGET)
+#: Emphasis markers touch the text they format, so ``2 * 3`` and the dial codes
+#: in ``*43 or *44`` stay literal. Bold text may contain italics.
+_BOLD_RE = re.compile(r"\*\*(?!\s)((?:[^*]|\*[^*\s][^*]*\*|\*(?=\s))+?)(?<!\s)\*\*")
+_ITALIC_RE = re.compile(
+    r"(?:\*(?=\w)|(?<!\w)\*(?=[^\w\s*]))([^*]+?)(?:(?<=\w)\*|(?<=[^\w\s])\*(?!\w))")
 
 #: Admonition kinds we style. Anything else still renders, as a plain note.
 _ADMONITION_KINDS = frozenset(
@@ -146,7 +155,10 @@ def md_to_html(text, depth=0):
             out.append(block)
             continue
 
-        if _UL_RE.match(line) or _OL_RE.match(line):
+        # Only number 1 starts a list inside a paragraph, so a wrapped line that
+        # begins with a year stays text.
+        ordered = _OL_RE.match(line)
+        if _UL_RE.match(line) or (ordered and (not para or int(ordered.group(2)) == 1)):
             flush_para()
             block, i = _consume_list(lines, i, n, depth)
             out.append(block)
@@ -329,7 +341,8 @@ def _consume_list(lines, i, n, depth=0):
             if skip >= n or not _continues_list(lines[skip], base_indent):
                 break
             if items:
-                items[-1].append("")
+                # Keep every blank line: they matter inside a code block.
+                items[-1].extend([""] * (skip - i))
             i = skip
             continue
 
@@ -340,7 +353,7 @@ def _consume_list(lines, i, n, depth=0):
             if bool(_OL_RE.match(line)) != ordered:
                 # The kind flips: this is a new list, not another item.
                 break
-            items.append([marker.group(2)])
+            items.append([marker.groups()[-1]])
             content_indent = None
             i += 1
             continue
@@ -438,22 +451,20 @@ def _inline(text):
     # javascript:/data: link cannot execute when the HTML is injected via markup().
     # Resolve tokens before the check, and stash the finished tags so an
     # asterisk in a URL is not taken for emphasis.
-    text = re.sub(
-        r"!\[([^\]]*)\]\(([^)\s]+)\)",
+    text = _IMAGE_RE.sub(
         lambda m: _stash('<img src="%s" alt="%s"/>' % (
             _safe_url(_plain(m.group(2))), _plain(m.group(1)))),
         text,
     )
-    text = re.sub(
-        r"\[([^\]]+)\]\(([^)\s]+)\)",
+    text = _LINK_RE.sub(
         lambda m: _stash('<a href="%s" target="_blank" rel="noreferrer noopener">'
                          % _safe_url(_plain(m.group(2)))) + m.group(1) + "</a>",
         text,
     )
     # Handle bold before italic; leave underscores alone so we don't break
     # technical identifiers like res_partner or connect_book.
-    text = re.sub(r"\*\*([^*]+?)\*\*", r"<strong>\1</strong>", text)
-    text = re.sub(r"\*([^*]+?)\*", r"<em>\1</em>", text)
+    text = _BOLD_RE.sub(r"<strong>\1</strong>", text)
+    text = _ITALIC_RE.sub(r"<em>\1</em>", text)
     return _TOKEN_RE.sub(lambda m: tokens[int(m.group(1))][0], text)
 
 

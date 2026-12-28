@@ -331,12 +331,12 @@ class ConnectBook(models.AbstractModel):
                     except OSError:
                         continue
                     if len(data) <= MAX_DOC_BYTES:
-                        mime = 'jpeg' if ext == 'jpg' else ext
+                        mime = 'jpeg' if ext.lower() == 'jpg' else ext.lower()
                         return '<img src="data:image/%s;base64,%s"' % (
                             mime, base64.b64encode(data).decode('ascii'))
                 return match.group(0)
 
-            return re.sub(r'<img src="((?!/)[\w./-]+\.(png|jpe?g|gif|webp))"', embed, html)
+            return re.sub(r'<img src="((?!/)[\w./-]+\.(png|jpe?g|gif|webp))"', embed, html, flags=re.I)
         return None
 
     def _render_doc_html(self, filepath):
