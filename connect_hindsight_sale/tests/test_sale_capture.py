@@ -183,6 +183,26 @@ class TestSaleCapture(TestSaleCommon):
         self.assertIn("line added: 7 x %s" % self.product.display_name, text)
         self.assertEqual(text.count("line added"), 1, "notes are not an order change")
 
+    def test_texts_name_a_unit_other_than_the_product_one(self):
+        dozen = self.env.ref("uom.product_uom_dozen")
+        self.assertNotEqual(self.product.uom_id, dozen)
+        line = {"product_id": self.product.id, "product_uom_id": dozen.id,
+                "product_uom_qty": 2.0, "price_unit": 100.0}
+        order = self.env["sale.order"].create({
+            "partner_id": self.partner.id, "order_line": [Command.create(line)]})
+        label = "%s (%s)" % (self.product.display_name, dozen.name)
+        created = [e for e in self._payloads(self.partner) if e["kind"] == "created"][0]
+        self.assertTrue(created["text"].endswith(": 2 x %s" % label), created["text"])
+        self.assertEqual(created["data"]["lines"][0]["product"], self.product.display_name)
+        order.action_confirm()
+        order.write({"order_line": [
+            Command.update(order.order_line.id, {"product_uom_qty": 3.0}),
+            Command.create(dict(line, product_uom_qty=5.0)),
+        ]})
+        text = self._changes()[0]["text"]
+        self.assertIn("%s.product_uom_qty: 2.0 -> 3.0" % label, text)
+        self.assertIn("line added: 5 x %s" % label, text)
+
     def test_clearing_empty_date_is_not_an_edit(self):
         order = self._make_so()
         order.action_confirm()
