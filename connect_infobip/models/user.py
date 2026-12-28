@@ -22,6 +22,7 @@ INFOBIP_SAY_LANGUAGE_MAP = {
     'en-GB': 'en-gb',
     'es-MX': 'es-mx',
     'pt-BR': 'pt-br',
+    'pt-PT': 'pt-pt',
     'zh-CN': 'zh-cn',
 }
 

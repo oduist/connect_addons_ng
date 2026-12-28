@@ -40,7 +40,8 @@ or view the webhook URLs and token.
    - imports WhatsApp senders and templates when WhatsApp is enabled on
      the account (failures here are non-fatal).
 
-A failed template listing leaves that sender's saved templates in place.
+A failed template listing leaves that sender's saved templates in place and
+shows a warning.
 Select **Do not sync** on a WhatsApp sender to keep both the sender and
 its templates out of automatic updates and cleanup.
 
@@ -86,7 +87,8 @@ plans differ, so verify in the portal).
   Phone** (a WebRTC identity is generated automatically) and/or an
   **External Phone** in E.164, each with a priority and ring timeout.
   The external number uses Odoo's standard phone control. Ring timeouts
-  run on the Infobip platform, not in Odoo.
+  run on the Infobip platform, not in Odoo. Infobip rings for up to 60 seconds,
+  so a longer timeout counts as 60.
 - **Extensions** (Connect → Infobip → Extensions): short internal
   numbers pointing at users, used for web-phone dialing and click-to-call
   caller IDs. Call flows (IVR) are not part of v1. Saving is refused, with
@@ -141,9 +143,13 @@ them up automatically.
   Replies use the latest outbound message for the same channel and pair
   of numbers. When it has no linked record, the configured destination
   applies. SMS and WhatsApp have separate threads.
+  A message written from the Messages list continues on the record linked to
+  the message you opened, or on its contact.
 
 ## Known limitations (v1)
 
+- Files customers send on WhatsApp are not copied to Odoo. Infobip asks for
+  the account's credentials when you open the download link of such a message.
 - No IVR/call flows, no recorded voicemail, no RCS/Viber, no number
   purchasing from Odoo, no call transfer from the web phone.
 - Call prices are not fetched (Infobip exposes no per-call price on the
