@@ -80,14 +80,16 @@ class TestSpeech(TransactionCase):
         rec = self.recording
         worker = rec.with_context(_elevenlabs_worker=_CRON, lastcall=None)
         with patch.object(type(self.settings), 'get_elevenlabs_client') as sdk, \
-                patch.object(self.env.cr, 'commit') as commit, \
+                patch.object(self.env.cr, 'commit') as commit, patch.object(self.env.cr, 'rollback'), \
                 patch.object(type(rec), '_scribe_summary', autospec=True,
-                             side_effect=TransactionRollbackError()):
+                             side_effect=[TransactionRollbackError(), None]) as summary:
             states = []
             commit.side_effect = lambda: states.append((rec.elevenlabs_stt_state, rec.transcript))
             sdk.return_value.speech_to_text.convert.return_value = SimpleNamespace(text='Paid transcript')
-            with self.assertRaises(TransactionRollbackError):
-                worker.transcribe_recording('test', 'summary')
+            worker.transcribe_recording('test', 'summary')
+            sdk.return_value.speech_to_text.convert.assert_called_once()
+        # A conflict repeats the summary only.
+        self.assertEqual(summary.call_count, 2)
         self.assertEqual(states, [('sending', False), ('done', 'Paid transcript')])
 
     def test_uncertain_transcription_stops_until_reconciled(self):
