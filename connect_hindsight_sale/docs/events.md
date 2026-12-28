@@ -100,8 +100,11 @@ payment entry versus the invoice's `invoice_date_due`; when the payment lands af
 `signal:late_payment` tag and reports the day count.
 
 - **text** — e.g. `Invoice INV/2026/0007 (Acme Corp) received payment 1100.00 EUR on 2026-09-14 (4 days late).`
-  (`was paid` for vendor bills, `was refunded` for refunds)
-- **data** — `amount`, `company_currency`, `payment_date`, `days_late`,
+  (`was paid` for vendor bills, `was refunded` for refunds). An early payment
+  discount or write-off registered with the payment is named separately, e.g.
+  `received payment 980.00 EUR on 2026-09-05; another 20.00 EUR was a discount or write-off.`
+  A payment of several invoices shares it between them in proportion
+- **data** — `amount` (without the discount or write-off), `company_currency`, `payment_date`, `days_late`,
   `invoice_ref`, `invoice_id`
 - **tags** — base tags + `kind:payment`, `via:account.partial.reconcile`,
   `res:account.partial.reconcile-<id>` (+ `signal:late_payment` when late)
