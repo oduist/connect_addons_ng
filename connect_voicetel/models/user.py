@@ -1,25 +1,44 @@
 # -*- coding: utf-8 -*-
-import jinja2
 import logging
-import random
 import re
+import secrets
 import string
 
-from voiceml.exceptions import ApiError
+from jinja2.exceptions import TemplateError
+from jinja2.sandbox import SandboxedEnvironment
+from voiceml.exceptions import ApiError, NotFoundError
 
 from odoo import fields, models, api, release
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 from .voiceml_response import Dial, VoiceResponse
 
+from odoo.addons.connect.compat import check_access
 from odoo.addons.connect.models.settings import debug
-from .settings import MAX_EXTEN_LEN, format_connect_response
+from .settings import format_connect_response
 from .voiceml import pretty_xml
 
 logger = logging.getLogger(__name__)
 
-RE_SIP_URI = re.compile(r'^(?:sips?:)?([^@]+)@([^;>?]+)')
+# The host stops before a port, parameters or headers.
+RE_SIP_URI = re.compile(r'^(?:sips?:)?([^@]+)@([^:;>?]+)')
+
+
+def _credential_taken(error):
+    """VoiceML refuses a duplicate SIP username with code 21632."""
+    return isinstance(error, ApiError) and (
+        error.code == 21632 or error.status_code == 409
+        or 'already exists' in str(error) or 'already in use' in str(error))
+
+
+class PromptEnvironment(SandboxedEnvironment):
+    """Let a prompt read record fields, but not call ORM methods or reach the environment."""
+
+    def is_safe_attribute(self, obj, attr, value):
+        if isinstance(obj, models.BaseModel):
+            return attr in obj._fields
+        return super().is_safe_attribute(obj, attr, value)
 
 
 class User(models.Model):
@@ -46,7 +65,7 @@ class User(models.Model):
             if rec.voicetel_username and not rec.voicetel_username.isalnum():
                 raise ValidationError('VoiceTel username must be alphanumeric!')
 
-    @api.constrains('voicetel_sip_enabled', 'voicetel_username', 'voicetel_domain', 'voicetel_domain.domain_name')
+    @api.constrains('voicetel_sip_enabled', 'voicetel_username', 'voicetel_domain')
     def _check_voicetel_account(self):
         for rec in self:
             if rec.voicetel_sip_enabled and not (
@@ -82,6 +101,18 @@ class User(models.Model):
         return self.env['connect.voicetel.exten'].create_extension(
             self, 'connect.user', current_exten=self.voicetel_exten)
 
+    def _voicetel_outgoing_number(self):
+        """Own outgoing number, else the default one.
+
+        VoiceML rejects calls from an external number that is not verified,
+        so an own caller ID still waiting for verification is skipped.
+        """
+        callerids = self.env['connect.voicetel.outgoing_callerid'].sudo()
+        own = self.voicetel_outgoing_callerid.sudo()
+        if own and (own.callerid_type == 'number' or own.status == 'validated'):
+            return own.number
+        return callerids.search([('is_default', '=', True)], limit=1).number or ''
+
     def voicetel_caller_id(self):
         """Caller ID to present for calls this user places.
 
@@ -93,9 +124,7 @@ class User(models.Model):
         self.ensure_one()
         if self.voicetel_exten.number:
             return self.voicetel_exten.number
-        callerid = self.voicetel_outgoing_callerid.number or self.env[
-            'connect.voicetel.outgoing_callerid'
-        ].sudo().search([('is_default', '=', True)], limit=1).number
+        callerid = self._voicetel_outgoing_number()
         if not callerid and self.voicetel_username and self.voicetel_domain:
             callerid = self.voicetel_username
         logger.warning(
@@ -118,9 +147,9 @@ class User(models.Model):
                 username, host = found.group(1), found.group(2).lower()
                 domain = self.env['connect.voicetel.domain'].sudo().search(
                     [('domain_name', '=', host)], limit=1)
-                user = self.env['connect.user'].sudo().search([
+                user = domain and self.env['connect.user'].sudo().search([
                     ('voicetel_username', '=', username),
-                    ('voicetel_domain', '=', domain.id if domain else 0),
+                    ('voicetel_domain', '=', domain.id),
                 ], limit=1)
                 if user:
                     debug(self, 'Found user: {} by {}.'.format(user.name, userinfo))
@@ -147,7 +176,9 @@ class User(models.Model):
     voicetel_domain = fields.Many2one(
         'connect.voicetel.domain',
         string='VoiceTel SIP Domain',
-        ondelete='cascade',
+        # The PBX user is shared with other providers and gets the first
+        # domain by default. Removing a domain must not remove the user.
+        ondelete='set null',
         default=lambda self: self._default_voicetel_domain(),
     )
 
@@ -192,6 +223,10 @@ class User(models.Model):
 
     def _voicetel_create_sip_account(self, username, password, client=None):
         self.ensure_one()
+        if not self.voicetel_domain.cred_list_sid:
+            raise ValidationError(
+                'The SIP domain is not created in VoiceTel yet. Sync the '
+                'VoiceTel account first!')
         try:
             client = client or self.env['connect.settings'].get_voicetel_client()
             credential = client.sip.credential_lists.credentials(
@@ -201,27 +236,41 @@ class User(models.Model):
                 raise ValidationError('Cannot create a SIP user!')
             return credential.sid
         except Exception as e:
-            if ('already exists' in str(e) or '409' in str(e)
-                    or 'already in use' in str(e) or '21632' in str(e)):
+            if _credential_taken(e):
                 debug(
                     self,
                     'SIP credential {} already exists in VoiceML - importing '
                     'existing SID'.format(username),
                 )
                 return self._voicetel_import_existing_sip_credential(
-                    username, client
+                    username, client, password
                 )
             else:
                 raise ValidationError(format_connect_response(e))
 
-    def _voicetel_import_existing_sip_credential(self, username, client=None):
-        """Import an existing SIP credential from VoiceML by username."""
+    @api.model
+    def _voicetel_remote_credentials(self, client, cred_list_sid):
+        """Every credential of a list. The SDK has no iterator for them."""
+        resource = client.sip.credential_lists.credentials(cred_list_sid)
+        credentials = []
+        page = resource.list()
+        while page is not None:
+            credentials.extend(page.credentials)
+            page = resource.next_page(page)
+        return credentials
+
+    def _voicetel_import_existing_sip_credential(
+            self, username, client=None, password=None):
+        """Import an existing SIP credential from VoiceML by username.
+
+        Its password cannot be read back, so it is set to the one stored in
+        Odoo: the phones could not register with it otherwise.
+        """
         self.ensure_one()
         client = client or self.env['connect.settings'].get_voicetel_client()
         try:
-            credentials = client.sip.credential_lists.credentials(
-                self.voicetel_domain.cred_list_sid
-            ).iter()
+            cred_list_sid = self.voicetel_domain.cred_list_sid
+            credentials = self._voicetel_remote_credentials(client, cred_list_sid)
             for credential in credentials:
                 if credential.username == username:
                     debug(
@@ -230,6 +279,9 @@ class User(models.Model):
                             username, credential.sid
                         ),
                     )
+                    if password:
+                        client.sip.credential_lists.credentials(
+                            cred_list_sid).update(credential.sid, password=password)
                     return credential.sid
             raise ValidationError(
                 'SIP credential "{}" already exists but could not be found '
@@ -263,21 +315,22 @@ class User(models.Model):
             client.sip.credential_lists.credentials(
                 self.voicetel_domain.cred_list_sid
             ).update(self.voicetel_sid, password=password)
+        except NotFoundError:
+            debug(
+                self,
+                'SIP cred {} SID {} not found in VoiceML'.format(
+                    self.voicetel_username, self.voicetel_sid
+                ),
+            )
+            self.voicetel_sid = self._voicetel_create_sip_account(
+                self.voicetel_username, password)
         except Exception as e:
-            if 'not found' in str(e):
-                debug(
-                    self,
-                    'SIP cred {} SID {} not found in VoiceML'.format(
-                        self.voicetel_username, self.voicetel_sid
-                    ),
-                )
-                self.voicetel_sid = self._voicetel_create_sip_account(
-                    self.voicetel_username, password)
-            else:
-                raise ValidationError(format_connect_response(e))
+            raise ValidationError(format_connect_response(e))
 
     def voicetel_delete_sip_account(self):
         self.ensure_one()
+        # Reachable over RPC, while the API key is read with sudo.
+        check_access(self, 'write')
         if not self.voicetel_sid:
             logger.warning(
                 'Attempt to delete SIP account %s (%s) without SID!',
@@ -285,28 +338,30 @@ class User(models.Model):
                 self.name,
             )
             return
+        return self._voicetel_delete_credential(
+            self.voicetel_domain.cred_list_sid, self.voicetel_sid)
+
+    @api.model
+    def _voicetel_delete_credential(self, cred_list_sid, credential_sid):
+        if not cred_list_sid:
+            # Its credential list went away together with the SIP domain.
+            return
         try:
             client = self.env['connect.settings'].get_voicetel_client()
             client.sip.credential_lists.credentials(
-                self.voicetel_domain.cred_list_sid
-            ).delete(self.voicetel_sid)
-            debug(
-                self,
-                'Deleted SIP account {}.'.format(self.voicetel_username),
-            )
+                cred_list_sid).delete(credential_sid)
+            debug(self, 'Deleted SIP account {}.'.format(credential_sid))
             return True
+        except NotFoundError:
+            logger.warning(
+                'SIP account %s was not present in VoiceML.', credential_sid)
         except Exception as e:
-            if 'not found' in str(e):
-                logger.warning(
-                    'SIP account %s was not present in VoiceML.',
-                    self.voicetel_username,
-                )
-            else:
-                raise ValidationError(format_connect_response(e))
+            raise ValidationError(format_connect_response(e))
 
     @staticmethod
     def generate_voicetel_password():
         """Generate a strong password for a SIP credential."""
+        random = secrets.SystemRandom()
         password_chars = [
             random.choice(string.ascii_lowercase),
             random.choice(string.ascii_uppercase),
@@ -353,6 +408,14 @@ class User(models.Model):
             raise ValidationError(
                 'The VoiceTel username cannot be changed while its SIP '
                 'credential exists. Disable the SIP phone first!')
+        if 'voicetel_domain' in vals and any(
+                rec.voicetel_sid and rec.voicetel_domain
+                and rec.voicetel_domain.id != vals['voicetel_domain']
+                for rec in self):
+            # The credential lives in the credential list of its domain.
+            raise ValidationError(
+                'You cannot change the SIP domain of an existing SIP account! '
+                'Disable the SIP phone first!')
         res = super().write(vals)
         if not self._voicetel_sync_enabled():
             return res
@@ -379,10 +442,17 @@ class User(models.Model):
         return res
 
     def unlink(self):
-        for rec in self:
-            if rec.voicetel_sid and self._voicetel_sync_enabled():
-                rec.voicetel_delete_sip_account()
-        return super(User, self).unlink()
+        credentials = []
+        if self._voicetel_sync_enabled():
+            credentials = [
+                (rec.voicetel_domain.cred_list_sid, rec.voicetel_sid)
+                for rec in self if rec.voicetel_sid]
+        res = super().unlink()
+        # Only once Odoo accepted the removal: a rollback cannot restore a
+        # credential that is already deleted in VoiceML.
+        for cred_list_sid, credential_sid in credentials:
+            self._voicetel_delete_credential(cred_list_sid, credential_sid)
+        return res
 
     def voicetel_render_sip(self, response, request, params):
         callerId = self._voicetel_get_caller_id(request, params)
@@ -392,7 +462,7 @@ class User(models.Model):
         status_url = settings.voicetel_webhook_url('voicetel/webhook/callstatus')
         dial_sip_kwargs = {
             'timeout': self.voicetel_ring_timeout,
-            'callerId': callerId,
+            'callerId': callerId or None,
             'action': (
                 params.get('dial_action_url') or self._voicetel_get_dial_action_url()
             ),
@@ -414,8 +484,8 @@ class User(models.Model):
 
     def voicetel_render_voicemail_prompt(self):
         self.ensure_one()
-        environment = jinja2.Environment()
-        template = environment.from_string(self.voicemail_prompt)
+        environment = PromptEnvironment()
+        template = environment.from_string(self.voicemail_prompt or '')
         return template.render({'user': self})
 
     def voicetel_get_greeting_message(self, response):
@@ -428,7 +498,17 @@ class User(models.Model):
 
     def voicetel_get_voicemail_prompt(self, response):
         self.ensure_one()
-        voicemail_prompt = self.voicetel_render_voicemail_prompt()
+        try:
+            voicemail_prompt = self.voicetel_render_voicemail_prompt()
+        except (TemplateError, UserError, ArithmeticError, AttributeError,
+                LookupError, TypeError, ValueError) as e:
+            # A broken prompt must not cost the caller their message.
+            logger.error('Voicemail prompt of Connect user %s failed (%s)',
+                         self.id, type(e).__name__)
+            voicemail_prompt = ''
+        if not voicemail_prompt.strip():
+            # A cleared prompt still records after the tone.
+            return
         response.say(
             voicemail_prompt,
             language=self.language or 'en-US',
@@ -440,21 +520,36 @@ class User(models.Model):
             'connect.settings'].sudo().voicetel_webhook_url(
                 'voicetel/webhook/vm_recordingstatus')
         self.voicetel_get_voicemail_prompt(response)
+        # Without an action the finishing key goes to the current document.
+        # After an IVR choice that is the gather URL, which would reject the
+        # key and play the menu again.
         response.record(
+            action=(
+                params.get('dial_action_url') or self._voicetel_get_dial_action_url()
+            ),
+            method='POST',
             maxLength=120,
             finishOnKey='#',
             playBeep=True,
             recordingStatusCallback=voicemail_record_status_url,
         )
 
+    @api.model
+    def _voicetel_request_call(self, request):
+        """Ledger call of a webhook request, empty when there is none."""
+        sid = (request or {}).get('CallSid')
+        if not sid:
+            # Searching for an empty SID would match unrelated channels.
+            return self.env['connect.call'].sudo()
+        return self.env['connect.channel'].sudo().search(
+            [('sid', '=', sid)], order='id desc', limit=1).call
+
+    @api.private
     def voicetel_render(self, request=None, params=None):
         self.ensure_one()
         request = dict(request or {})
         params = dict(params or {})
-        channel = self.env['connect.channel'].search(
-            [('sid', '=', request.get('CallSid'))], order='id desc'
-        )
-        call = channel.call
+        call = self._voicetel_request_call(request)
         response = VoiceResponse()
         if call:
             done_callflow_ids = (
@@ -555,7 +650,9 @@ class User(models.Model):
         if caller_user:
             callerId = caller_user.voicetel_caller_id()
         else:
-            callerId = request.get('Caller')
+            # A later step of the same call reports extension 101 as +101.
+            callerId = self.env['connect.channel']._strip_exten_plus(
+                request.get('Caller'))
         return callerId
 
     def _voicetel_get_caller_name(self, request, params):
@@ -567,12 +664,14 @@ class User(models.Model):
             caller_name = caller_user.name
         return caller_name
 
-    @api.constrains('voicetel_sip_enabled')
+    # Users that existed before the module was installed never ran these
+    # constraints. The username completes the account, so check then as well.
+    @api.constrains('voicetel_sip_enabled', 'voicetel_username')
     def _voicetel_manage_sip_callflow(self):
         for rec in self:
             rec._voicetel_manage_channel_callflow('sip', rec.voicetel_sip_enabled)
 
-    @api.constrains('voicemail_enabled')
+    @api.constrains('voicemail_enabled', 'voicetel_username')
     def _voicetel_manage_voicemail_enabled(self):
         for rec in self:
             rec._voicetel_manage_channel_callflow(
@@ -604,6 +703,7 @@ class User(models.Model):
                 'Disable the SIP phone first!'
             )
 
+    @api.private
     @api.model
     def voicetel_on_call_action(self, record_id, request):
         user = self.browse(record_id)
@@ -617,11 +717,7 @@ class User(models.Model):
 
     def _voicetel_clear_done_callflows(self, request):
         """Drop the walk bookkeeping once the call stops progressing."""
-        self.ensure_one()
-        channel = self.env['connect.channel'].sudo().search(
-            [('sid', '=', request.get('CallSid'))], order='id desc'
-        )
-        call = channel.call
+        call = self._voicetel_request_call(request)
         if not call:
             return
         self.env['connect.voicetel.user_callflow_call'].sudo().search(
@@ -641,10 +737,7 @@ class User(models.Model):
         callflow_ids = self._voicetel_parse_done_callflows(request)
         if not callflow_ids:
             return
-        channel = self.env['connect.channel'].sudo().search(
-            [('sid', '=', request.get('CallSid'))], order='id desc'
-        )
-        call = channel.call
+        call = self._voicetel_request_call(request)
         if not call:
             return
         done = self.env['connect.voicetel.user_callflow_call'].sudo()

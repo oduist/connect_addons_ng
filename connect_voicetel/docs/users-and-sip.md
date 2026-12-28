@@ -18,7 +18,9 @@ A domain whose name is already held by the account is adopted rather than
 duplicated. A name held by another tenant is refused.
 
 Domains carry **delete protection**; deleting a domain removes its
-credential list and mappings from the account.
+credential list and mappings from the account. Disable the SIP account of its
+users first. The users themselves stay in Odoo. The label of a created domain
+cannot be changed.
 
 ## Per-user SIP account
 
@@ -48,6 +50,10 @@ It requires the SIP account and the global **Browser Phone** switch in the
 settings. The phone registers over WSS to the user's SIP domain with the SIP
 credential, exactly like the VoiceML Phone apps.
 
+Open Odoo over HTTPS and allow microphone access. If the browser does
+not expose microphone capture, the phone shows a warning and skips SIP
+registration. Reload the tab after correcting the browser settings.
+
 Per-user preferences: **Ring Volume**, **Mask Numbers** (hides the middle
 digits of phone numbers in the phone), **Call Popup** and **Sticky Popup**.
 
@@ -61,7 +67,8 @@ destination once the user answers (desk phone or VoiceML Phone app).
 
 Calls a user places present, in this order: the user's **extension** (for
 internal calls), the user's **Outgoing Caller ID**, the default outgoing
-caller ID, and finally the SIP username. Set the user's outgoing caller ID on
+caller ID, and finally the SIP username. A caller ID that is not verified yet
+is skipped. Set the user's outgoing caller ID on
 the user form.
 
 ## Voicemail and greeting

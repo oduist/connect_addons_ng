@@ -28,24 +28,30 @@ class ConnectVoiceTelController(Controller):
         if not settings.get_param('voicetel_verify_requests'):
             return True
         validator = RequestValidator(settings.get_param('voicetel_api_key') or '')
-        url = request.httprequest.url.replace('http:', 'https:')
-        signature = request.httprequest.headers.get('X-Twilio-Signature', '')
+        http = request.httprequest
+        # Behind the HTTPS proxy Odoo can see HTTP. Keep the query exactly as
+        # transmitted, because the signature covers it byte for byte.
+        url = 'https://' + http.url.split('://', 1)[1].split('?', 1)[0]
+        if http.query_string:
+            url += '?' + http.query_string.decode('latin1')
+        signature = http.headers.get('X-Twilio-Signature', '')
         # The signature covers the request URL -- query string included --
         # plus the POST body parameters. Odoo merges the query string into the
         # route kwargs, so validating with those would count every query
         # parameter twice.
-        params = (
-            request.httprequest.form.to_dict()
-            if request.httprequest.method == 'POST'
-            else {}
-        )
-        request_valid = validator.validate(url, params, signature)
+        # The form keeps repeated keys, which are signed as well.
+        request_valid = validator.validate(url, http.form, signature)
         if not request_valid:
-            if request.httprequest.url.startswith('http:'):
+            if http.url.startswith('http:'):
                 logger.error('VoiceML requires HTTPS to be setup!')
             else:
                 logger.error('VoiceML request is not valid!')
         return request_valid
+
+    @staticmethod
+    def _reject():
+        """Refuse a callback nobody listens to."""
+        return request.make_response(INVALID, status=403)
 
     @route('/voicetel/webhook/domain', methods=['POST'], type='http', auth='public', csrf=False)
     def domain_webhook(self, **kw):
@@ -57,7 +63,7 @@ class ConnectVoiceTelController(Controller):
     @route('/voicetel/webhook/callstatus', methods=['POST'], type='http', auth='public', csrf=False)
     def callstatus_webhook(self, **kw):
         if not self.check_signature():
-            return False
+            return self._reject()
         res = _webhook_env('connect.call').on_voicetel_call_status(kw)
         return f'{res}'
 
@@ -71,7 +77,7 @@ class ConnectVoiceTelController(Controller):
     @route('/voicetel/webhook/outgoing_callerid', methods=['POST'], type='http', auth='public', csrf=False)
     def outgoing_callerid_webhook(self, **kw):
         if not self.check_signature():
-            return False
+            return self._reject()
         res = _webhook_env('connect.voicetel.outgoing_callerid').update_status(kw)
         return f'{res}'
 
@@ -85,7 +91,7 @@ class ConnectVoiceTelController(Controller):
     @route('/voicetel/webhook/vm_recordingstatus', methods=['POST'], type='http', auth='public', csrf=False)
     def vm_recording_status_webhook(self, **kw):
         if not self.check_signature():
-            return INVALID
+            return self._reject()
         res = _webhook_env('connect.call').on_voicetel_vm_recording_status(kw)
         return f'{res}'
 
@@ -101,7 +107,7 @@ class ConnectVoiceTelController(Controller):
     @route('/voicetel/webhook/recordingstatus', methods=['POST'], type='http', auth='public', csrf=False)
     def recording_status_webhook(self, **kw):
         if not self.check_signature():
-            return False
+            return self._reject()
         res = _webhook_env('connect.recording').on_voicetel_recording_status(kw)
         return f'{res}'
 
