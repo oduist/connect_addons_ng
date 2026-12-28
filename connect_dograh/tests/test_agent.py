@@ -103,6 +103,25 @@ class TestDograhAgent(DograhTestCommon):
                     'Caller-Callee-ID-Number': callee})
                 self.assertEqual(post.call_args[1]['json']['from_number'], expected)
 
+    def test_handset_reports_its_extension(self):
+        exten = self._create_extension(self._create_agent())
+        for owner, effective, expected in (
+                ({'variable_odoo_connect_user_id': '5'}, '1005', '1005'),
+                # An endpoint without a user has only its own ID.
+                ({'variable_odoo_connect_user_id': '',
+                  'variable_odoo_endpoint_id': '7'}, '1005', '1005'),
+                # The directory has a name for a web phone without a number.
+                ({'variable_odoo_connect_user_id': '5'}, 'Test User', 'test-login'),
+                # An outgoing route can leave the company number on other legs.
+                ({}, '+37167777777', 'test-login')):
+            with self.subTest(owner=owner, effective=effective), \
+                    patch('odoo.addons.connect_dograh.models.agent.requests.post') as post:
+                post.return_value = make_response(200, RUN_REPLY)
+                exten._generate_dialplan({
+                    **DIALPLAN_PARAMS, **owner, 'Caller-Caller-ID-Number': 'test-login',
+                    'variable_effective_caller_id_number': effective})
+                self.assertEqual(post.call_args[1]['json']['from_number'], expected)
+
     def test_archived_agent_does_not_start_a_run(self):
         agent = self._create_agent()
         exten = self._create_extension(agent)
