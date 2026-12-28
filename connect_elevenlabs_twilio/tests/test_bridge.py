@@ -1,5 +1,7 @@
 from unittest.mock import patch
 
+from jinja2.exceptions import UndefinedError
+
 from odoo import Command
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import HttpCase, TransactionCase, new_test_user, tagged
@@ -103,10 +105,39 @@ class TestBridge(TransactionCase):
             result = agent.transfer(leg.sid, exten.number)
             self.assertIn('not confirmed', result)
             self.assertNotIn('private', result)
+            with patch.object(type(flow), 'render', autospec=True, side_effect=UndefinedError('private')):
+                result = agent.transfer(leg.sid, exten.number)
+            self.assertIn('not confirmed', result)
+            self.assertNotIn('private', result)
             client.return_value.calls.reset_mock()
             call.status = 'completed'
             self.assertIn('not found', agent.transfer(leg.sid, exten.number))
             client.return_value.calls.assert_not_called()
+
+    def test_agent_reached_after_a_colleague_has_the_live_call(self):
+        agent = self.agents.create({'name': 'Second', 'agent_uid': 'agent_second'})
+        for outcome in ('completed', 'no-answer'):
+            root, leg = 'CAroot' + outcome, 'CAleg' + outcome
+
+            def event(sid, status, **values):
+                self.calls.on_call_status(dict({
+                    'CallSid': sid, 'CallStatus': status, 'Direction': 'inbound',
+                    'Caller': '+15552220000', 'Called': '+15559990000'}, **values))
+
+            event(root, 'in-progress')
+            event(leg, outcome, ParentCallSid=root, Direction='outbound-dial', Called='client:nobody')
+            call = self.env['connect.channel'].search([('sid', '=', root)]).call
+            self.assertEqual(call.status, outcome)
+            agent.render({'CallSid': root, 'Caller': '+15552220000'})
+            self.assertEqual(call.status, 'in-progress')
+            dyn = agent.build_initiation_payload(
+                agent_uid=agent.agent_uid, call_ref=str(call.id), parent_sid=root)['dynamic_variables']
+            self.assertEqual(dyn['sip_connect_channel_sid'], root)
+            event(root, 'completed')
+            self.assertEqual(call.status, outcome)
+            # A late request must not reopen the finished call.
+            agent.render({'CallSid': root, 'Caller': '+15552220000'})
+            self.assertEqual(call.status, outcome)
 
     def test_caller_id_belongs_to_the_active_account(self):
         agent = self.agents.create({'name': 'Caller ID', 'agent_uid': 'agent_caller_id'})

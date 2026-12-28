@@ -391,6 +391,9 @@ to the signed `/connect_elevenlabs/dial_result` route for the same message.
 Click-to-call renders an extension before Twilio creates the leg. The agent
 then returns a redirect to the signed `/connect_elevenlabs/agent_call/<id>`
 route, which connects the answered leg with its call ID.
+A caller can reach the agent after a colleague's leg has ended, for example by
+a forward or a menu after an unanswered manager. The agent route then returns
+the call to `in-progress`, because agent tools accept only a live call.
 Browser chat sessions bind the agent and conversation to
 an authenticated Odoo session. For voice, Odoo validates the signed WSS
 endpoint, token and agent before returning the URL, formats and neutral
