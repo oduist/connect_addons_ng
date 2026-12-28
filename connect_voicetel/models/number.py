@@ -196,9 +196,11 @@ class Number(models.Model):
             % json.dumps(request, indent=2),
         )
         self.env['connect.call'].on_voicetel_call_status(request)
-        number = self.sudo().search(
-            [('phone_number', '=', request.get('Called') or request.get('To'))], limit=1
-        )
+        numbers = self.sudo().search(
+            [('phone_number', '=', request.get('Called') or request.get('To'))],
+            order='sid, id')
+        # A duplicate entry without a destination must not hide the routed one.
+        number = numbers.filtered('destination')[:1] or numbers[:1]
         if not number:
             return '<Response><Say>Number not found. Goodbye!</Say></Response>'
         return number.render(request=request, params=params)

@@ -25,14 +25,15 @@ On installation the module:
   every tenant SIP domain points at) and two example apps (Reject,
   Connection Failed);
 - registers the **Fetch Call Prices from VoiceML** scheduled action
-  (inactive until price fetching is enabled in the settings).
+  (it does nothing until price fetching is enabled in the settings).
 
 ## 3. Public HTTPS URL
 
-VoiceML reaches Odoo through webhooks. Set **Connect ▸ Configuration ▸
-Settings ▸ API URL** to the public HTTPS address of this Odoo instance
-before synchronizing the account: every voice URL, status callback and
-message webhook is built from it.
+VoiceML reaches Odoo through webhooks. Set the `connect.api_url` system
+parameter to the public HTTPS address of this Odoo instance before
+synchronizing the account: every voice URL, status callback and message
+webhook is built from it. **Connect ▸ Configuration ▸ Settings** shows the
+value as **API URL**.
 
 ## 4. Next step
 
