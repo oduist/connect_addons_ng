@@ -24,10 +24,10 @@ The module grants the webhook identity **read-only** access to `sale.order`:
 
 !!! info "Why read-only is enough"
     `process_call_event()` only sets `call.sale_order`, a field on `connect.call`
-    that the webhook user can already write through core security. The partner
-    lookup and summary posting run with elevated rights, bypassing ACLs. The
-    **Sale Order** button and the **Unlink** action run as the interactive Connect
-    user — with that user's own rights on `sale.order`, granted separately through
+    that the webhook user can already write through core security. During
+    call events the partner lookup and summary posting run with elevated rights,
+    bypassing ACLs. The **Sale Order** button and the **Unlink** action run as the
+    interactive Connect user — with that user's own rights on `sale.order`, granted separately through
     the Sales app's security groups — not the webhook user. So the webhook identity
     never needs more than read access to `sale.order`.
 

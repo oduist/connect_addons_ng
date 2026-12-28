@@ -11,7 +11,14 @@ class SaleCall(models.Model):
     _inherit = 'connect.call'
 
     sale_order = fields.Many2one('sale.order', ondelete='set null', tracking=True)
+    # Later call events must not restore a link that somebody removed.
+    sale_order_unlinked = fields.Boolean(copy=False, readonly=True)
     ref = fields.Reference(selection_add=[('sale.order', 'Sale Order')])
+
+    @api.constrains('sale_order', 'routing_company_id')
+    def _check_sale_order_company(self):
+        for call in self:
+            call._check_routed_document(call.sale_order)
 
     @api.depends('sale_order')
     def _get_ref(self):
@@ -21,12 +28,25 @@ class SaleCall(models.Model):
             else:
                 super(SaleCall, rec)._get_ref()
 
+    def write(self, vals):
+        if 'sale_order' in vals:
+            vals = dict(vals, sale_order_unlinked=not vals['sale_order'])
+        return super().write(vals)
+
+    def _find_open_sale_order(self):
+        """Return the open order this call may be linked to automatically."""
+        self.ensure_one()
+        orders = self._routed_business_model('sale.order')
+        if self.sale_order_unlinked:
+            return orders
+        return orders.get_order_by_partner(self.partner)
+
     def _match_call_records(self):
         super()._match_call_records()
         call = self
         try:
             if not call.sale_order and call.partner:
-                order = self.env['sale.order'].get_order_by_partner(call.partner)
+                order = call._find_open_sale_order()
                 if order:
                     debug(self, 'Call {} assign order <{}> "{}"'.format(
                         call.id, order.id, order.name))
@@ -36,11 +56,18 @@ class SaleCall(models.Model):
 
     def create_sale_order_button(self):
         self.ensure_one()
-        context = {'connect_call_id': self.id, 'default_partner_id': self.partner.id}
         if not self.sale_order and self.partner:
-            order = self.env['sale.order'].get_order_by_partner(self.partner)
+            order = self._find_open_sale_order()
             if order:
                 self.sale_order = order
+        context = {}
+        if not self.sale_order:
+            # Only a new order links back. On an existing order the call ID would
+            # make a contact created from the form replace the caller.
+            context.update(connect_call_id=self.id, default_partner_id=self.partner.id)
+            if self.sudo().routing_company_id:
+                orders = self._routed_business_model('sale.order')
+                context['allowed_company_ids'] = orders.env.companies.ids
         return {
             'type': 'ir.actions.act_window',
             'res_model': 'sale.order',
