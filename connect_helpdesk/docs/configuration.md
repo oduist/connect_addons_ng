@@ -68,6 +68,8 @@ field. Ask the caller for a return number if you need one.
 Independently of auto-creation, when a call starts the module tries to attach an
 **existing open ticket** to it (`process_call_event()`):
 
+- A call started from the phone number on a ticket is linked to that ticket, even
+  if another ticket has the same number.
 - For incoming calls it looks up the **caller** number, for outgoing calls the
   **called** number.
 - Matching is by `phone_normalized`, the international form of the ticket's
@@ -97,10 +99,10 @@ happens automatically when the transcription/summary job completes.
 On the **Connect call** form (**Connect ▸ Calls**):
 
 - **Ticket** button — creates or opens the ticket for this call. If the call has
-  no ticket yet, it first tries to match an existing open ticket by number; if
-  none is found it opens a new ticket form pre-filled with the call's partner
-  and number, and links it to the call on save. After **Unlink** the button
-  always opens a new ticket form.
+  no ticket yet, it first tries the ticket the call was started from, then an
+  existing open ticket by number; if none is found it opens a new ticket form
+  pre-filled with the call's partner and number, and links it to the call on
+  save. After **Unlink** the button always opens a new ticket form.
 - **Helpdesk** notebook page — shows the linked `ticket` and an **Unlink**
   button to detach it. Select a ticket there to link the call again.
 - The call list gains a **Ticket** column (shown by default).

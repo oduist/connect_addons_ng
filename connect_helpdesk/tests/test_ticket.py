@@ -97,6 +97,16 @@ class TestTicketRouting(TransactionCase):
         call._match_call_records()
         self.assertEqual(call.ticket, right)
 
+    def test_origin_ticket_of_another_company_falls_back_to_the_number(self):
+        call = self._call('outgoing')
+        tickets = self.env['helpdesk.ticket']
+        origin = tickets.create({'name': 'Elsewhere', 'team_id': self.foreign.id})
+        right = tickets.create({
+            'name': 'For this customer', 'partner_phone': call.called, 'team_id': self.team.id})
+        call.write({'origin_model': 'helpdesk.ticket', 'origin_res_id': origin.id})
+        call._match_call_records()
+        self.assertEqual(call.ticket, right)
+
 
 @tagged('post_install', '-at_install')
 class TestTicketFromCall(TransactionCase):
@@ -187,6 +197,31 @@ class TestTicketFromCall(TransactionCase):
         self._call(ticket=ticket.id)
         self.assertEqual(ticket.connect_calls_count, 1)
         self.assertEqual(ticket.with_user(agent).connect_calls_count, 0)
+
+    def test_call_started_from_a_ticket_links_that_ticket(self):
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('auto_create_tickets_for_out_calls', True)
+        settings.set_param('auto_create_tickets_for_out_missed_calls', True)
+        number = '+12025550142'
+        origin = self.tickets.create({'name': 'Origin', 'partner_phone': number, 'team_id': self.team.id})
+        newer = self.tickets.create({'name': 'Newer', 'partner_phone': number, 'team_id': self.team.id})
+        values = {'direction': 'outgoing', 'origin_model': 'helpdesk.ticket', 'origin_res_id': origin.id}
+        call = self._call(**values)
+        call._match_call_records()
+        self.assertEqual(call.ticket, origin)
+        call.unlink_ticket()
+        call._match_call_records()
+        self.assertFalse(call.ticket)
+        from_button = self._call(**values)
+        self.assertEqual(from_button.create_ticket_button()['res_id'], origin.id)
+        # The dialed number does not have to be the one stored on the ticket.
+        other_number = self._call(called='+12025550143', **values)
+        other_number._match_call_records()
+        self.assertEqual(other_number.ticket, origin)
+        self.assertFalse(other_number._auto_create_ticket())
+        without_origin = self._call(direction='outgoing')
+        without_origin._match_call_records()
+        self.assertEqual(without_origin.ticket, newer)
 
     def test_unlinked_ticket_stays_unlinked(self):
         ticket = self.tickets.create({
