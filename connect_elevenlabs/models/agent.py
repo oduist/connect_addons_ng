@@ -228,12 +228,13 @@ class ElevenlabsAgent(models.Model):
                 base.update_field_translations("first_message", {lang: False})
         return res
 
-    def update_field_translations(self, field_name, translations):
-        # Odoo 16 then writes the field again in the current language. In write() an older
-        # greeting in that language would replace the main greeting that was just edited.
-        if field_name == "first_message" and (self.env.lang or "en_US") not in translations:
+    def update_field_translations(self, field_name, translations, *args, **kwargs):
+        # Odoo then writes the field again in the current language. In write() that text
+        # would replace a main greeting edited in the same translation dialog.
+        lang = self.env.lang or "en_US"
+        if field_name == "first_message" and (lang not in translations or translations.get("en_US")):
             self = self.with_context(lang="en_US")
-        return super().update_field_translations(field_name, translations)
+        return super().update_field_translations(field_name, translations, *args, **kwargs)
 
     def _add_prompt_version(self):
         self.ensure_one()
@@ -388,14 +389,18 @@ class ElevenlabsAgent(models.Model):
         # The SIP leg to EL carries the DID as caller id and the agent ID as the
         # called number. Use both numbers of the resolved call so partner lookup,
         # history and the number variables describe the actual call.
+        # Without a number on the call the caller is unknown. The DID is not theirs.
         if call:
-            caller = call.caller or caller
+            caller = call.caller or ""
             called = call.called or called
 
         partner = call.partner if call else self.env["res.partner"]
         if not partner and caller:
             partner = self.env["connect.call"]._elevenlabs_partner(
                 caller, agent.company_id if agent else self.env.company) or partner
+            if partner and agent and call.direction == "incoming":
+                # The agent hears that the contact is known. Its tools read it from the call.
+                call.partner = partner
         if not partner and call and call.direction in ("outgoing", "internal"):
             partner = call.caller_user.partner_id
 

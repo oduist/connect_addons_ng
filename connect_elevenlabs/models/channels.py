@@ -108,9 +108,11 @@ class AgentChannels(models.Model):
         try:
             parsed = urlsplit(link)
             query = parse_qs(parsed.query)
+            # The provider signs links with conversation_signature. Older links carried a token.
+            signatures = query.get('conversation_signature', []) + query.get('token', [])
             valid = (parsed.scheme == 'wss' and parsed.hostname and parsed.hostname.endswith('.elevenlabs.io')
                      and parsed.username is None and parsed.port in (None, 443) and not parsed.fragment
-                     and parsed.path == '/v1/convai/conversation' and len(query.get('token', [])) == 1
+                     and parsed.path == '/v1/convai/conversation' and len(signatures) == 1
                      and query.get('agent_id', [self.agent_uid]) == [self.agent_uid])
         except (ValueError, TypeError):
             valid = False
