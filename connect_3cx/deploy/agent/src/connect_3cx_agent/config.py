@@ -1,6 +1,7 @@
 """Agent configuration: env vars + optional JSON runtime cache."""
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Optional
 
@@ -12,9 +13,9 @@ logger = logging.getLogger(__name__)
 class AgentSettings(BaseSettings):
     """All knobs the agent needs to start.
 
-    Secrets live in env vars only; the JSON cache holds the last-known
-    runtime configuration fetched from Odoo (PBX URL, 3CX API client
-    credentials) so the agent can boot even when Odoo is unreachable.
+    The JSON cache holds the last-known runtime configuration fetched
+    from Odoo (PBX URL, 3CX API client credentials) so the agent can boot
+    even when Odoo is unreachable.
     """
 
     model_config = SettingsConfigDict(extra="ignore")
@@ -68,6 +69,25 @@ class AgentSettings(BaseSettings):
     ws_trace: bool = False
 
 
+def runtime_cache_path(state_path: str) -> str:
+    """The cache lives next to the state file, whatever that is called."""
+    return str(Path(state_path).with_name("config.json"))
+
+
+def write_private_json(path: str, data: dict) -> None:
+    """Replace a JSON file atomically, readable by its owner only."""
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.unlink(missing_ok=True)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(json.dumps(data, indent=2, sort_keys=True))
+        f.flush()
+        os.fsync(f.fileno())
+    tmp.replace(p)
+
+
 def load_runtime_cache(path: str) -> Optional[dict]:
     """Read the runtime cache from disk if it exists."""
     p = Path(path)
@@ -82,10 +102,8 @@ def load_runtime_cache(path: str) -> Optional[dict]:
 
 def save_runtime_cache(path: str, data: dict) -> None:
     """Persist runtime cache to disk, creating parent dirs as needed."""
-    p = Path(path)
     try:
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(data, indent=2, sort_keys=True))
+        write_private_json(path, data)
     except Exception as exc:
         logger.warning("Cannot write runtime cache %s: %s", path, exc)
 

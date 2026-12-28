@@ -1,5 +1,6 @@
 """Agent HTTP API, authentication and service shutdown."""
 import asyncio
+import logging
 import os
 import sys
 import time
@@ -7,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 from fastapi.testclient import TestClient
 
+from connect_3cx_agent.__main__ import setup_logging
 from connect_3cx_agent.http_server import build_app
 
 TOKEN = "test-agent-token-0123456789abcdef"
@@ -108,3 +110,22 @@ async def test_sigterm_finishes_http_shutdown(tmp_path):
         if process.returncode is None:
             process.kill()
             await process.wait()
+
+
+def test_malformed_requests_are_rejected(settings):
+    client, tcx, reconciler = make_client(settings)
+    assert client.get("/api/status", headers={
+        "Authorization": "Bearer caf\u00e9".encode("latin-1")}
+    ).status_code == 401
+    for payload in ([1], {"dn": "101", "destination": "1", "timeout": "x"}):
+        assert client.post("/originate", headers=auth(),
+                           json=payload).status_code == 400
+    tcx.makecall.assert_not_awaited()
+    assert client.post("/sync", headers=auth(), json=[1]).status_code == 200
+    reconciler.trigger.assert_called_once_with(scope="all")
+
+
+def test_recording_urls_are_not_logged():
+    """httpx logs request URLs at INFO; ours carry phone numbers."""
+    setup_logging("DEBUG")
+    assert not logging.getLogger("httpx").isEnabledFor(logging.INFO)
