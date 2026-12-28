@@ -5,7 +5,8 @@
 pipeline: it captures sale-order lifecycle, posted invoices and refunds, customer
 and vendor payments, and an hourly per-customer payment-behavior digest.
 
-The module holds **no configuration of its own**. Every event it produces is
+The module adds **no settings screen**. Only the payment digest has
+[tuning parameters](payment-digest.md#configuration-parameters). Every event it produces is
 handed to `connect_hindsight` through
 `connect.memory.mixin._memory_emit(...)`, which
 enqueues it on the shared **outbox** (`connect.memory.outbox`). The Hindsight
@@ -15,7 +16,7 @@ switch, and the sidecar.
 
 !!! info "Capture never breaks the host operation"
     Every capture path runs in its own savepoint with elevated access and
-    swallows errors (ADR-009). A failure to build or enqueue a memory
+    swallows errors. A failure to build or enqueue a memory
     event is logged and swallowed — it can never roll back a sale order,
     invoice posting, or payment reconciliation.
 
