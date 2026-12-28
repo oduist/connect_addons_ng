@@ -129,7 +129,19 @@ class TestKnowledge(TransactionCase):
             {'id': 'running', 'seed_url': 'https://example.com', 'status': 'queued'}]
         doc.action_crawl()
         self.assertEqual(doc.crawl_id, 'running')
+        self.assertEqual(doc.state, 'draft')
+        self.assertFalse(doc.error_message)
         self.remote.request.assert_called_once()
+
+    def test_running_crawl_does_not_settle_an_unconfirmed_upload(self):
+        doc = self.docs.create({'name': 'Site', 'document_type': 'url', 'url': 'https://example.com'})
+        self.remote.request.side_effect = ProviderError('create_url_document_route')
+        doc.action_upload()
+        self.remote.pages.return_value = [
+            {'id': 'running', 'seed_url': 'https://example.com', 'status': 'queued'}]
+        doc.action_crawl()
+        self.assertEqual((doc.crawl_id, doc.state), ('running', 'unknown'))
+        self.assertTrue(doc.error_message)
 
     def test_crawl_missing_in_elevenlabs_is_released(self):
         doc = self.docs.create({'name': 'Site', 'document_type': 'url', 'url': 'https://example.com',
@@ -146,7 +158,7 @@ class TestKnowledge(TransactionCase):
         text = self.docs.create({'name': 'Notes', 'document_type': 'text', 'text': 'Test'})
         site = self.docs.create({'name': 'Site', 'document_type': 'url', 'url': 'https://example.com'})
         self.remote.pages.return_value = []
-        with patch.object(type(self.env['connect.settings']), '_elevenlabs_lock_receipts', autospec=True,
+        with patch.object(type(self.env['connect.settings']), '_elevenlabs_check_conflict', autospec=True,
                           side_effect=TransactionRollbackError()):
             for action in (text.action_upload, site.action_crawl):
                 with self.assertRaises(TransactionRollbackError):
