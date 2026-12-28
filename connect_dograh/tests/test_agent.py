@@ -131,7 +131,7 @@ class TestDograhAgent(DograhTestCommon):
         self.assertIn('record_session', dialplan)
         self.assertIn(
             'https://odoo.example.com/freeswitch/webhook/recording/'
-            '{}/${{uuid}}.wav'.format(token), dialplan)
+            '{}/${{uuid}}__dograh.wav'.format(token), dialplan)
 
     def test_dialplan_dograh_rejects(self):
         agent = self._create_agent()
@@ -190,6 +190,17 @@ class TestDograhAgent(DograhTestCommon):
             'uuid_audio_fork', '/${uuid}__dograh.wav"', 'application="record_session"')]
         self.assertEqual(steps, sorted(steps))
         self.assertEqual(dialplan.count('application="record_session"'), 1)
+
+    def test_recording_after_a_stopped_one_has_its_own_name(self):
+        # The webhook drops a second upload of <uuid>.wav as a duplicate.
+        exten = self._create_extension(self._create_agent())
+        with patch('odoo.addons.connect_dograh.models.agent.requests.post') as post:
+            post.return_value = make_response(200, RUN_REPLY)
+            dialplan = exten.generate_dialplan(
+                dict(DIALPLAN_PARAMS, variable_odoo_recording_state='off'))
+        self.assertEqual(dialplan.count('application="record_session"'), 1)
+        self.assertIn('/${uuid}__dograh.wav"', dialplan)
+        self.assertNotIn('/${uuid}.wav', dialplan)
 
     def test_pattern_extension_uses_dialed_number(self):
         exten = self._create_extension(self._create_agent(), '90[0-9]{2}')
