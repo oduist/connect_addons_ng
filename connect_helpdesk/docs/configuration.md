@@ -47,8 +47,8 @@ The assignee is resolved in this order: for incoming calls, the PBX user who
 answered, otherwise the first called PBX user, otherwise the **Default
 Assignee**; for outgoing calls, the calling user, otherwise the **Default
 Assignee**. The new ticket's name is the partner name, falling back to the
-external number, and the number is stored in `partner_phone` when the caller is
-unknown.
+external number and then to the call title when the caller withheld the number.
+The number is stored in `partner_phone` when the caller is unknown.
 
 For callers with only a display name, Connect skips phone matching. The
 usual rules can still create a ticket with that name and an empty phone
@@ -67,9 +67,11 @@ Independently of auto-creation, when a call starts the module tries to attach an
 
 - For incoming calls it looks up the **caller** number, for outgoing calls the
   **called** number.
-- Matching is by `phone_normalized` (`+` plus the stripped digits of the
-  ticket's `partner_phone`), trying the `+<digits>` form first and then the raw
-  digits.
+- Matching is by `phone_normalized`, the international form of the ticket's
+  `partner_phone`. Local numbers use the country of the customer, then of the
+  ticket company. With `disable_phone_format` on, only punctuation and leading
+  zeros are removed.
+- A caller ID without a number, such as `anonymous`, matches no ticket.
 - Only **active** tickets in a **non-folded** stage (or no stage) are
   considered. If several match, the most recent (highest id) is used and a
   warning is logged.
