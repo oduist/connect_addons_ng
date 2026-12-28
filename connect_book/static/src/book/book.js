@@ -5,7 +5,7 @@ import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { session } from "@web/session";
 import { browser } from "@web/core/browser/browser";
-import { Component, useState, useRef, onWillStart, useEffect, markup } from "@odoo/owl";
+import { Component, useState, useRef, onMounted, onWillStart, useEffect, markup } from "@odoo/owl";
 import { indexGuide, searchGuide, TEXT_BLOCKS } from "./search";
 import { currentPage, installedElements } from "./catalog";
 import { Alchemy } from "./alchemy";
@@ -45,6 +45,16 @@ export class BookApp extends Component {
             if (this.pages.has(initialPage)) {
                 this.state.activeId = initialPage;
                 this.heading = this.router.current.hash.book_section;
+            }
+        });
+        onMounted(() => {
+            // The action service resets the URL right after mounting. Keep the
+            // open page in that update, so reload and browser history work.
+            // Only pushState joins it: a pending replaceState is discarded.
+            if (this.state.activeId) {
+                this.router.pushState({
+                    book_page: this.state.activeId, book_section: this.router.current.hash.book_section,
+                });
             }
         });
         useEffect(() => this.moveToTarget(), () => [this.state.activeId]);
@@ -131,7 +141,10 @@ export class BookApp extends Component {
             block?.classList.add("o_connect_book_hit");
             block?.scrollIntoView({block: "center"});
         } else if (this.heading) {
-            const target = el.querySelector("#" + CSS.escape(this.heading));
+            // The page title can share its ID with a heading in the outline.
+            const id = String(this.heading);
+            const target = this.headings.find(node => node.id === id) ||
+                el.querySelector("#" + CSS.escape(id));
             target?.scrollIntoView({block: "start"});
         }
         this.heading = "";
@@ -190,9 +203,13 @@ export class BookApp extends Component {
     }
 
     onContentClick(ev) {
-        const anchor = ev.target.closest("[data-book-page]");
-        if (anchor) {
-            ev.preventDefault();
+        const anchor = ev.target.closest("a[href^='#']");
+        if (!anchor) {
+            return;
+        }
+        // A link the Book cannot follow must leave the URL and history alone.
+        ev.preventDefault();
+        if (anchor.dataset.bookPage) {
             this.selectPage(anchor.dataset.bookPage, null, anchor.getAttribute("href").slice(1));
         }
     }
