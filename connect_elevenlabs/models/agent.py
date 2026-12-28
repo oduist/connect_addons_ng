@@ -328,7 +328,7 @@ class ElevenlabsAgent(models.Model):
                     inbound[key] = current[key]
             client.request("update_phone_number_route", path, body={"inbound_trunk_config": inbound} if owner else values)
         else:
-            settings._elevenlabs_lock_receipts()
+            settings._elevenlabs_check_conflict(self)
             result = client.request("create_phone_number_route", body=dict(
                 values, provider="sip_trunk", phone_number=self.agent_uid, label="Connect " + self.name))
             if not result.get("phone_number_id"):
