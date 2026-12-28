@@ -62,9 +62,6 @@ class ConnectMessage(models.Model):
         to_number = params.get('To')
         values = self.get_receive_message_values(params)
         values['message_type'] = 'sms'
-        partner = self.env['res.partner'].get_partner_by_number(from_number)
-        if partner:
-            values['partner'] = partner.id
         original_sid = next(
             (value for key, value in params.items()
              if str(key).lower() == 'originalrepliedmessagesid' and value),
@@ -85,6 +82,13 @@ class ConnectMessage(models.Model):
                 order='create_date desc',
                 limit=1,
             )
+        # Contacts can share a number. The answer comes from the one we wrote to.
+        partners = self.env['res.partner']
+        found = partners._find_partners_by_number(from_number)
+        partner = ((found & previous.sudo().partner)
+                   or partners._select_partner_by_number(found, from_number))
+        if partner:
+            values['partner'] = partner.id
         if previous._voicetel_has_target():
             values.update(
                 {'res_model': previous.res_model, 'res_id': previous.res_id})
@@ -145,10 +149,13 @@ class ConnectMessage(models.Model):
         obj = self.env[self.res_model].with_user(SUPERUSER_ID).browse(self.res_id)
         if not hasattr(obj, 'message_post'):
             return
-        # The text comes from an outside sender, so it is escaped here.
+        # The text comes from an outside sender, so it is escaped here. Odoo
+        # turns every address in an SMS note into a link that ends at the next
+        # space: end the text with one, and hide the address of the media tag.
+        media = Markup((self.media_widget or '').replace('://', '&#58;//'))
         body = Markup(
-            "<div class='d-flex flex-row px-1'><span class='px-1'>%s</span>%s</div>"
-        ) % (self.body or '', Markup(self.media_widget or ''))
+            "<div class='d-flex flex-row px-1'><span class='px-1'>%s </span>%s</div>"
+        ) % (self.body or '', media)
         kwargs = {
             'body': body + self._voicetel_chatter_link(),
             'subtype_id': self.env.ref('mail.mt_comment').id,
@@ -222,7 +229,11 @@ class ConnectMessage(models.Model):
             raise ValidationError(
                 'Select an outgoing caller ID for the user or a default one first!')
         sent = self.voicetel_client_send(recipient, sender, body)
-        partner = self.env['res.partner'].get_partner_by_number(recipient)
+        partners = self.env['res.partner']
+        found = partners._find_partners_by_number(recipient)
+        partner = (found.filtered(
+            lambda rec: res_model == 'res.partner' and rec.id == res_id)
+            or partners._select_partner_by_number(found, recipient))
         # sudo: the ledger keeps every accepted message, whoever sent it.
         message = self.env['connect.message'].sudo().create({
             'message_type': 'sms',
@@ -251,7 +262,8 @@ class ConnectMessage(models.Model):
                 chatter = record.with_user(SUPERUSER_ID).with_context(
                     mail_create_nosubscribe=True
                 ).message_post(
-                    body=Markup('%s<br/>%s') % (
+                    # The space ends a link at the end of the text.
+                    body=Markup('%s <br/>%s') % (
                         self.body or '', self._voicetel_chatter_link()),
                     subtype_id=self.env.ref('mail.mt_note').id,
                     message_type=self.message_type,
