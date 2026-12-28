@@ -112,6 +112,12 @@ class TestPublication(TransactionCase):
         self.assertTrue(self.agent.review_token)
         with self.assertRaises(ValidationError):
             self.agent._override({'workflow': {'edges': {'edge': {'source': 'absent'}}}})
+        self.actions.clear()
+        self.agent.advanced_config = '{"procedures": {"proc": {"procedure_id": "proc", "version_id": "v1"}}}'
+        self.agent.action_review()
+        with self.assertRaisesRegex(ValidationError, 'procedures'):
+            self.agent.action_save_remote_draft()
+        self.assertFalse(self.actions)
 
     def test_removing_last_language_clears_the_draft_and_test_candidate(self):
         self.env['res.lang']._activate_lang('fr_FR')

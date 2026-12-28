@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from werkzeug.exceptions import Unauthorized
 
-from odoo import Command, http
+from odoo import Command, fields, http
 from .main import ConnectElevenlabsController
 
 logger = logging.getLogger(__name__)
@@ -44,6 +44,10 @@ class CalendarController(http.Controller):
             return timezone(timedelta(hours=int(str(value))))
 
     @staticmethod
+    def _now():
+        return fields.Datetime.now()
+
+    @staticmethod
     def _utc(local, tz):
         # A local timestamp at a DST gap or fold has no unique UTC instant.
         value = local.replace(tzinfo=tz)
@@ -79,7 +83,8 @@ class CalendarController(http.Controller):
             return value.replace(tzinfo=timezone.utc).astimezone(tz).strftime('%Y-%m-%d %H:%M:%S')
 
         free_intervals = []
-        cursor = start
+        # Never offer the part of today that is already over.
+        cursor = max(start, self._now())
         for busy_start, busy_stop in busy:
             if busy_start > cursor:
                 free_intervals.append({'start': local(cursor), 'stop': local(busy_start)})
@@ -119,6 +124,9 @@ class CalendarController(http.Controller):
                 ('elevenlabs_booking_partner_id', '=', partner.id),
                 ('elevenlabs_booking_company_id', '=', company.id), ('partner_ids', 'in', partner.ids)]):
             return http.request.make_json_response({'status': 200, 'detail': 'Event already exist!'})
+        # An offered slot can start now. Leave the caller time to confirm it.
+        if start_date < self._now() - timedelta(minutes=15):
+            return http.request.make_json_response({'status': 400, 'detail': 'The meeting time is in the past.'})
         if events._elevenlabs_busy(organizer, start_date, stop_date):
             return http.request.make_json_response({'status': 409, 'detail': 'Time slot is busy.'})
         # Apply sudo last so the public route can flush the attendee relation.
