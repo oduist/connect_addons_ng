@@ -22,12 +22,15 @@ class Task(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        call_id = self.env.context.get('connect_call_id')
+        # connect_call_id is not enough: a quotation started from a call carries it
+        # too, and confirming that quotation can generate service tasks.
+        call_id = self.env.context.get('connect_task_call_id')
         if not call_id:
             return super().create(vals_list)
-        # Subtasks are created inside this call. Without the key in their
+        # Subtasks are created inside this call. Without the keys in their
         # context they cannot take the link that belongs to the main task.
-        recs = super(Task, self.with_context(connect_call_id=False)).create(vals_list)
+        recs = super(Task, self.with_context(
+            connect_task_call_id=False, connect_call_id=False)).create(vals_list)
         recs = recs.with_env(self.env)
         if recs:
             # The context comes from the client. A deleted or hidden call must
