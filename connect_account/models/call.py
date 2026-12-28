@@ -29,7 +29,21 @@ class AccountCall(models.Model):
     def write(self, vals):
         if 'invoice' in vals:
             vals = dict(vals, invoice_unlinked=not vals['invoice'])
+        elif vals.get('partner'):
+            # The summary must not reach the invoice of a contact that somebody corrected.
+            stale = self._get_calls_with_foreign_invoice(vals['partner'])
+            if stale:
+                super(AccountCall, stale).write(dict(vals, invoice=False))
+                return super(AccountCall, self - stale).write(vals)
         return super().write(vals)
+
+    def _get_calls_with_foreign_invoice(self, partner_id):
+        """Return calls whose invoice belongs to another customer than their new contact."""
+        # The user may change the contact without access to the invoice.
+        customer = self.env['res.partner'].sudo().browse(partner_id).commercial_partner_id
+        # A contact created for the invoiced company keeps the invoice.
+        return self.filtered(lambda call: call.partner and call.sudo().invoice
+                             and call.sudo().invoice.partner_id.commercial_partner_id != customer)
 
     def _get_origin_invoice(self):
         """Return the invoice a click-to-call started from, if this call may use it."""
