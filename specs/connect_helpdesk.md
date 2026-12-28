@@ -92,7 +92,7 @@ Adds phone-lookup and a back-reference to calls.
 |-------|------|-------|
 | `connect_calls` | One2many → `connect.call` (field: `ticket`) | All calls linked to this ticket, readable with a Connect role |
 | `connect_calls_count` | Integer | Nonstored count under the viewer’s call record rules |
-| `phone_normalized` | Char, stored indexed | `partner_phone` in E.164 (customer, then company country); only stripped when `disable_phone_format` is on or parsing fails. Used for lookup |
+| `phone_normalized` | Char, stored indexed | `partner_phone` in E.164 (customer, then company country); only stripped when parsing fails. Used for lookup |
 
 **Additional Methods:**
 
