@@ -237,6 +237,13 @@ class TestBirdMessageReceive(BirdTestCommon):
         self.assertEqual(message.media_content_type, 'image/jpeg')
         self.assertEqual(message.num_media, 2)
 
+    def test_inbound_mms_with_only_a_subject(self):
+        data = inbound_data(message_id='sms_subject', subject='Order 42')
+        del data['text']
+        self.env['connect.message']._receive_bird(data, 'sms.received')
+        self.assertEqual(self.env['connect.message'].search(
+            [('bird_message_id', '=', 'sms_subject')]).body, 'Order 42')
+
     def test_concurrent_update_reaches_the_controller(self):
         partner = type(self.env['res.partner'])
         for method in ('create_record_from_message', 'get_partner_by_number'):

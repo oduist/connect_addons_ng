@@ -215,6 +215,9 @@ class ConnectMessage(models.Model):
                             if (template.sid or '').startswith('smt_')
                             else {'name': template.name})
             template_ref['parameters'] = params
+            if template.locale:
+                # A template can refuse a send that names no language.
+                template_ref['language'] = template.locale
             payload = {
                 'to': recipient,
                 'template': template_ref,
@@ -354,7 +357,9 @@ class ConnectMessage(models.Model):
             reply = data.get('interactive_reply') or {}
             choice = reply.get('button') or reply.get('list') or {}
             text = choice.get('text') or next(
-                (item['caption'] for item in media if item.get('caption')), '')
+                (item['caption'] for item in media if item.get('caption')),
+                # An MMS can carry only a subject.
+                data.get('subject') or '')
         error = data.get('error') or data.get('last_error') or {}
         return message_id, from_number, to_number, text, media, error
 
@@ -526,6 +531,10 @@ class ConnectMessage(models.Model):
         if status not in BIRD_STATUS_RANK:
             # Reactions, suppressions and group requests are not receipts.
             return True
+        if data.get('direction') in ('inbound', 'incoming'):
+            # Our read receipt for a received message. A placeholder would make
+            # the message itself look like a duplicate when it arrives later.
+            return True
         message = self.env['connect.message'].sudo().search(
             [('bird_message_id', '=', bird_message_id)], limit=1)
         if not message:
@@ -626,11 +635,16 @@ class ConnectMessage(models.Model):
             else:
                 path = '/sms/messages/{}'.format(message.bird_message_id)
             res = settings._bird_request('GET', path, raise_exc=False)
-            message.bird_last_poll = fields.Datetime.now()
-            if not res:
-                continue
             try:
-                self._apply_bird_message_object(message, res)
+                # A webhook can update the message during the request. That
+                # conflict must not discard the other results.
+                with self.env.cr.savepoint():
+                    message.bird_last_poll = fields.Datetime.now()
+                    if res:
+                        self._apply_bird_message_object(message, res)
+            except TransactionRollbackError:
+                logger.info('Bird message %s changed during the status poll.',
+                            message.bird_message_id)
             except Exception as e:
                 logger.exception('Bird status poll failed for %s: %s',
                                  message.bird_message_id, e)
