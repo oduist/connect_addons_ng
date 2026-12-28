@@ -1,8 +1,11 @@
 from datetime import datetime
 from unittest.mock import patch
 
+from psycopg2.errors import SerializationFailure
+
 from odoo.exceptions import AccessError
 from odoo.tests import tagged
+from odoo.tools import mute_logger
 
 from .common import ConnectTestCommon
 
@@ -218,6 +221,58 @@ class TestCall(ConnectTestCommon):
                 patch.object(type(self.env['res.partner']), 'get_partner_by_number') as lookup:
             self.assertNotIn('default_phone', self.call.create_partner_button()['context'])
             lookup.assert_not_called()
+
+    def test_partner_action_skips_a_contact_the_user_cannot_read(self):
+        partners = type(self.env['res.partner'])
+        with patch.object(partners, 'get_partner_by_number', return_value=self.partner.sudo()), \
+                patch.object(partners, 'has_access', return_value=False):
+            self.assertFalse(self.call.create_partner_button()['res_id'])
+        self.assertFalse(self.call.partner)
+
+    def test_redial_reaches_the_other_party(self):
+        self.call.write({'caller': '101', 'called': '102', 'caller_user': self.admin_user.id,
+                         'called_users': [(4, self.basic_user.id)]})
+        with patch.object(type(self.env['connect.settings']), 'originate_call') as originate:
+            for direction, user, number in [
+                    ('outgoing', self.admin_user, '102'), ('incoming', self.basic_user, '101'),
+                    ('internal', self.admin_user, '102'), ('internal', self.basic_user, '101')]:
+                self.call.direction = direction
+                self.call.with_user(user).sudo().redial()
+                self.assertEqual(originate.call_args.kwargs['number'], number)
+
+    def test_user_cannot_point_the_voicemail_proxy_elsewhere(self):
+        agent = self._create_connect_user('voicemail-owner').user
+        self.call.caller_user = agent
+        with self.assertRaises(AccessError):
+            self.call.with_user(agent).write({'voicemail_url': 'http://localhost/private'})
+        created = self.call.with_user(agent).with_context(tracking_disable=True).create(
+            {'caller_user': agent.id, 'voicemail_url': 'http://localhost/private'})
+        self.assertFalse(created.voicemail_url)
+        webhook = self.env.ref('connect.user_connect_webhook')
+        self.call.with_user(webhook).write({'voicemail_url': 'https://example.com/vm.mp3'})
+        self.assertEqual(self.call.voicemail_url, 'https://example.com/vm.mp3')
+
+    def test_child_without_a_number_keeps_the_dialed_destination(self):
+        parent = self._create_channel('dialed-root', technical_direction='outbound-api')
+        child = self._create_channel('dialed-child', called='', parent_channel=parent.id)
+        with self.mock_connect_reload_view():
+            for leg in (parent, child):
+                self.env['connect.call'].process_call_event(leg)
+        self.assertEqual(parent.call.called, '+15552222222')
+
+    def test_registration_replays_conflicts_and_survives_failed_posts(self):
+        partners = type(self.env['res.partner'])
+        with patch.object(partners, 'message_post', side_effect=SerializationFailure()), \
+                self.assertRaises(SerializationFailure):
+            self.call.register_call_post_message(self.partner, body='Call')
+
+        def broken_query(record, **kwargs):
+            record.env.cr.execute('SELECT * FROM connect_missing_table')
+
+        with patch.object(partners, 'message_post', broken_query), \
+                mute_logger('odoo.sql_db', 'odoo.addons.connect.models.call'):
+            self.call.register_call_post_message(self.partner, body='Call')
+        self.env.cr.execute('SELECT 1')
 
     def test_transfer_button_action(self):
         """Test transfer_button returns an action window."""

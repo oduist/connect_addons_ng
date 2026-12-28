@@ -136,8 +136,9 @@ Connect users have a **Toggle Calls** icon (a small server icon) in the top
 navbar. Click it to open a panel listing the calls currently in progress —
 caller, called, the users involved, the linked partner and the direction.
 Click a row to open the call record, or the partner name to jump to the
-contact. The panel hides itself again after a few seconds; when nothing is
-ringing or talking it simply says *No active calls*.
+contact. The panel hides itself again after a few seconds. Calls that are
+still ringing are not listed; without a connected call the panel says
+*No active calls*.
 
 ## Call Statuses
 
