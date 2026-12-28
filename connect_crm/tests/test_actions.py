@@ -122,3 +122,9 @@ class TestCallActions(ConnectCrmTestCommon):
         merged = leads.merge_opportunity()
         self.assertTrue(all(call.lead == merged for call in calls))
         self.assertEqual(merged.mobile, '+380672323233')
+
+    def test_converting_a_lead_keeps_the_call_number(self):
+        self.partner.mobile = '+380671010102'
+        lead = self._create_lead(partner_id=self.partner.id, mobile='+380672323234')
+        lead._handle_partner_assignment(force_partner_id=self.partner.id)
+        self.assertEqual(lead.mobile, '+380672323234')
