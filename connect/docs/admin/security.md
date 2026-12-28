@@ -99,6 +99,7 @@ A special inactive Odoo user (`connect.user_connect_webhook`) is defined in core
 ## Record Rules
 
 - **Users** see only calls, messages, and recordings associated with their PBX user account. Messages without a sender, such as incoming ones, are visible to every Connect user
+- **Users** cannot change the text, numbers, status or sender of a sent or received message. The message form shows them read-only to everyone, Admins included. Everyone, including Admins, can link a message only to a record they can open
 - **Admins** see all records across all users
 - PBX user records are restricted: each user can only see their own PBX user record
 
