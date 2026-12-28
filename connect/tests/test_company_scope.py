@@ -79,3 +79,33 @@ class TestCompanyScope(ConnectTestCommon):
         self.assertTrue(schedule.sudo().get_status(at_dt=monday)['available'])
         Leaves.create(dict(vals, name='Own holiday'))
         self.assertFalse(schedule.sudo().get_status(at_dt=monday)['available'])
+
+    def test_schedule_keeps_holidays_of_a_company_that_is_not_active(self):
+        foreign = self.env['res.company'].create({'name': 'Support company'})
+        calendar = self.env['resource.calendar'].create({
+            'name': 'Foreign support', 'company_id': foreign.id,
+            'attendance_ids': [(5, 0, 0), (0, 0, {
+                'dayofweek': '0', 'hour_from': 8.0, 'hour_to': 12.0})],
+        })
+        schedule = self.env['connect.schedule'].create({
+            'name': 'Foreign support', 'tz': 'UTC', 'calendar_id': calendar.id})
+        self.env['resource.calendar.leaves'].create({
+            'name': 'Holiday', 'calendar_id': calendar.id,
+            'date_from': datetime(2026, 8, 10, 0, 0), 'date_to': datetime(2026, 8, 10, 23, 59, 59),
+        })
+        day = schedule.with_user(self.connect_admin).get_day_data(datetime(2026, 8, 10).date(), 1)[0]
+        self.assertEqual(day['source'], 'holiday')
+        self.assertFalse(day['windows'])
+
+    def test_contact_lookup_prefers_a_readable_contact(self):
+        foreign = self.env['res.company'].create({'name': 'Contact company'})
+        partners = self.env['res.partner']
+        number = '+15550003434'
+        hidden = partners.create({'name': 'A hidden', 'phone': number, 'company_id': foreign.id})
+        lookup = partners.with_user(self.connect_user_user)
+        # Sharing contacts between companies turns this rule off.
+        self.env.ref('base.res_partner_rule').active = True
+        self.assertEqual(lookup.api_get_partner(number), {'id': False, 'name': 'Unknown'})
+        visible = partners.create({'name': 'B visible', 'phone': number})
+        self.assertEqual(lookup.api_get_partner(number)['id'], visible.id)
+        self.assertNotEqual(visible, hidden)

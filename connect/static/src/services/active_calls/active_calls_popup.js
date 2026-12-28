@@ -16,6 +16,7 @@ export class ConnectActiveCallsPopup extends Component {
             calls: [],
         })
         this.hideTimer = null
+        this.request = 0
     }
 
     setup() {
@@ -26,8 +27,12 @@ export class ConnectActiveCallsPopup extends Component {
     }
 
     async getCalls() {
+        const request = ++this.request
         const domain = [["status", "=", "in-progress"]]
-        this.state.calls = await this.orm.call("connect.call", "get_widget_calls", [domain])
+        const calls = await this.orm.call("connect.call", "get_widget_calls", [domain])
+        // Ignore the reply if the list was closed or opened again meanwhile.
+        if (request !== this.request) return
+        this.state.calls = calls
         if (this.state.calls.length > 0) {
             this.setTimer(3000)
         } else {
@@ -37,6 +42,7 @@ export class ConnectActiveCallsPopup extends Component {
 
     setTimer(seconds) {
         const self = this
+        clearTimeout(self.hideTimer)
         self.hideTimer = setTimeout(() => {
             self.state.isDisplay = false
         }, seconds)
@@ -47,6 +53,7 @@ export class ConnectActiveCallsPopup extends Component {
         if (this.state.isDisplay) {
             await this.getCalls()
         } else {
+            this.request++
             clearTimeout(this.hideTimer)
         }
     }
