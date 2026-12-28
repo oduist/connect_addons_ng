@@ -4,7 +4,7 @@
 
 - **Name**: Oduist Connect Infobip
 - **Technical Name**: `connect_infobip`
-- **Version**: 19.0.1.2.10
+- **Version**: 19.0.1.2.11
 - **Depends**: `connect`
 - **Python Dependencies**: none (plain `requests`; the official Infobip
   Python SDK does not cover the Voice/Calls and Numbers APIs — [ADR-036](decisions/036-connect-infobip-provider.md))
@@ -91,7 +91,8 @@ dict; statuses: RECEIVED/RINGING/PRE_ESTABLISHED→ringing,
 ESTABLISHED→in-progress, FINISHED→completed, FAILED→by error code:
 NO_ANSWER→no-answer, BUSY/REJECTED/DECLINED→busy, CANCELED→canceled,
 else failed; duration only on terminal events; WEBRTC endpoints render as
-`client:{identity}@infobip`), `_on_infobip_event()` (ledger feed with
+`client:{identity}@infobip`; Infobip sends numbers
+without the plus, so phone numbers of seven or more digits get it back), `_on_infobip_event()` (ledger feed with
 terminal-status and stale-timestamp guards),
 `_infobip_answer_say_hangup(text, language='en')` (answer → say →
 SAY_FINISHED → hangup chain; the language is persisted in
@@ -220,8 +221,10 @@ toggle `infobip_verify_requests`). Infobip does not sign webhooks.
 `infobip_webhooks.py` — all POST, `type='http'`, `auth='public'`,
 `csrf=False`, `readonly=False`, executed as `connect.user_connect_webhook`,
 200 with errors logged (401 without the token, 400 for a body that is not a
-JSON object). Voice events of one conversation are handled one at a time under
-a session advisory lock, each in a fresh snapshot:
+JSON object). Voice events of one conversation, inbound messages of one sender and
+delivery reports of one message are handled one at a time under a session advisory
+lock, each in a fresh snapshot. Sending holds the lock of the new message ID until its
+transaction ends, so an early delivery report waits for the message:
 
 | Route | Handler |
 |-------|---------|

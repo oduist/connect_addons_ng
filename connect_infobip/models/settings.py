@@ -290,6 +290,10 @@ class Settings(models.Model):
     @api.model
     def _infobip_dial_number(self, number, country=None):
         """Extension as dialed, or a phone number in E.164 form."""
+        if isinstance(number, str) and re.match(r'\s*00(?!\s*39)', number):
+            # The zero of 0044 (0)20 is dialed only inside the country. Italy
+            # keeps it.
+            number = number.replace('(0)', '')
         dialed = re.sub(r'[\s().-]', '', number) if isinstance(number, str) else ''
         # Extension 0100 is not extension 100.
         if dialed and self.env[
