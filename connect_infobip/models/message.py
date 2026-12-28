@@ -69,8 +69,9 @@ class ConnectMessage(models.Model):
     def _infobip_clean_number(self, number):
         """Drop the separators people type inside a phone number."""
         number = (number or '').strip()
-        if number.startswith(('+', '00')):
-            # The zero of +44 (0)20 is dialed only inside the country.
+        if re.match(r'(\+|00)(?!\s*39)', number):
+            # The zero of +44 (0)20 is dialed only inside the country. Italy
+            # keeps it.
             number = number.replace('(0)', '')
         return re.sub(r'^00', '+', re.sub(r'[\s().-]', '', number))
 
@@ -392,6 +393,9 @@ class ConnectMessage(models.Model):
             return None, None
         record = self.env[res_model].browse(res_id).exists()
         record.check_access('read')
+        if not record:
+            # The record may be deleted since the first message.
+            return None, None
         if res_model != self._name:
             return res_model, res_id
         # Written from the form of a ledger message: continue on its record.
@@ -444,6 +448,7 @@ class ConnectMessage(models.Model):
                 )
             sender = number.number
         result = self._infobip_client_send(recipient, sender, body)
+        self._infobip_lock_sent(result['messageId'])
         partner = self.env['res.partner'].get_partner_by_number(recipient)
         status_info = result.get('status') or {}
         group = (status_info.get('groupName') or '').lower()
@@ -475,6 +480,16 @@ class ConnectMessage(models.Model):
             except Exception:
                 logger.exception('Cannot post Infobip message %s:', message.id)
         return message
+
+    @api.model
+    def _infobip_lock_sent(self, sid):
+        """Let the delivery report wait until this message is committed.
+
+        The webhook controller takes the same lock. Do not wait for it here:
+        a deadlock would make Odoo send the message again.
+        """
+        self.env.cr.execute(
+            'SELECT pg_try_advisory_xact_lock(hashtext(%s))', [str(sid)])
 
     def _infobip_post_note(self, message, res_model, res_id):
         obj = (

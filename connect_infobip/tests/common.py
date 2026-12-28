@@ -25,6 +25,16 @@ def call_log_event(call_id, etype, direction='INBOUND', **log):
     }
 
 
+def count_locks(cr, key):
+    """How often this database session holds the event lock of a key."""
+    cr.execute("""
+        SELECT count(*) FROM pg_locks
+         WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND objsubid = 1
+           AND objid::bigint = hashtext(%s)::bigint & 4294967295
+    """, [key])
+    return cr.fetchone()[0]
+
+
 class InfobipTestCommon(TransactionCase):
 
     @classmethod

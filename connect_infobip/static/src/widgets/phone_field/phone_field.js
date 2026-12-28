@@ -39,7 +39,7 @@ patch(PhoneField.prototype, {
     get infobipWhatsapp() {
         // A second composer would link its history to a transient record.
         return this.infobipConnectUser &&
-            this.props.record.resModel !== "connect.infobip.whatsapp_composer"
+            !/\.(whatsapp|rcs)_composer$/.test(this.props.record.resModel)
     },
 
     async _onClickCallButton(e) {
