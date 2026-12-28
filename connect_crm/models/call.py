@@ -8,6 +8,8 @@ from odoo.exceptions import ValidationError
 from odoo.addons.connect.models.res_partner import strip_number
 from odoo.addons.connect.models.settings import debug, MAX_EXTEN_LEN
 
+from .crm_lead import is_withheld_caller
+
 logger = logging.getLogger(__name__)
 
 
@@ -15,6 +17,8 @@ class CrmCall(models.Model):
     _inherit = 'connect.call'
 
     lead = fields.Many2one('crm.lead', ondelete='set null', tracking=True)
+    # Later call events must not restore a link that somebody removed.
+    lead_unlinked = fields.Boolean(copy=False, readonly=True)
     source = fields.Many2one('utm.source', ondelete='set null', tracking=True)
     ref = fields.Reference(selection_add=[('crm.lead', 'Lead')])
 
@@ -31,25 +35,35 @@ class CrmCall(models.Model):
             else:
                 super(CrmCall, rec)._get_ref()
 
+    def write(self, vals):
+        if 'lead' in vals:
+            vals = dict(vals, lead_unlinked=not vals['lead'])
+        return super().write(vals)
+
     def _match_call_records(self):
         super()._match_call_records()
-        call = self
         try:
-            if call.direction == 'incoming' and not call.source:
-                call.source = self.env['utm.source'].sudo()._get_source_by_number(call.called)
-            if not call.lead:
-                call.lead = call._get_origin_lead()
-            number = call._get_contact_number()
-            if number and not call.lead:
-                leads = call._routed_business_model('crm.lead')
-                lead = leads.get_lead_by_number(number)
-                if lead:
-                    debug(self, 'Call {} assign <{}> "{}"'.format(call.id, lead.id, lead.name))
-                    call.lead = lead
+            # A failed query must not abort the transaction that logs the call.
+            with self.env.cr.savepoint():
+                self._match_crm_records()
         except TransactionRollbackError:
             raise
         except Exception:
             logger.exception('CRM call matching error:')
+
+    def _match_crm_records(self):
+        self.ensure_one()
+        if self.direction == 'incoming' and not self.source:
+            self.source = self.env['utm.source'].sudo()._get_source_by_number(self.called)
+        if self.lead or self.lead_unlinked:
+            return
+        lead = self._get_origin_lead()
+        number = self._get_contact_number()
+        if number and not lead:
+            lead = self._routed_business_model('crm.lead').get_lead_by_number(number)
+        if lead:
+            debug(self, 'Call {} assign <{}> "{}"'.format(self.id, lead.id, lead.name))
+            self.lead = lead
 
     def _get_origin_lead(self):
         """Return the lead a click-to-call started from, if this call may use it."""
@@ -71,6 +85,8 @@ class CrmCall(models.Model):
         the contact's main phone goes to mobile, which has no such effect.
         """
         self.ensure_one()
+        if is_withheld_caller(number):
+            return False
         # sudo: compare numbers even when the user cannot open the contact.
         partner = self.partner.sudo()
         if not partner:
@@ -95,6 +111,9 @@ class CrmCall(models.Model):
         self.ensure_one()
         if self.lead:
             debug(self, '{} lead already set: {}'.format(self.id, self.lead))
+            return False
+        if self.lead_unlinked:
+            debug(self, '{} lead was unlinked by a user'.format(self.id))
             return False
         if not self.direction:
             debug(self, 'Call direction undefined for: {}'.format(self.id))
@@ -123,11 +142,10 @@ class CrmCall(models.Model):
             else:
                 debug(self, 'No CRM call auto create rule matched for {}'.format(self.id))
                 return False
-            user_id = self.answered_pbx_user.user.id or (
-                self.called_pbx_users and self.called_pbx_users[:1].user.id
-            )
-            if not user_id:
-                user_id = default_sales_person.id
+            # The PBX user may belong to someone else by now, so the account
+            # recorded on the call goes first.
+            user_id = (self.answered_user.id or self.answered_pbx_user.user.id
+                       or self.called_pbx_users[:1].user.id or default_sales_person.id)
             data = {
                 'name': self.partner.name or self.caller or _('Unknown number'),
                 'type': lead_type,
@@ -177,23 +195,24 @@ class CrmCall(models.Model):
     def create_lead_button(self):
         self.ensure_one()
         number = self._get_contact_number()
-        context = {
-            'connect_call_id': self.id,
-            'default_partner_id': self.partner.id,
-        }
-        phone_field = number and self._get_lead_phone_field(number)
-        if phone_field:
-            context['default_%s' % phone_field] = number
-        if self.source:
-            # The form submits an empty source, so create() cannot fill it in.
-            context['default_source_id'] = self.source.id
         leads = self._routed_business_model('crm.lead')
-        if self.sudo().routing_company_id:
-            context.update(default_company_id=leads.env.company.id, allowed_company_ids=leads.env.companies.ids)
-        if number and not self.lead:
+        if number and not self.lead and not self.lead_unlinked:
             lead = leads.get_lead_by_number(number)
             if lead:
                 self.lead = lead
+        context = {}
+        if not self.lead:
+            # Only a new lead links back. On an existing lead the call ID and
+            # defaults would reach contacts and leads created from its form.
+            context.update(connect_call_id=self.id, default_partner_id=self.partner.id)
+            phone_field = number and self._get_lead_phone_field(number)
+            if phone_field:
+                context['default_%s' % phone_field] = number
+            if self.source:
+                # The form submits an empty source, so create() cannot fill it in.
+                context['default_source_id'] = self.source.id
+            if self.sudo().routing_company_id:
+                context.update(default_company_id=leads.env.company.id, allowed_company_ids=leads.env.companies.ids)
         return {
             'type': 'ir.actions.act_window',
             'res_model': 'crm.lead',
@@ -217,5 +236,7 @@ class CrmCall(models.Model):
         targets = super()._get_registration_targets()
         record = self.lead
         if record:
-            targets.append(record)
+            # Posting runs as superuser. Resolving the contact must not fail
+            # for a user who cannot read the linked lead.
+            targets.append(record.sudo())
         return targets

@@ -49,6 +49,36 @@ class TestCallActions(ConnectCrmTestCommon):
         call.unlink_crm_lead()
         self.assertFalse(call.lead)
 
+    def test_unlinked_lead_is_not_linked_again(self):
+        self._set_autocreate_flags(auto_create_leads_for_in_calls=True)
+        lead = self._create_lead(name='Wrong', phone='+380671919192')
+        call = self._create_call(caller='+380671919192')
+        call._match_call_records()
+        self.assertEqual(call.lead, lead)
+        call.unlink_crm_lead()
+        call._match_call_records()
+        self.assertFalse(call._auto_create_lead())
+        self.assertFalse(call.lead)
+        action = call.create_lead_button()
+        self.assertFalse(action['res_id'])
+        self.assertEqual(action['context']['connect_call_id'], call.id)
+        call.lead = lead
+        self.assertFalse(call.lead_unlinked)
+
+    def test_existing_lead_action_does_not_carry_call(self):
+        lead = self._create_lead(name='Existing', phone='+380671919193')
+        call = self._create_call(caller='+380671919193', partner=self.partner.id)
+        action = call.create_lead_button()
+        self.assertEqual(action['res_id'], lead.id)
+        self.assertEqual(action['context'], {})
+
+    def test_lead_is_saved_after_its_call_was_deleted(self):
+        call = self._create_call(caller='+380671919194')
+        context = call.create_lead_button()['context']
+        call.unlink()
+        lead = self.Lead.with_context(**context).create({'name': 'Late save'})
+        self.assertEqual(lead.phone, '+380671919194')
+
     def test_get_ref_returns_lead_reference(self):
         lead = self._create_lead(name='L2', phone='+380672020202')
         call = self._create_call(caller='+380672020202', lead=lead.id)
@@ -68,7 +98,7 @@ class TestCallActions(ConnectCrmTestCommon):
     def test_get_widget_fields_includes_lead(self):
         self.assertIn('lead', self.Call.get_widget_fields())
 
-    def test_connect_calls_count_is_stored_and_updates(self):
+    def test_connect_calls_count_updates(self):
         lead = self._create_lead(name='Stats', phone='+380672222222')
         self._create_call(caller='+380672222222', lead=lead.id)
         self._create_call(caller='+380672222222', lead=lead.id)

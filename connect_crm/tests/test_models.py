@@ -63,7 +63,7 @@ class TestModels(ConnectCrmTestCommon):
         with mute_logger('odoo.sql_db'), self.assertRaises(IntegrityError):
             with self.env.cr.savepoint():
                 self.Source.create({'name': 'SrcB', 'phone': '+380440000011'})
-                self.env.flush_all()
+                self.env['base'].flush()
 
     def test_utm_source_phone_unique_on_update(self):
         self.Source.create({'name': 'SrcA', 'phone': '+380440000021'})
@@ -71,13 +71,17 @@ class TestModels(ConnectCrmTestCommon):
         with mute_logger('odoo.sql_db'), self.assertRaises(IntegrityError):
             with self.env.cr.savepoint():
                 other.phone = '+380440000021'
-                self.env.flush_all()
+                self.env['base'].flush()
 
     def test_phone_normalized_compute(self):
         lead = self._create_lead(phone='+380671234567', mobile='+14155550123')
-        self.env.flush_all()
+        self.env['base'].flush()
         self.assertEqual(lead.phone_normalized, '+380671234567')
         self.assertEqual(lead.mobile_normalized, '+14155550123')
+
+    def test_new_customer_keeps_the_mobile(self):
+        lead = self._create_lead(contact_name='New customer', mobile='+14155550124')
+        self.assertEqual(lead._prepare_customer_values('New customer')['mobile'], '+14155550124')
 
     def test_phone_normalized_cleared_when_empty(self):
         lead = self._create_lead(phone='+380671234567')
