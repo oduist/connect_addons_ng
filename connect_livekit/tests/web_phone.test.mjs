@@ -314,3 +314,9 @@ test("a refused microphone keeps the real mute state", async () => {
     assert.equal(tab.state.muted, true)
     assert.deepEqual(tab.notices, ["denied"])
 })
+
+test("the icons use the font Odoo 20 loads", () => {
+    for (const path of ["phone/phone.xml", "tray/tray.xml"]) {
+        assert.doesNotMatch(read("components/phone/" + path), /\bfa-/)
+    }
+})

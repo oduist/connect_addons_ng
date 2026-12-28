@@ -32,7 +32,7 @@ class LivekitRoom(models.Model):
         ('draft', 'Draft'),
         ('active', 'Active'),
         ('finished', 'Finished'),
-    ], default='draft', tracking=True)
+    ], default='draft', tracking=True, copy=False)
     user = fields.Many2one(
         'res.users', string='Organizer',
         default=lambda self: self.env.user)
@@ -46,7 +46,8 @@ class LivekitRoom(models.Model):
         default=300,
         help="Seconds the LiveKit room stays open with no participants.")
     max_participants = fields.Integer(default=10)
-    call = fields.Many2one('connect.call', readonly=True, ondelete='set null')
+    call = fields.Many2one(
+        'connect.call', readonly=True, copy=False, ondelete='set null')
 
     if release.version_info[0] >= 19:
         _room_name_uniq = Constraint(

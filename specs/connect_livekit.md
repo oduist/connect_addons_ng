@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect LiveKit
 - **Technical:** `connect_livekit`
-- **Version:** 20.0.1.0.5
+- **Version:** 20.0.1.0.6
 - **Depends:** `connect`
 - **Python deps:** `livekit-api`
 - **Application:** False
@@ -86,7 +86,9 @@ requires an enabled phone, a Connect user and a configured WS URL before
 dialing. Other providers still handle their own originate requests.
 `_livekit_push_sip()` updates a trunk or rule in place, recreates it only
 when LiveKit no longer has it, and deletes a newly created one if the
-transaction rolls back. Click-to-call and the AI call wizard delete their
+transaction rolls back. It also deletes it after the commit when no record holds
+its SID, because a test or failed file import rolls back to a savepoint and then
+commits. Click-to-call and the AI call wizard delete their
 room on rollback, which ends the carrier leg. Emptying a masked field
 removes the secret.
 
@@ -115,7 +117,7 @@ because `env.user` is a sudo recordset.
 ### room.py — `connect.livekit.room`
 
 `name`, `room_name` (`meet-<uuid8>`, unique, readonly), `sid`, `state`
-(draft/active/finished), `user` (organizer), `partner`, `ref` (Reference),
+(draft/active/finished), `user` (organizer), `partner`,
 `guest_token` (urlsafe, unguessable public link), `public_url` (compute),
 `record`, `egress_sid`, `empty_timeout`, `max_participants`, `call` (M2o
 ledger link). Actions: `action_join`, `action_start_recording` /
@@ -125,7 +127,8 @@ filepath `/out/{room_name}-{time}` so the uploader sees it),
 room on first join. Stopping a recording clears both `record` and
 `egress_sid` to prevent subsequent joins from restarting Egress.
 Stopping also frees the room when LiveKit reports that the Egress has already
-ended or no longer exists.
+ended or no longer exists. A copied room starts as a new `draft` meeting
+without the old call.
 
 ### trunk.py — `connect.livekit.trunk`
 
@@ -250,7 +253,7 @@ leg joins a DID room, which stops the ringing in the user's other browsers. A ne
 call releases and ends the previous room, and cancels a widget dial still
 waiting for its room. A lost
 connection or a closed tab ends the room, a full reconnect does not. Meet page:
-standalone asset bundle, name entry → join → participant tiles,
+plain static files outside the Odoo asset bundles, name entry → join → participant tiles,
 mute/camera/leave controls.
 
 ## Deploy (connect_livekit/deploy/)

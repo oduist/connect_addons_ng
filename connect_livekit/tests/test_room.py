@@ -15,6 +15,19 @@ class TestLivekitRoom(LivekitTestCommon):
         self.assertTrue(room.room_name.startswith('meet-'))
         self.assertTrue(room.sudo().guest_token)
 
+    def test_copy_of_a_finished_room_is_a_new_meeting(self):
+        room = self.env['connect.livekit.room'].create({
+            'name': 'Weekly', 'state': 'finished', 'record': True,
+            'call': self.env['connect.call'].create({
+                'caller': '+1', 'called': '+2', 'direction': 'incoming'}).id})
+        copy = room.copy()
+        self.assertEqual(copy.state, 'draft')
+        self.assertFalse(copy.call)
+        self.assertTrue(copy.record)
+        self.assertNotEqual(copy.room_name, room.room_name)
+        self.assertEqual(copy._get_room_by_guest_token(
+            copy.sudo().guest_token), copy)
+
     def test_public_url(self):
         room = self.env['connect.livekit.room'].create({'name': 'Demo'})
         self.assertIn('/livekit/meet/', room.public_url)

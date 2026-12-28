@@ -78,3 +78,13 @@ class TestLivekitCallerId(LivekitTestCommon):
         self.assertEqual([call.args[:2] for call in push.call_args_list],
                          [('sip.update_outbound_trunk', 'ST_old')])
         self.assertEqual(self.trunk.outbound_trunk_sid, 'ST_old')
+
+    def test_search_by_name(self):
+        record = self._create('+15557778888', friendly_name='Front')
+        Model = self.env[record._name]
+        for term in ('7778888', 'Front'):
+            self.assertEqual(
+                Model.search([('name', 'ilike', term)]), record)
+            self.assertEqual(
+                [res[0] for res in Model.name_search(term)], [record.id])
+        self.assertNotIn(record, Model.search([('name', 'not ilike', 'Front')]))
