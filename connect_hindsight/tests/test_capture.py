@@ -122,3 +122,16 @@ class TestCapture(MemoryCommon):
         user = new_test_user(self.env, login="hs_former", groups="base.group_user")
         user.active = False
         self.assertFalse(self.env["mail.thread"]._memory_is_external(user.partner_id))
+
+    def test_public_visitor_is_not_a_customer(self):
+        public = self.env.ref("base.public_user").partner_id
+        self.assertFalse(self.env["mail.thread"]._memory_is_external(public))
+
+    def test_portal_user_is_external(self):
+        user = new_test_user(self.env, login="hs_portal", groups="base.group_portal")
+        self.assertTrue(self.env["mail.thread"]._memory_is_external(user.partner_id))
+
+    def test_archived_company_is_not_external(self):
+        company = self.env["res.company"].create({"name": "Closed branch"})
+        company.active = False
+        self.assertFalse(self.env["mail.thread"]._memory_is_external(company.partner_id))
