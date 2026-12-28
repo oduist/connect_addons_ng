@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Core shows Retry only for the "failed" status. -->
+    <record id="view_connect_message_form_8x8" model="ir.ui.view">
+        <field name="name">connect.message.form.8x8</field>
+        <field name="model">connect.message</field>
+        <field name="inherit_id" ref="connect.view_connect_message_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//button[@name='action_retry']" position="after">
+                <field name="eightx8_can_retry" invisible="1"/>
+                <button name="action_retry" type="object" string="Retry"
+                        class="btn-primary" attrs="{'invisible': [('eightx8_can_retry', '=', False)]}"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>
