@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect LiveKit
 - **Technical:** `connect_livekit`
-- **Version:** 19.0.1.0.4
+- **Version:** 19.0.1.0.5
 - **Depends:** `connect`
 - **Python deps:** `livekit-api`
 - **Application:** False
@@ -124,6 +124,8 @@ filepath `/out/{room_name}-{time}` so the uploader sees it),
 `action_close` (DeleteRoom). `_ensure_livekit_room()` creates the LiveKit
 room on first join. Stopping a recording clears both `record` and
 `egress_sid` to prevent subsequent joins from restarting Egress.
+Stopping also frees the room when LiveKit reports that the Egress has already
+ended or no longer exists.
 
 ### trunk.py — `connect.livekit.trunk`
 
@@ -175,7 +177,8 @@ lookup_contact / add_contact_note / upsert_crm_lead /
 upsert_helpdesk_ticket (Telnyx AI adaptation).
 `_agent_config_payload()` — worker contract (config + tool_token +
 webhook base + AI keys). `action_call_with_agent()` opens the outbound
-wizard.
+wizard. The wizard refuses an archived agent and, when no contact is
+selected, links the call to the contact with the dialed number.
 
 Without a phone argument, tools use the live caller's number unless it is
 hidden. The CRM and Helpdesk tools require the respective Connect bridge lookup
@@ -203,7 +206,9 @@ answering leg. An abandoned ring is `no-answer`. Browser legs retain the
 outbound number for redial. Terminal participant events are final for
 that SID, preventing duplicate chatter and late joins reopening a call.
 An outbound SIP leg that ends with a LiveKit failure reason is recorded as
-`no-answer`, `busy` or `failed`. SIP legs in `meet-` rooms are incoming.
+`no-answer`, `busy` or `failed`. A leg
+that ends without an answer has duration 0. An answered outbound leg includes
+its ringing time. SIP legs in `meet-` rooms are incoming.
 Recorder participants, and the agent in `ai-out-` rooms, get no channel.
 Webhooks and recording uploads of one room are serialized with an advisory
 lock, which dialing also holds until its transaction commits. A
@@ -236,11 +241,14 @@ Vendored pinned `livekit-client` UMD build in `static/lib/` (sources in
 `static/src/`). Web phone: Twilio
 main.js layout (service + systray + main_components gated by
 `get_livekit_phone_config`), bus channel `connect_livekit.call`
-(`join`/`ring` actions), lazy SDK load, fresh token per join.
+(`join`/`ring`/`hangup`/`answered` actions), lazy SDK load, fresh token per join.
 The phone shows an outbound call as answered on `sip.callStatus=active`,
 because the SIP leg publishes audio before dialing. A Web Lock lets one tab
 join a click-to-call room; a `BroadcastChannel` stops ringing in the other
-tabs of the same browser. A new click-to-call ends the current call. A lost
+tabs of the same browser. The server sends `answered` when the user's browser
+leg joins a DID room, which stops the ringing in the user's other browsers. A new
+call releases and ends the previous room, and cancels a widget dial still
+waiting for its room. A lost
 connection or a closed tab ends the room, a full reconnect does not. Meet page:
 standalone asset bundle, name entry → join → participant tiles,
 mute/camera/leave controls.
