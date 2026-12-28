@@ -12,6 +12,8 @@ from livekit import api as lk_api
 
 from odoo.addons.connect.models.settings import debug
 
+from .settings import LivekitNotFound
+
 logger = logging.getLogger(__name__)
 
 # The worker registers under this agent name; dispatch is explicit only
@@ -95,7 +97,7 @@ class LivekitNumber(models.Model):
                     'sip.delete_dispatch_rule',
                     lk_api.DeleteSIPDispatchRuleRequest(
                         sip_dispatch_rule_id=rec.dispatch_rule_sid))
-            except ValidationError as e:
+            except LivekitNotFound as e:
                 logger.warning('LiveKit delete dispatch rule %s: %s',
                                rec.dispatch_rule_sid, e)
             rec.with_context(skip_livekit_sync=True).write(
@@ -104,7 +106,8 @@ class LivekitNumber(models.Model):
     def _dispatch_rule_request(self):
         self.ensure_one()
         if self.destination == 'room':
-            self.room._ensure_livekit_room()
+            # LiveKit creates the room when somebody joins. Creating it here
+            # would expire it empty and finish the meeting.
             rule = lk_api.SIPDispatchRule(
                 dispatch_rule_direct=lk_api.SIPDispatchRuleDirect(
                     room_name=self.room.room_name))
@@ -132,12 +135,17 @@ class LivekitNumber(models.Model):
 
     def _push_dispatch_rule(self):
         for rec in self:
+            if not rec[rec.destination]:
+                # The user, agent or room was deleted (ondelete='set null').
+                rec._delete_remote_rule()
+                logger.warning('LiveKit number %s has no destination, its '
+                               'dispatch rule is not pushed.', rec.phone_number)
+                continue
             if not rec.trunk.inbound_trunk_sid:
                 rec.trunk._push_inbound()
-            request = rec._dispatch_rule_request()
-            rec._delete_remote_rule()
-            resp = self.env['connect.settings']._livekit_api_call(
-                'sip.create_dispatch_rule', request)
+            resp = self.env['connect.settings']._livekit_push_sip(
+                'dispatch_rule', rec.dispatch_rule_sid,
+                rec._dispatch_rule_request().dispatch_rule)
             rec.with_context(skip_livekit_sync=True).write(
                 {'dispatch_rule_sid': resp.sip_dispatch_rule_id})
             debug(self, 'LiveKit dispatch rule for {} pushed as {}.'.format(
@@ -180,10 +188,20 @@ class LivekitNumber(models.Model):
         return vals
 
     def unlink(self):
-        self._delete_remote_rule()
+        auto_sync = self.env['connect.settings'].sudo().get_param(
+            'livekit_auto_sync')
+        for rec in self:
+            try:
+                rec._delete_remote_rule()
+            except ValidationError as e:
+                # Without auto sync a retired server must not block this.
+                if auto_sync:
+                    raise
+                logger.warning('LiveKit delete dispatch rule %s: %s',
+                               rec.dispatch_rule_sid, e)
         trunks = self.mapped('trunk')
         res = super().unlink()
-        if (self.env['connect.settings'].sudo().get_param('livekit_auto_sync')
+        if (auto_sync
                 and not self.env.context.get('skip_livekit_sync')):
             trunks._sync_inbound()
         return res

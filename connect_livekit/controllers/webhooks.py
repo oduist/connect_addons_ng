@@ -90,14 +90,18 @@ class LivekitWebhooksController(http.Controller):
                 request.httprequest.get_data(as_text=True) or '{}')
         except ValueError:
             return self._json({'error': 'invalid body'}, status=400)
-        request.env['connect.call'].with_user(
-            request.env.ref('connect.user_connect_webhook')
-        )._on_livekit_webhook(event)
+        Call = request.env['connect.call'].with_user(
+            request.env.ref('connect.user_connect_webhook'))
+        room_name = Call._livekit_event_room(event)
+        if Call._livekit_is_tracked_room(room_name):
+            with Call._livekit_webhook_lock(room_name):
+                Call._on_livekit_webhook(event)
         return self._json({'status': 'ok'})
 
     @http.route('/livekit/webhook/recording/<string:filename>',
                 type='http', auth='none', methods=['PUT', 'POST'],
-                csrf=False, readonly=False)
+                csrf=False, readonly=False,
+                max_content_length=MAX_RECORDING_UPLOAD_BYTES)
     def recording_upload(self, filename, **_):
         """Receive an egress file from the uploader sidecar.
 
@@ -112,10 +116,13 @@ class LivekitWebhooksController(http.Controller):
         if len(file_data) > MAX_RECORDING_UPLOAD_BYTES:
             return Response('File too large', status=413)
         webhook_user = request.env.ref('connect.user_connect_webhook')
-        rec_id = request.env['connect.recording'].with_user(
-            webhook_user.id
-        )._livekit_store_recording_file(
-            filename, base64.b64encode(file_data))
+        Recording = request.env['connect.recording'].with_user(webhook_user.id)
+        # Receiving a large file takes long enough for egress_ended to commit
+        # meanwhile. Take its lock and a fresh snapshot to find that row.
+        with Recording.env['connect.call']._livekit_webhook_lock(
+                Recording._livekit_file_room(filename)):
+            rec_id = Recording._livekit_store_recording_file(
+                filename, base64.b64encode(file_data))
         return self._json({'status': 'ok', 'recording_id': rec_id})
 
     # ------------------------------------------------------------------
@@ -132,7 +139,9 @@ class LivekitWebhooksController(http.Controller):
         expected = agent.tool_token or ''
         if not expected or not hmac.compare_digest(token, expected):
             return None
-        return agent
+        # Tools create records and notes. The public user must not own them.
+        return agent.with_user(
+            request.env.ref('connect.user_connect_webhook')).sudo()
 
     @classmethod
     def _read_ai_payload(cls, max_bytes=MAX_AI_WEBHOOK_BYTES):

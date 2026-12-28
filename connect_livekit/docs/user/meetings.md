@@ -16,7 +16,8 @@ You join a meeting through its link — there is nothing to install:
 ## In the meeting
 
 - Use the on-screen buttons to **mute**, turn the **camera off/on**, and
-  **leave**.
+  **leave**. If your browser has no camera or you refuse access, you still
+  join, and the buttons show which devices are on.
 
 ## Meeting links
 
@@ -48,7 +49,10 @@ to resume in a new recording.
 When your administrator enables the LiveKit web phone, open the phone
 icon to dial a number. **Cancel** also works while the call is connecting.
 If the phone cannot join the call, it displays a warning and returns to
-idle. An incoming call that ends before you answer appears as unanswered
+idle. **In call** appears when the other side answers. If the phone is
+open in several browser tabs, answering in one tab stops the ringing in
+the others. Clicking a phone number in Odoo during a call ends that call
+and dials the new number. Closing the tab ends the call. An incoming call that ends before you answer appears as unanswered
 in the call history.
 
 Select **Oduist** in the idle phone header to open the product card.

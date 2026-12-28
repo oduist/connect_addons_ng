@@ -6,6 +6,10 @@ import {useService} from "@web/core/utils/hooks"
 import {loadJS} from "@web/core/assets"
 
 const LIB_URL = '/connect_livekit/static/lib/livekit-client.umd.min.js'
+const ACTIVE_STATUSES = ['dialing', 'in-call']
+// The SIP leg joins the room before it dials. A room still empty after this
+// delay has already lost its far end.
+const EMPTY_ROOM_DELAY = 5000
 
 export class LivekitPhone extends Component {
     static template = 'connect_livekit.phone'
@@ -31,6 +35,7 @@ export class LivekitPhone extends Component {
             muted: false,
         })
         this.room = null
+        this.connectedRoom = null
         this.dialAttempt = null
         this.ringtone = new Audio('/connect_livekit/static/src/sounds/incoming-call.mp3')
         this.ringtone.loop = true
@@ -45,8 +50,15 @@ export class LivekitPhone extends Component {
                 this.onBusCall(payload || {})
             })
             this.busService.start()
+            // Every tab of this user receives the same bus events.
+            this.tabs = new BroadcastChannel('connect_livekit')
+            this.tabs.onmessage = ({data}) => this.onCallTaken(data.roomName)
+            this.onPageHide = () => this.endRoomOnUnload()
+            window.addEventListener('pagehide', this.onPageHide)
         })
         onWillUnmount(() => {
+            this.tabs?.close()
+            window.removeEventListener('pagehide', this.onPageHide)
             this.stopSounds()
             if (this.room) {
                 this.room.disconnect()
@@ -62,20 +74,64 @@ export class LivekitPhone extends Component {
     }
 
     setTrayState() {
+        // The tray can be mounted again during a call and reads this value.
+        this.props.bus.inCall = this.state.status !== 'idle'
         this.props.bus.trigger('busLivekitTrayState', {
-            inCall: this.state.status !== 'idle',
+            inCall: this.props.bus.inCall,
         })
+    }
+
+    /** Another tab answered the call. */
+    onCallTaken(roomName) {
+        if (this.state.status === 'ringing' && this.state.roomName === roomName) {
+            this.reset()
+        }
+    }
+
+    /** Let one tab, preferably the visible one, join a click-to-call room. */
+    async claimRoom(roomName) {
+        if (!navigator.locks) {
+            return true
+        }
+        if (document.hidden) {
+            await new Promise((resolve) => setTimeout(resolve, 500))
+        }
+        return new Promise((resolve) => {
+            navigator.locks.request(
+                `connect_livekit.${roomName}`, {ifAvailable: true}, async (lock) => {
+                    resolve(Boolean(lock))
+                    if (lock) {
+                        // Outlive the delay of the slower tabs.
+                        await new Promise((release) => setTimeout(release, 10000))
+                    }
+                }).catch(() => resolve(true))
+        })
+    }
+
+    async joinCall(payload) {
+        const previous = ACTIVE_STATUSES.includes(this.state.status) && this.state.roomName
+        this.state.display = true
+        this.state.peer = payload.name || payload.number || ''
+        this.stopSounds()
+        this.ringback.play().catch(() => {})
+        if (previous && previous !== payload.room_name) {
+            // Leaving the room alone would keep the earlier carrier leg open.
+            this.endRoom(previous)
+        }
+        await this.joinRoom(payload.room_name, 'dialing')
     }
 
     async onBusCall(payload) {
         const action = payload.action
         if (action === 'join') {
             // Click-to-call: the SIP leg is dialing, join the room now.
-            this.state.display = true
-            this.state.peer = payload.name || payload.number || ''
-            this.stopSounds()
-            this.ringback.play().catch(() => {})
-            await this.joinRoom(payload.room_name, 'dialing')
+            if (await this.claimRoom(payload.room_name)) {
+                await this.joinCall(payload)
+            } else if (ACTIVE_STATUSES.includes(this.state.status)
+                    && this.state.roomName && this.state.roomName !== payload.room_name) {
+                // The new call replaces this one, in whichever tab it opened.
+                await this.hangup()
+            }
         } else if (action === 'ring') {
             if (this.state.status !== 'idle') {
                 return // busy: leave the caller to other ring targets
@@ -90,6 +146,9 @@ export class LivekitPhone extends Component {
             if (payload.room_name === this.state.roomName) {
                 if (this.state.status === 'ringing') {
                     this.reset()
+                } else if (this.state.status === 'in-call') {
+                    // The caller left while this tab was still connecting.
+                    await this.hangup()
                 }
             }
         }
@@ -131,6 +190,8 @@ export class LivekitPhone extends Component {
                 await room.disconnect()
                 return
             }
+            this.connectedRoom = room
+            setTimeout(() => this.endIfEmpty(room), EMPTY_ROOM_DELAY)
             await room.localParticipant.setMicrophoneEnabled(true)
             this.state.muted = false
         } catch (e) {
@@ -144,33 +205,64 @@ export class LivekitPhone extends Component {
 
     listenToRoom(lk, room) {
         room
-            .on(lk.RoomEvent.TrackSubscribed, (track) => {
+            .on(lk.RoomEvent.TrackSubscribed, (track, publication, participant) => {
                 if (this.room === room && track.kind === 'audio') {
-                    // The remote party answered.
-                    this.stopSounds()
-                    this.state.status = 'in-call'
-                    this.setTrayState()
+                    // The SIP leg publishes its track while still dialing.
+                    const callStatus = participant.attributes?.['sip.callStatus']
+                    if (!callStatus || callStatus === 'active') {
+                        this.setAnswered()
+                    }
                     const media = track.attach()
                     if (this.audioRef.el) {
                         this.audioRef.el.appendChild(media)
                     }
                 }
             })
+            .on(lk.RoomEvent.ParticipantAttributesChanged, (changed, participant) => {
+                if (this.room === room
+                        && participant.attributes?.['sip.callStatus'] === 'active') {
+                    this.setAnswered()
+                }
+            })
             .on(lk.RoomEvent.TrackUnsubscribed, (track) => {
                 track.detach().forEach((m) => m.remove())
             })
-            .on(lk.RoomEvent.Disconnected, () => {
-                if (this.room === room) {
+            .on(lk.RoomEvent.Disconnected, (reason) => {
+                // A failed connect() also emits this event. joinRoom() reports it.
+                if (this.room === room && this.connectedRoom === room) {
+                    const roomName = this.state.roomName
                     this.room = null
                     this.reset()
+                    // After a lost connection the far end is still in the room.
+                    if (![lk.DisconnectReason.DUPLICATE_IDENTITY,
+                          lk.DisconnectReason.ROOM_DELETED].includes(reason)) {
+                        this.endRoom(roomName)
+                    }
                 }
             })
             .on(lk.RoomEvent.ParticipantDisconnected, () => {
-                // 1:1 call: the far end left, terminate.
-                if (this.room === room && room.remoteParticipants.size === 0) {
-                    this.hangup()
-                }
+                // A full reconnect also emits this event, just before the
+                // room state changes. Check after the state is known.
+                setTimeout(() => this.endIfEmpty(room), 0)
             })
+            // The far end may have left during the reconnect.
+            .on(lk.RoomEvent.Reconnected, () => this.endIfEmpty(room))
+    }
+
+    /** 1:1 call: terminate when the far end left. */
+    endIfEmpty(room) {
+        if (this.room === room && room.state === 'connected'
+                && room.remoteParticipants.size === 0) {
+            this.hangup()
+        }
+    }
+
+    setAnswered() {
+        if (this.state.status === 'dialing') {
+            this.stopSounds()
+            this.state.status = 'in-call'
+            this.setTrayState()
+        }
     }
 
     onNumberKeydown(ev) {
@@ -200,7 +292,7 @@ export class LivekitPhone extends Component {
                 return
             }
             if (result?.action === 'join') {
-                await this.onBusCall(result)
+                await this.joinCall(result)
             } else {
                 this.reset()
                 if (result?.type) {
@@ -217,6 +309,7 @@ export class LivekitPhone extends Component {
 
     async accept() {
         this.stopSounds()
+        this.tabs?.postMessage({roomName: this.state.roomName})
         await this.joinRoom(this.state.roomName, 'in-call')
     }
 
@@ -249,13 +342,38 @@ export class LivekitPhone extends Component {
         }
     }
 
+    /** Closing the tab would leave the far end alone on an open call. */
+    endRoomOnUnload() {
+        if (ACTIVE_STATUSES.includes(this.state.status) && this.state.roomName) {
+            fetch('/web/dataset/call_kw/connect.user/livekit_hangup_room', {
+                method: 'POST',
+                keepalive: true,
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({jsonrpc: '2.0', method: 'call', params: {
+                    model: 'connect.user',
+                    method: 'livekit_hangup_room',
+                    args: [this.state.roomName],
+                    kwargs: {},
+                }}),
+            }).catch(() => {})
+        }
+    }
+
     async toggleMute() {
-        if (!this.room) {
+        const room = this.room
+        if (!room) {
             return
         }
-        const enabled = this.room.localParticipant.isMicrophoneEnabled
-        await this.room.localParticipant.setMicrophoneEnabled(!enabled)
-        this.state.muted = enabled
+        try {
+            await room.localParticipant.setMicrophoneEnabled(
+                !room.localParticipant.isMicrophoneEnabled)
+        } catch (e) {
+            this.notification.add(String(e.message || e), {
+                title: 'LiveKit Phone', type: 'warning'})
+        }
+        if (this.room === room) {
+            this.state.muted = !room.localParticipant.isMicrophoneEnabled
+        }
     }
 
     reset() {

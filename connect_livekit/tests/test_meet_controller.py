@@ -42,3 +42,18 @@ class TestLivekitMeetController(HttpCase):
         self.assertTrue(data['token'])
         self.assertEqual(data['room_name'], self.room.room_name)
         self.assertEqual(data['display_name'], 'Guest One')
+
+    def test_meet_join_locks_the_room_before_recording(self):
+        self.room.record = True
+        Room = type(self.env['connect.livekit.room'])
+        order = []
+        with patch.object(Room, '_ensure_livekit_room', autospec=True), \
+                patch.object(Room, '_lock_recording', autospec=True,
+                             side_effect=lambda room: order.append('lock')), \
+                patch.object(Room, 'action_start_recording', autospec=True,
+                             side_effect=lambda room: order.append('start')):
+            resp = self.url_open(
+                '/livekit/meet/{}/join'.format(self.room.sudo().guest_token),
+                data='{}', headers={'Content-Type': 'application/json'})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(order, ['lock', 'start'])

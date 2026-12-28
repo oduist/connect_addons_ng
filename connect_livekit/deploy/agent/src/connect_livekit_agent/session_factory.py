@@ -15,13 +15,24 @@ def _key(config: dict, provider: str, fallback: str = "") -> str:
     return (config.get("keys") or {}).get(provider) or fallback
 
 
+def _own(value, foreign: tuple[str, ...]) -> str:
+    """Drop a value that belongs to another vendor.
+
+    The Odoo form prefills OpenAI names and keeps them when only the
+    provider changes; the plugin default is right in that case.
+    """
+    value = value or ""
+    return "" if value.startswith(foreign) else value
+
+
 def build_stt(config: dict, settings):
     from livekit.plugins import deepgram, openai
     provider = config.get("stt_provider") or "openai"
     language = config.get("language") or None
     if provider == "deepgram":
         return deepgram.STT(
-            model=config.get("stt_model") or "nova-3",
+            model=_own(config.get("stt_model"),
+                       ("whisper-1", "gpt-")) or "nova-3",
             language=language or "multi",
             api_key=_key(config, "deepgram", settings.deepgram_api_key),
         )
@@ -29,10 +40,11 @@ def build_stt(config: dict, settings):
         "model": config.get("stt_model") or "whisper-1",
         "api_key": _key(config, "openai", settings.openai_api_key),
     }
-    # openai.STT rejects language=None (LanguageCode(None) crashes) —
-    # only override the plugin default when the agent sets a language.
+    # The plugin default language is English, not automatic detection.
     if language:
         kwargs["language"] = language
+    else:
+        kwargs["detect_language"] = True
     return openai.STT(**kwargs)
 
 
@@ -51,9 +63,11 @@ def build_tts(config: dict, settings):
         kwargs = {
             "api_key": _key(config, "elevenlabs", settings.elevenlabs_api_key),
         }
-        if config.get("tts_model"):
-            kwargs["model"] = config["tts_model"]
-        if config.get("voice"):
+        model = _own(config.get("tts_model"), ("tts-1", "gpt-"))
+        if model:
+            kwargs["model"] = model
+        # "alloy" is the OpenAI voice prefilled by the Odoo form.
+        if config.get("voice") and config["voice"] != "alloy":
             kwargs["voice_id"] = config["voice"]
         return elevenlabs.TTS(**kwargs)
     return openai.TTS(
