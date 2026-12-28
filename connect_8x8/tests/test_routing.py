@@ -470,3 +470,23 @@ class TestEightX8Routing(EightX8TestCommon):
             'number': '190', 'dst': 'connect.8x8.script,{}'.format(script.id)})
         self.assertIn('only during a call', exten.dialplan)
         self.assertFalse(script.description)
+
+    def test_copied_menu_keeps_its_choices(self):
+        copied = self.callflow.copy()
+        self.assertEqual(
+            copied.choices.mapped('choice_digits'),
+            self.callflow.choices.mapped('choice_digits'))
+        self.assertTrue(copied.choices)
+
+    def test_script_debug_log_hides_signed_links(self):
+        self.env['connect.settings'].sudo().set_param('debug_mode', True)
+        script = self.env['connect.8x8.script'].create({
+            'name': 'Signed', 'callflow_json':
+            '[{"action": "playFile", "params": '
+            '{"fileUrl": "https://media.example.test/a?signature=hidden"}}]'})
+        flow = script._render({}, {})
+        self.assertIn('hidden', flow.actions[0]['params']['fileUrl'])
+        logs = self.env['connect.debug'].sudo().search(
+            [('message', 'like', 'Callflow render result')], order='id desc', limit=1)
+        self.assertTrue(logs)
+        self.assertNotIn('hidden', logs.message)
