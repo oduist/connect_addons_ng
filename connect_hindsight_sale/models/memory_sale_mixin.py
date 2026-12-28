@@ -57,20 +57,24 @@ class MemorySaleMixin(models.AbstractModel):
         return "sha256:" + digest
 
     @api.model
-    def _memory_sale_repost_hash(self, dedup_key, text):
+    def _memory_sale_repost_hash(self, dedup_key, text, commercial):
         """Content hash for an event that replaces the earlier ones of its key.
         A text that returns after a different one (amount 100, 200, then 100
-        again) needs a new hash, or the outbox would drop it as a duplicate."""
+        again) needs a new hash, or the outbox would drop it as a duplicate.
+        So does the same text for another customer with the same name."""
         plain = self._memory_sale_content_hash(text)
         # Sudo: the outbox is not readable by every accounting user.
-        hashes = self.env["connect.hindsight.outbox"].sudo().search(
-            [("dedup_key", "=", dedup_key)], order="id").mapped("content_hash")
+        events = self.env["connect.hindsight.outbox"].sudo().search(
+            [("dedup_key", "=", dedup_key)], order="id")
+        hashes = events.mapped("content_hash")
         if plain not in hashes:
             return plain
         previous, current = (
             self._memory_sale_content_hash("%s#%d" % (text, count))
             for count in (len(hashes) - 1, len(hashes)))
-        return hashes[-1] if hashes[-1] in (plain, previous) else current
+        if events[-1].commercial_partner_id == commercial and hashes[-1] in (plain, previous):
+            return hashes[-1]
+        return current
 
     @api.model
     def _memory_sale_should_capture(self, partner):
