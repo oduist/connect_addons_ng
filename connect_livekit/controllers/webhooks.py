@@ -183,7 +183,10 @@ class LivekitWebhooksController(http.Controller):
         payload, error = self._read_ai_payload(MAX_AI_TRANSCRIPT_BYTES)
         if error:
             return error
-        rec_id = request.env['connect.call'].with_user(
-            request.env.ref('connect.user_connect_webhook')
-        )._livekit_apply_agent_transcript(agent, payload)
+        Call = request.env['connect.call'].with_user(
+            request.env.ref('connect.user_connect_webhook'))
+        # The worker repeats a delivery that timed out while the first one may
+        # still be running. Both would create the recording.
+        with Call._livekit_webhook_lock(payload.get('room_name') or ''):
+            rec_id = Call._livekit_apply_agent_transcript(agent, payload)
         return self._json({'status': 'ok', 'recording_id': rec_id})
