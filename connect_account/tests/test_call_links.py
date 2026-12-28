@@ -1,0 +1,125 @@
+from unittest.mock import patch
+
+from psycopg2.extensions import TransactionRollbackError
+
+from odoo.addons.connect import compat
+from odoo.exceptions import UserError, ValidationError
+from odoo.tests import new_test_user, tagged
+from odoo.tools import mute_logger
+
+from .common import ConnectAccountTestCommon
+
+
+@tagged('post_install', '-at_install')
+class TestCallLinks(ConnectAccountTestCommon):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.invoice = cls._post_invoice()
+        cls.other_company = cls.env['res.company'].sudo().create({'name': 'Second Invoicing Company'})
+        cls.test_user.sudo().company_ids += cls.other_company
+
+    def test_cleared_invoice_is_not_linked_again(self):
+        call = self._create_call(partner=self.partner.id)
+        call._match_call_records()
+        self.assertEqual(call.invoice, self.invoice)
+        # Clearing the field on the form must work like the Unlink button.
+        call.invoice = False
+        call._match_call_records()
+        self.assertFalse(call.invoice)
+        call.invoice = self.invoice
+        self.assertFalse(call.invoice_unlinked)
+        call.unlink_invoice()
+        call._match_call_records()
+        self.assertFalse(call.invoice)
+
+    def test_routed_call_uses_its_company(self):
+        call = self._create_call(
+            partner=self.partner.id, routing_company_id=self.other_company.id)
+        call._match_call_records()
+        self.assertFalse(call.invoice)
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            call.invoice = self.invoice
+
+    def test_routed_call_ignores_the_current_company(self):
+        call = self._create_call(
+            partner=self.partner.id, routing_company_id=self.invoice.company_id.id)
+        call.with_context(allowed_company_ids=self.other_company.ids)._match_call_records()
+        self.assertEqual(call.invoice, self.invoice)
+
+    def test_invoice_of_any_active_company_can_be_selected(self):
+        call = self._create_call(partner=self.partner.id).with_env(self.env)
+        with self.assertRaises(UserError), self.env.cr.savepoint():
+            call.with_context(
+                allowed_company_ids=self.other_company.ids).invoice = self.invoice.id
+        call.with_context(allowed_company_ids=[
+            self.other_company.id, self.invoice.company_id.id]).invoice = self.invoice.id
+        self.assertEqual(call.invoice, self.invoice)
+
+    def test_origin_invoice_wins_over_a_newer_invoice(self):
+        newer = self._post_invoice()
+        call = self._create_call(
+            partner=self.partner.id, direction='outgoing',
+            origin_model='account.move', origin_res_id=self.invoice.id)
+        call._match_call_records()
+        self.assertEqual(call.invoice, self.invoice)
+        other_call = self._create_call(partner=self.partner.id)
+        other_call._match_call_records()
+        self.assertEqual(other_call.invoice, newer)
+
+    def test_origin_vendor_bill_is_not_linked(self):
+        bill = self._post_invoice(move_type='in_invoice')
+        call = self._create_call(
+            partner=self.partner.id, direction='outgoing',
+            origin_model='account.move', origin_res_id=bill.id)
+        call._match_call_records()
+        self.assertEqual(call.invoice, self.invoice)
+
+    def test_invoice_in_payment_is_ignored(self):
+        self.invoice.sudo().payment_state = 'in_payment'
+        self.assertFalse(self.Move.get_invoice_by_partner(self.partner))
+
+    def test_failed_lookup_keeps_the_transaction(self):
+        call = self._create_call(partner=self.partner.id)
+
+        def broken_lookup(moves, partner):
+            moves.env.cr.execute('SELECT missing_column FROM account_move')
+
+        with patch.object(type(self.Move), 'get_invoice_by_partner',
+                          autospec=True, side_effect=broken_lookup), \
+                mute_logger('odoo.sql_db', 'odoo.addons.connect_account.models.call'):
+            call._match_call_records()
+        compat.invalidate_recordset(call)
+        self.assertEqual(call.partner, self.partner)
+        self.assertFalse(call.invoice)
+
+    def test_serialization_failure_reaches_the_retry(self):
+        call = self._create_call(partner=self.partner.id)
+        with patch.object(type(self.Move), 'get_invoice_by_partner',
+                          autospec=True, side_effect=TransactionRollbackError), \
+                self.assertRaises(TransactionRollbackError):
+            call._match_call_records()
+
+    def test_invoice_fields_without_connect_access(self):
+        user = new_test_user(
+            self.env(su=True), login='account_bridge_accountant', groups='account.group_account_invoice')
+        fields = self.Move.with_user(user).fields_get()
+        self.assertNotIn('connect_calls', fields)
+        self.assertNotIn('connect_calls_count', fields)
+
+    def test_summary_is_saved_when_the_invoice_is_not_readable(self):
+        self.Settings.set_param('register_summary', True)
+        agent = new_test_user(
+            self.env(su=True), login='account_summary_agent', groups='base.group_user,connect.group_user')
+        call = self._create_call(
+            partner=self.partner.id, invoice=self.invoice.id, answered_user=agent.id)
+        self.env['base'].flush()
+        self.env.cache.invalidate()
+        with self.mock_connect_reload_view():
+            call.with_user(agent).summary = '<p>Send the reminder.</p>'
+        for record in (self.invoice, self.partner):
+            self.assertEqual(self.env['mail.message'].sudo().search_count([
+                ('model', '=', record._name), ('res_id', '=', record.id),
+                ('body', 'ilike', 'Send the reminder'),
+            ]), 1, record._name)

@@ -11,7 +11,7 @@ class TestProcessEvent(ConnectAccountTestCommon):
         invoice-by-partner auto-link runs as a side effect, rather than
         faking the link by hand."""
         invoice = self._post_invoice(move_type='out_invoice')
-        self.env.flush_all()
+        self.env['base'].flush()
         # Set the channel's partner directly: connect core's number-matching
         # (_find_partner) is exercised by the core module's own tests, not
         # here — we only need call.partner populated so the Account bridge's
@@ -31,7 +31,7 @@ class TestProcessEvent(ConnectAccountTestCommon):
 
     def test_incoming_call_does_not_link_vendor_bill(self):
         self._post_invoice(move_type='in_invoice')
-        self.env.flush_all()
+        self.env['base'].flush()
         channel = self._create_channel(
             'account-pce2', caller=self.partner.phone, called='+380670000001',
             partner=self.partner.id,

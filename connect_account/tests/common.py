@@ -59,18 +59,29 @@ class ConnectAccountTestCommon(TransactionCase):
         'asset_current': 'TST1010',
     }
 
+    # Odoo 15 describes account types with records instead of a selection.
+    _ACCOUNT_TYPE_XMLIDS = {
+        'income': 'account.data_account_type_revenue',
+        'expense': 'account.data_account_type_expenses',
+        'asset_receivable': 'account.data_account_type_receivable',
+        'liability_payable': 'account.data_account_type_payable',
+        'asset_current': 'account.data_account_type_current_assets',
+    }
+
     @classmethod
     def _get_or_create_account(cls, account_type, name):
+        user_type = cls.env.ref(cls._ACCOUNT_TYPE_XMLIDS[account_type])
         account = cls.env['account.account'].search([
-            ('account_type', '=', account_type),
-            ('company_ids', 'in', cls.env.company.id),
+            ('user_type_id', '=', user_type.id),
+            ('company_id', '=', cls.env.company.id),
         ], limit=1)
         if not account:
             account = cls.env['account.account'].create({
                 'name': name,
                 'code': cls._TEST_ACCOUNT_CODES[account_type],
-                'account_type': account_type,
-                'company_ids': [Command.set([cls.env.company.id])],
+                'user_type_id': user_type.id,
+                'company_id': cls.env.company.id,
+                'reconcile': account_type in ('asset_receivable', 'liability_payable'),
             })
         return account
 
