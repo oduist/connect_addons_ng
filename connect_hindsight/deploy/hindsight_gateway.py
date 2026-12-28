@@ -27,6 +27,7 @@ Run the poll loop:     python hindsight_gateway.py
 import json
 import logging
 import os
+import re
 import sys
 import threading
 import time
@@ -54,7 +55,13 @@ def load_dotenv():
             if not line or line.startswith("#") or "=" not in line:
                 continue
             key, _, val = line.partition("=")
-            os.environ.setdefault(key.strip(), val.strip().strip('"').strip("'"))
+            quoted = re.match(r"""\s*(["'])(.*?)\1""", val)
+            if quoted:
+                val = quoted.group(2)
+            else:
+                # Drop an inline comment, the way Docker Compose does.
+                val = re.split(r"\s#", val, maxsplit=1)[0].strip()
+            os.environ.setdefault(key.strip(), val)
 
 
 class Config(object):
@@ -219,7 +226,7 @@ def process_outbox(cfg):
     res = odoo_call(cfg, "outbox/fetch",
                     {"token": cfg.odoo_token, "engine": "hindsight", "limit": cfg.batch})
     events = res.get("events", [])
-    ok_ids, failed = [], []
+    retained = failed = 0
     for ev in events:
         payload = ev.get("payload") or {}
         try:
@@ -227,7 +234,8 @@ def process_outbox(cfg):
             if not bank:
                 raise ValueError("no commercial_partner_id in scope")
             hs_retain(cfg, bank, payload)
-            ok_ids.append(ev["id"])
+            ack = {"ok": True}
+            retained += 1
             log.info("retained event %s -> bank %s", ev["id"], bank)
         except Exception as exc:
             if is_retryable(exc):
@@ -235,16 +243,14 @@ def process_outbox(cfg):
                 log.warning("engine unavailable at event %s, will retry: %s",
                             ev.get("id"), exc)
                 break
-            failed.append((ev.get("id"), str(exc)))
+            ack = {"ok": False, "error": str(exc)}
+            failed += 1
             log.warning("retain failed for event %s: %s", ev.get("id"), exc)
-    if ok_ids:
+        # Acknowledge at once: a restart in the middle of a slow batch must not
+        # load the finished events again.
         odoo_call(cfg, "outbox/ack",
-                  {"token": cfg.odoo_token, "ids": ok_ids, "ok": True})
-    for fid, err in failed:
-        odoo_call(cfg, "outbox/ack",
-                  {"token": cfg.odoo_token, "ids": [fid], "ok": False,
-                   "error": err})
-    return len(ok_ids), len(failed)
+                  dict(ack, token=cfg.odoo_token, ids=[ev["id"]]))
+    return retained, failed
 
 
 def process_inbox(cfg):
