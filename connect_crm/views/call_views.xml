@@ -22,7 +22,7 @@
         <field name="arch" type="xml">
             <button name="create_partner_button" position="after">
                 <button string="Lead" name="create_lead_button" type="object"
-                        class="oe_stat_button" icon="fa-money"
+                        class="oe_stat_button" icon="payments"
                         groups="sales_team.group_sale_salesman"/>
             </button>
             <notebook position="inside">
