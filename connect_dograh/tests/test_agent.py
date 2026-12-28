@@ -3,7 +3,7 @@
 generation against a mocked Dograh inbound-run webhook (ADR-041)."""
 from unittest.mock import patch
 
-from odoo.tests import tagged
+from odoo.tests import new_test_user, tagged
 
 from odoo.addons.connect.system_parameters import set_system_param
 from .common import DograhTestCommon, TEST_TOKEN, make_response
@@ -98,6 +98,26 @@ class TestDograhAgent(DograhTestCommon):
             dialplan = exten.generate_dialplan(DIALPLAN_PARAMS)
         self.assertLess(dialplan.index('sched_api(+30 dograh_${uuid} uuid_kill ${uuid})'),
                         dialplan.index('uuid_audio_fork'))
+
+    def test_parked_channel_sends_frames(self):
+        # mod_audio_fork plays Dograh's audio by replacing sent frames.
+        exten = self._create_extension(self._create_agent())
+        with patch('odoo.addons.connect_dograh.models.agent.requests.post') as post:
+            post.return_value = make_response(200, RUN_REPLY)
+            inbound = exten.generate_dialplan(DIALPLAN_PARAMS)
+        outbound = self.env['connect.freeswitch.template'].render(
+            'dialplan_dograh_outbound', {'media_watchdog': False})
+        for dialplan in (inbound, outbound):
+            self.assertLess(dialplan.index('data="send_silence_when_idle=-1"'),
+                            dialplan.index('application="park"'))
+
+    def test_create_extension_button_is_for_admins(self):
+        view = self.env.ref('connect_dograh.view_dograh_agent_form')
+        for group, visible in (('connect.group_user', False), ('connect.group_admin', True)):
+            with self.subTest(group=group):
+                user = new_test_user(self.env, login=group, groups='base.group_user,' + group)
+                arch = self.env['connect.dograh.agent'].with_user(user).get_view(view.id)['arch']
+                self.assertEqual('create_extension' in arch, visible)
 
     def test_dialplan_recording_enabled(self):
         set_system_param(self.env,
