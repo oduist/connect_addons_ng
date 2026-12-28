@@ -222,8 +222,10 @@ token for at most 24 hours. Revoke it after explicit tool and webhook updates.
 A server-side registry keyed by database UUID and resource type restricts
 remote deletion to locally created objects.
 The registry shares the settings row with other writers. Call
-`_elevenlabs_lock_receipts` before a request that creates or deletes an owned
-resource, so that a database conflict replays the action before it is sent.
+`_elevenlabs_check_conflict` before a request that creates or deletes an owned
+resource, so that an earlier database conflict replays the action before it is
+sent. Never hold the settings row during a provider request: caller lookups of
+other providers write to it. A conflict during the request can still replay it.
 
 The agent UID identifies the virtual SIP route for every DID and extension.
 A duplicate starts without the original agent UID, virtual number or extension.
