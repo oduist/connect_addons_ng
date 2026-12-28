@@ -14,8 +14,8 @@ documentation (`connect_hindsight`) for the outbox/inbox contract, the master
 switch, and the sidecar.
 
 !!! info "Capture never breaks the host operation"
-    Every capture path snapshots the record **before** `super()` and wraps
-    emission in `try/except` (ADR-009). A failure to build or enqueue a memory
+    Every capture path runs in its own savepoint with elevated access and
+    swallows errors (ADR-009). A failure to build or enqueue a memory
     event is logged and swallowed — it can never roll back a sale order,
     invoice posting, or payment reconciliation.
 
@@ -26,7 +26,7 @@ switch, and the sidecar.
 | Sale order created | `sale.order` (`create`) | `sale` / `created` |
 | Sale order confirmed, cancelled, locked | `sale.order` (`write`) | `sale` / `lifecycle` |
 | Confirmed sale order edited (renegotiation) | `sale.order` (`write`) | `sale` / `state_change` |
-| Invoice / refund posted (customer or vendor) | `account.move` (`action_post`) | `account` / `lifecycle` |
+| Invoice / refund posted (customer or vendor) | `account.move` (`_post`) | `account` / `lifecycle` |
 | Payment reconciled against an invoice | `account.partial.reconcile` (`create`) | `account` / `lifecycle` |
 | Hourly payment-behavior digest per customer | `res.partner` (cron) | `account` / `observation` |
 
