@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from ast import literal_eval
 from unittest.mock import patch
 
 from lxml import etree
@@ -178,6 +179,15 @@ class TestEightX8Settings(EightX8TestCommon):
                AND column_name IN ('eightx8_system_voice', 'eightx8_bridge_callerid')
         """)
         self.assertEqual(self.env.cr.fetchone()[0], 2)
+
+    def test_script_form_uses_modes_of_the_code_editor(self):
+        # In debug mode the form does not open with any other mode.
+        view = self.env.ref('connect_8x8.view_connect_8x8_script_form')
+        nodes = etree.fromstring(view.arch).findall(".//field[@widget='ace']")
+        self.assertEqual(len(nodes), 2)
+        for node in nodes:
+            self.assertIn(literal_eval(node.get('options'))['mode'],
+                          ('js', 'xml', 'qweb', 'scss', 'python'))
 
     def test_user_form_does_not_require_an_8x8_phone(self):
         view = self.env.ref('connect_8x8.view_connect_user_form_8x8')

@@ -331,3 +331,49 @@ class TestEightX8Routing(EightX8TestCommon):
     def test_number_needs_the_international_form(self):
         with self.assertRaises(ValidationError):
             self.env['connect.8x8.number'].create({'phone_number': '15550001236'})
+
+    def test_failed_step_leaves_the_transaction_usable(self):
+        def fail(_self, *args, **kwargs):
+            _self.env.cr.execute('SELECT 1/0')
+
+        event = self._vca_event(
+            callStatus='ACTION_COMPLETED', eventData={'dtmf': '1'},
+            clientActionId='callflow:{}:gather:0'.format(self.callflow.id))['payload']
+        with patch.object(type(self.callflow), '_gather_action', autospec=True,
+                          side_effect=fail), mute_logger('odoo.sql_db'):
+            try:
+                self._as_webhook('connect.call')._eightx8_on_call_action(event)
+            except DivisionByZero:
+                pass
+        self.env.cr.execute('SELECT 1')
+
+    def test_session_summary_registers_the_call_once(self):
+        payload = {
+            'sessionId': 'session-once', 'sessionStatus': 'NO_ANSWER',
+            'details': {
+                'callA': {'callId': 'once-a', 'callDirection': 'INBOUND',
+                          'initiatedTimestamp': '2026-10-20T10:00:00Z',
+                          'source': '+15550009999', 'destination': '+15550001235',
+                          'callStatus': 'COMPLETED', 'callDuration': 15},
+                'callB': {'callId': 'once-b', 'callDirection': 'OUTBOUND',
+                          'initiatedTimestamp': '2026-10-20T10:00:03Z',
+                          'source': '+15550001235', 'destination': '+15550100002',
+                          'callStatus': 'NO_ANSWER', 'callDuration': 0}}}
+        Call = self._as_webhook('connect.call')
+        statuses = []
+        with patch.object(
+                type(self.env['connect.call']), 'register_call', autospec=True,
+                side_effect=lambda _self, channel, params: statuses.append(
+                    channel.call.status)):
+            Call._on_eightx8_session_summary(payload)
+            Call._on_eightx8_session_summary(payload)
+        self.assertEqual(statuses, ['no-answer'])
+
+    def test_script_preview_does_not_run_the_code(self):
+        script = self.env['connect.8x8.script'].create({
+            'name': 'Side effect', 'code_type': 'python',
+            'python_code': "self.description = 'ran'"})
+        exten = self.env['connect.8x8.exten'].create({
+            'number': '190', 'dst': 'connect.8x8.script,{}'.format(script.id)})
+        self.assertIn('only during a call', exten.dialplan)
+        self.assertFalse(script.description)
