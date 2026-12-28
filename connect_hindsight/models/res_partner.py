@@ -1,5 +1,6 @@
 from odoo import _, fields, models
 from odoo.exceptions import UserError
+from odoo.addons.connect.compat import check_access
 
 
 class ResPartner(models.Model):
@@ -35,14 +36,20 @@ class ResPartner(models.Model):
         external author or a recipient. Synchronous, idempotent (dedup_key per
         message+bank). No cron — meant for a per-partner backfill from the form."""
         self.ensure_one()
+        # The method is callable over RPC, where the button's group is ignored.
+        check_access(self.env["connect.hindsight.outbox"], "read")
         commercial = self.commercial_partner_id or self
-        family = self.env["res.partner"].search(
+        # Contacts who left the customer are archived, their messages still count.
+        family = self.env["res.partner"].with_context(active_test=False).search(
             [("commercial_partner_id", "=", commercial.id)])
         mixin = self.env["connect.hindsight.mixin"]
         if not mixin._memory_enabled():
             raise UserError(_("Enable memory capture before running backfill."))
         limit = 5000
-        messages = self.env["mail.message"].search(
+        # Sudo: mail.message drops unreadable rows after applying the limit,
+        # which would look like the end of the history. Page over all rows and
+        # then keep the ones this user may read.
+        candidates = self.env["mail.message"].sudo().search(
             [("id", ">", commercial.sudo().memory_backfill_cursor),
              ("message_type", "in", ("email", "comment")),
              ("model", "!=", False),
@@ -51,6 +58,8 @@ class ResPartner(models.Model):
              ("notification_ids.res_partner_id", "in", family.ids),
              ("partner_ids", "in", family.ids)],
             order="id", limit=limit)
+        messages = self.env["mail.message"].search(
+            [("id", "in", candidates.ids)], order="id")
         outbox = self.env["connect.hindsight.outbox"]
         # already in the queue (or already shipped) -> not re-created (enqueue is
         # idempotent on dedup_key+content_hash); count them separately so a second
@@ -59,22 +68,12 @@ class ResPartner(models.Model):
             ("commercial_partner_id", "=", commercial.id),
             ("state", "in", ("pending", "sent")),
         ]).mapped(lambda r: (r.dedup_key, r.content_hash)))
-        new = already = skipped = 0
+        new = already = 0
+        skipped = len(candidates) - len(messages)
         for message in messages:
-            record = self.env[message.model].browse(message.res_id) \
-                if message.model in self.env else False
-            if not record or not record.exists() \
-                    or not hasattr(record, "_memory_targets") \
-                    or not record._memory_should_capture(
-                        message):
-                skipped += 1
-                continue
             matched = False
-            for target in record._memory_targets(message):
-                if target["commercial"].id != commercial.id:
-                    continue
-                envelope = record._memory_build_envelope(message, target)
-                if not envelope:
+            for envelope in mixin._memory_history_envelopes(message):
+                if envelope["scope"]["commercial_partner_id"] != commercial.id:
                     continue
                 matched = True
                 key = (envelope["dedup_key"], envelope["content_hash"])
@@ -88,8 +87,8 @@ class ResPartner(models.Model):
                 skipped += 1
         note = _("%(n)s new queued, %(a)s already in memory, %(s)s skipped.") % {
             "n": new, "a": already, "s": skipped}
-        commercial.sudo().memory_backfill_cursor = messages[-1].id if len(messages) == limit else 0
-        if len(messages) == limit:
+        commercial.sudo().memory_backfill_cursor = candidates[-1].id if len(candidates) == limit else 0
+        if len(candidates) == limit:
             note += _(" (limited to %s per run)") % limit
         return {
             "type": "ir.actions.client",
