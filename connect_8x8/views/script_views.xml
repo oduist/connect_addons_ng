@@ -54,7 +54,7 @@
                         <field name="python_code" widget="ace" options="{'mode': 'python'}" attrs="{'invisible': [('code_type', '!=', 'python')], 'required': [('code_type', '=', 'python')]}"/>
                         <field name="model" attrs="{'invisible': [('code_type', '!=', 'model_method')], 'required': [('code_type', '=', 'model_method')]}"/>
                         <field name="method" attrs="{'invisible': [('code_type', '!=', 'model_method')], 'required': [('code_type', '=', 'model_method')]}"/>
-                        <field name="callflow_json" widget="ace" options="{'mode': 'json'}" attrs="{'invisible': [('code_type', '!=', 'json')], 'required': [('code_type', '=', 'json')]}"/>
+                        <field name="callflow_json" widget="ace" options="{'mode': 'js'}" attrs="{'invisible': [('code_type', '!=', 'json')], 'required': [('code_type', '=', 'json')]}"/>
                     </group>
                 </sheet>
             </form>

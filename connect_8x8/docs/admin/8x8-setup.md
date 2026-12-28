@@ -133,6 +133,7 @@ as variables), Python code building a `Callflow` object, or a
 `model.method` reference. A `say` without `voiceProfile` gets the system
 voice. Only Connect administrators can read the Python code and the
 `model.method` reference. Saving a script checks its syntax without running it.
+The extension form previews only JSON scripts.
 
 ## Click-to-call
 
@@ -156,7 +157,8 @@ webhook triggers it immediately, a cron retries every two minutes for
 sessions still processing) and creates a **Recording** with the external file
 URL. When that URL is publicly readable (for example a public or presigned S3
 object) Odoo downloads the audio into an attachment so it can be played and
-transcribed; otherwise only the link is kept.
+transcribed; otherwise only the link is kept. An interrupted download is
+tried again before Odoo keeps only the link.
 
 ## SMS
 
@@ -173,6 +175,8 @@ receipts update the message status. Inbound messages on your numbers create
 `connect.message` records and are posted to the chatter of the partner (or of
 the record configured under **Connect > 8x8 > Messages > Message
 Configuration**).
+
+An employee can send a message from a record only when they can read it.
 
 ## Troubleshooting
 
