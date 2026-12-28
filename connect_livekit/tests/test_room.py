@@ -35,8 +35,11 @@ class TestLivekitRoom(LivekitTestCommon):
 
     def test_ensure_room_sets_active(self):
         room = self.env['connect.livekit.room'].create({'name': 'Demo'})
-        with self.mock_api(return_value=MagicMock(sid='RM_1')):
+        with self.mock_api(return_value=MagicMock(sid='RM_1')) as api:
             room._ensure_livekit_room()
+        request = api.call_args.args[1]
+        self.assertEqual(
+            (request.empty_timeout, request.departure_timeout), (300, 300))
         self.assertEqual(room.state, 'active')
         self.assertEqual(room.sid, 'RM_1')
 
