@@ -151,7 +151,8 @@ class ConnectMessage(models.Model):
         # The text comes from an outside sender, so it is escaped here. Odoo
         # turns every address in an SMS note into a link that ends at the next
         # space: end the text with one, and hide the address of the media tag.
-        media = Markup((self.media_widget or '').replace('://', '&#58;//'))
+        # Markup.replace() would escape the entity, so work on a plain string.
+        media = Markup(str(self.media_widget or '').replace('://', '&#58;//'))
         body = Markup(
             "<div class='d-flex flex-row px-1'><span class='px-1'>%s </span>%s</div>"
         ) % (self.body or '', media)
@@ -230,9 +231,16 @@ class ConnectMessage(models.Model):
         sent = self.voicetel_client_send(recipient, sender, body)
         partners = self.env['res.partner']
         found = partners._find_partners_by_number(recipient)
-        partner = (found.filtered(
-            lambda rec: res_model == 'res.partner' and rec.id == res_id)
-            or partners._select_partner_by_number(found, recipient))
+        # Contacts can share a number: prefer the one this record is about.
+        # sudo: the sender may read the document but not its contact.
+        linked = partners
+        if record and res_model == 'res.partner':
+            linked = record.sudo()
+        elif record and record._fields.get('partner_id') \
+                and record._fields['partner_id'].comodel_name == 'res.partner':
+            linked = record.sudo().partner_id
+        partner = ((found & linked)
+                   or partners._select_partner_by_number(found, recipient))
         # sudo: the ledger keeps every accepted message, whoever sent it.
         message = self.env['connect.message'].sudo().create({
             'message_type': 'sms',
