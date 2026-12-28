@@ -75,3 +75,11 @@ class TestDograhControllers(HttpCase):
                           return_value=False):
             resp = self._post({'call_uuid': 'uuid-abc'})
         self.assertEqual(resp.status_code, 502)
+
+    def test_hangup_rejects_invalid_uuid(self):
+        with patch.object(type(self.settings), '_freeswitch_api',
+                          autospec=True) as fs_api:
+            for call_uuid in ('uuid-abc USER_BUSY', ['uuid-abc'], None):
+                with self.subTest(call_uuid=call_uuid):
+                    self.assertEqual(self._post({'call_uuid': call_uuid}).status_code, 400)
+        fs_api.assert_not_called()
