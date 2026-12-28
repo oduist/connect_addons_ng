@@ -1,12 +1,16 @@
 # -*- coding: utf-8 -*-
 import ast
 import logging
+import re
 from datetime import timedelta
 
 from markupsafe import Markup
+from psycopg2.extensions import TransactionRollbackError
 
 from odoo import models, fields, api, SUPERUSER_ID, release
 from odoo.exceptions import AccessError, ValidationError
+
+from odoo.addons.connect.models.res_partner import format_number
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +24,11 @@ BIRD_MESSAGE_STATUS_MAP = {
     'expired': 'failed',
 }
 BIRD_FAILED_STATUSES = ('undelivered', 'failed', 'rejected', 'expired')
+# Receipts can arrive out of order. A status never moves back.
+BIRD_STATUS_RANK = {
+    'queued': 1, 'scheduled': 1, 'sent': 2, 'failed': 3, 'delivered': 4,
+    'read': 5, 'received': 6,
+}
 
 
 class ConnectMessage(models.Model):
@@ -50,7 +59,8 @@ class ConnectMessage(models.Model):
         if not self.env.su and not self.env.user.has_group('connect.group_user'):
             raise AccessError('Only Connect users can send Bird messages.')
         if res_model and res_id:
-            target = self.env[res_model].browse(res_id).exists()
+            # The module that owns the target model may have been uninstalled.
+            target = res_model in self.env and self.env[res_model].browse(res_id).exists()
             if not target:
                 raise ValidationError('The target record no longer exists.')
             target.ensure_one()
@@ -74,7 +84,27 @@ class ConnectMessage(models.Model):
         return self._map_bird_message_status(status or 'sent')
 
     @api.model
-    def _get_bird_sender_number(self, outgoing_callerid=None):
+    def _bird_error_values(self, error, raw_status):
+        if not isinstance(error, dict):
+            error = {'message': str(error or '')}
+        return {
+            'has_error': True,
+            'error_code': str(error.get('code') or ''),
+            'error_message': (error.get('description') or error.get('message')
+                              or raw_status),
+        }
+
+    @api.model
+    def _format_bird_recipient(self, recipient):
+        """E.164 where possible, so that replies match the sent message."""
+        if re.search('[a-zA-Z]', recipient or ''):
+            # A WhatsApp user or group ID.
+            return recipient
+        return format_number(
+            self, recipient, self.env.company.country_id.code or None)
+
+    @api.model
+    def _get_bird_sender_number(self, outgoing_callerid=None, product='sms'):
         """Resolve the sender number, or None: the platform assigns a
         shared sender (e.g. a short code) when ``from`` is omitted, so a
         configured number is optional for sending.
@@ -94,10 +124,13 @@ class ConnectMessage(models.Model):
                         outgoing_callerid))
             return number
         user_number = self.env.user.connect_user.bird_message_number
-        if user_number:
+        if (user_number and user_number.status != 'removed'
+                and user_number.has_capability(product)):
             return user_number
-        return Number.search(
-            [('is_default', '=', True)], limit=1) or None
+        return next(
+            (number for number in Number.search([
+                ('is_default', '=', True), ('status', '!=', 'removed')])
+             if number.has_capability(product)), None)
 
     def send(self, recipient, body, res_id=None, res_model=None,
              outgoing_callerid=None, **kwargs):
@@ -121,6 +154,7 @@ class ConnectMessage(models.Model):
         """
         self._check_bird_send(res_model, res_id)
         settings = self.env['connect.settings']
+        recipient = self._format_bird_recipient(recipient)
         number = self._get_bird_sender_number(outgoing_callerid)
         payload = {
             'to': recipient,
@@ -134,7 +168,7 @@ class ConnectMessage(models.Model):
         if not res:
             raise ValidationError(
                 'Bird could not send the message, check the Odoo log.')
-        logger.info('Bird sms message to %s is sent.', recipient)
+        logger.info('Bird sms message %s is sent.', res.get('id'))
         return self._register_bird_outgoing_message(
             res, number, 'sms', recipient, res.get('text') or body,
             res_id, res_model)
@@ -147,36 +181,28 @@ class ConnectMessage(models.Model):
         WhatsApp conversation outside the 24-hour window).
 
         ``template`` is a connect.bird.message_template record or id,
-        ``params`` a {key: value} dict for the template variables
-        (positional '1', '2', ... keys for WhatsApp).
+        ``params`` a {key: value} dict for the template variables. A
+        numbered WhatsApp placeholder has its number as the key.
         """
         self._check_bird_send(res_model, res_id)
         if not isinstance(template, models.BaseModel):
             template = self.env['connect.bird.message_template'].browse(template)
         template.ensure_one()
         settings = self.env['connect.settings']
-        number = self._get_bird_sender_number(outgoing_callerid)
-        params = {str(key): str(value) for key, value in (params or {}).items()}
+        recipient = self._format_bird_recipient(recipient)
+        # A built-in template selects its own sender and refuses ``from``.
+        number = None if template.scope == 'system' else self._get_bird_sender_number(
+            outgoing_callerid, template.product)
+        # Bird checks the format of every value it receives, also an empty one.
+        # A location header is an object.
+        params = {str(key): value if isinstance(value, dict) else str(value)
+                  for key, value in (params or {}).items() if value not in (None, '')}
         if template.product == 'whatsapp':
             if number and not number.has_capability('whatsapp'):
-                if outgoing_callerid:
-                    raise ValidationError('Choose a WhatsApp-capable Bird number.')
-                number = None
-            if set(params) != {str(i + 1) for i in range(len(params))}:
-                raise ValidationError('WhatsApp variable positions must start at 1 without gaps.')
-            parameters = [
-                {'type': 'text', 'text': params[str(i + 1)]}
-                for i in range(len(params))
-            ]
+                raise ValidationError('Choose a WhatsApp-capable Bird number.')
             payload = {
                 'to': recipient,
-                'template': {
-                    'name': template.name,
-                    'components': [{
-                        'type': 'body',
-                        'parameters': parameters,
-                    }] if parameters else [],
-                },
+                'template': {'slug': template.name, 'parameters': params},
             }
             if template.locale:
                 payload['template']['language'] = template.locale
@@ -212,8 +238,8 @@ class ConnectMessage(models.Model):
         """Create the ledger record and post to the target chatter."""
         sender_user = self.env.user
         partner = self.env['res.partner'].get_partner_by_number(recipient)
-        from_number = (res.get('from')
-                       or (res.get('business') or {}).get('phone_number')
+        from_number = (self._bird_address(res.get('from'))
+                       or self._bird_address(res.get('business'))
                        or (number.number if number else ''))
         if product == 'whatsapp' and from_number and (
                 not number or number.number != from_number):
@@ -251,209 +277,236 @@ class ConnectMessage(models.Model):
             message = ledger.create(vals)
         # Add message to chatter
         if res_model and res_id:
-            mt_note = self.env.ref('mail.mt_note').id
-            obj = self.env[res_model].browse(res_id)
-            if hasattr(obj, 'message_post'):
-                link = Markup(
-                    '<small><a href="/web#id={}&model=connect.message&view_type=form">'
-                    'Message</a></small>'.format(message.id))
-                chat_body = Markup(str(Markup.escape(body)) + '<br/>' + str(link))
-                kwargs = {
-                    'body': chat_body,
-                    'subtype_id': mt_note,
-                    'message_type': message.message_type,
-                    'author_id': sender_user.partner_id.id,
-                }
-                chatter = obj.with_context(
-                    mail_create_nosubscribe=True).message_post(**kwargs)
-                mail_notification_values = [{
-                    'author_id': chatter.author_id.id,
-                    'mail_message_id': chatter.id,
-                    'res_partner_id': chatter.author_id.id,
-                    'sms_number': from_number,
-                    'notification_type': message.message_type,
-                    'is_read': True,
-                    'notification_status': 'ready',
-                }]
-                self.env['mail.notification'].sudo().create(
-                    mail_notification_values)
-                self.env['connect.settings'].connect_reload_view(res_model)
+            try:
+                # Bird already has the message. A failed note must not discard
+                # the ledger record, and a replayed request would send it again.
+                with self.env.cr.savepoint():
+                    self._post_bird_note(message, res_model, res_id)
+            except Exception:
+                logger.exception('Cannot post Bird message %s:', message.id)
         return message
+
+    def _post_bird_note(self, message, res_model, res_id):
+        obj = self.env[res_model].browse(res_id)
+        if not hasattr(obj, 'message_post'):
+            return
+        link = Markup(
+            '<small><a href="/web#id={}&model=connect.message&view_type=form">'
+            'Message</a></small>').format(message.id)
+        chatter = obj.with_context(mail_create_nosubscribe=True).message_post(
+            body=Markup('{}<br/>').format(message.body or '') + link,
+            subtype_id=self.env.ref('mail.mt_note').id,
+            message_type=message.message_type,
+            author_id=message.sender_user.partner_id.id)
+        self.env['mail.notification'].sudo().create([{
+            'author_id': chatter.author_id.id,
+            'mail_message_id': chatter.id,
+            'res_partner_id': chatter.author_id.id,
+            'sms_number': message.from_number,
+            'notification_type': message.message_type,
+            'is_read': True,
+            'notification_status': 'ready',
+        }])
+        self.env['connect.settings'].connect_reload_view(res_model)
+
+    @api.model
+    def _bird_address(self, value):
+        """Address of an SMS (plain string) or WhatsApp (object) party.
+
+        A WhatsApp user can hide the phone number behind a business-scoped
+        user ID, which also works as a recipient.
+        """
+        if isinstance(value, dict):
+            value = (value.get('phone_number') or value.get('bsuid')
+                     or value.get('group_id'))
+        return str(value or '')
 
     @api.model
     def _extract_bird_message_data(self, data):
-        """(message_id, from_number, to_number, text, media_url,
-        media_content_type, error) from a message object or webhook
-        event ``data``.
+        """(message_id, from_number, to_number, text, media, error) from a
+        message object or webhook event ``data``.
 
         Handles both product shapes: SMS objects carry plain ``from`` /
-        ``to`` / ``sms_id`` / ``last_error``; WhatsApp objects carry
-        ``business.phone_number`` / ``contact.phone_number`` /
-        ``wam_...`` ids. All payload-shape assumptions are centralized
-        here so live-traffic fixes touch one place.
+        ``to`` / ``text`` and a ``media`` list; WhatsApp objects carry
+        ``from`` / ``to`` / ``text`` objects and one object named after the
+        content type. All payload-shape assumptions are centralized here so
+        live-traffic fixes touch one place.
         """
         message_id = (data.get('sms_id') or data.get('whatsapp_id')
                       or data.get('message_id') or data.get('id'))
-        business = (data.get('business') or {}).get('phone_number')
-        contact = (data.get('contact') or {}).get('phone_number')
-        direction = data.get('direction') or ''
-        if direction in ('inbound', 'incoming'):
-            from_number = data.get('from') or contact
-            to_number = data.get('to') or business
-        else:
-            from_number = data.get('from') or business
-            to_number = data.get('to') or contact
-        text = data.get('text') or data.get('body') or ''
-        media = data.get('media') or []
-        media_url = None
-        media_content_type = None
-        if isinstance(media, list) and media:
-            first = media[0] if isinstance(media[0], dict) else {}
-            media_url = first.get('url')
-            media_content_type = first.get('content_type')
+        sender, recipient = data.get('business'), data.get('contact')
+        if data.get('direction') in ('inbound', 'incoming'):
+            sender, recipient = recipient, sender
+        from_number = self._bird_address(data.get('from') or sender)
+        to_number = self._bird_address(data.get('to') or recipient)
+        media = data.get('media')
+        media = [item for item in media if isinstance(item, dict)] \
+            if isinstance(media, list) else []
+        for name in ('image', 'video', 'audio', 'sticker', 'document'):
+            if isinstance(data.get(name), dict):
+                media.append(data[name])
+        text = data.get('text') or data.get('body')
+        if isinstance(text, dict):
+            text = text.get('body')
+        if not text:
+            # A tapped button or list row, or the caption of a file.
+            reply = data.get('interactive_reply') or {}
+            choice = reply.get('button') or reply.get('list') or {}
+            text = choice.get('text') or next(
+                (item['caption'] for item in media if item.get('caption')), '')
         error = data.get('error') or data.get('last_error') or {}
-        return (message_id, from_number, to_number, text,
-                media_url, media_content_type, error)
+        return message_id, from_number, to_number, text, media, error
 
     @api.model
     def _receive_bird(self, data, event_type):
         """Create a ledger record from an inbound Bird message event."""
-        try:
-            (bird_message_id, from_number, to_number, text,
-             media_url, media_content_type, _error) = \
-                self._extract_bird_message_data(data)
-            if not bird_message_id:
-                logger.warning('Bird inbound message without id, ignored.')
-                return True
-            # Bird retries webhooks: dedupe by message id.
-            if self.sudo().search(
-                    [('bird_message_id', '=', bird_message_id)], limit=1):
-                return True
-            logger.info('Received Bird %s event for %s.', event_type, bird_message_id)
-            if not from_number:
-                logger.warning('Bird inbound message without sender, ignored.')
-                return True
-            number = self.env['connect.bird.number'].sudo().search(
-                [('number', '=', to_number)], limit=1)
-            values = {
-                'bird_message_id': bird_message_id,
-                'bird_number': number.id,
-                'from_number': from_number,
-                'to_number': to_number or '',
-                'body': text,
-                'status': 'received',
-                'message_type': (
-                    'WhatsApp' if event_type.startswith('whatsapp')
-                    else 'sms'),
-            }
-            if media_url:
+        (bird_message_id, from_number, to_number, text, media, _error) = \
+            self._extract_bird_message_data(data)
+        if not bird_message_id:
+            logger.warning('Bird inbound message without id, ignored.')
+            return True
+        # Bird retries webhooks: dedupe by message id.
+        if self.sudo().search(
+                [('bird_message_id', '=', bird_message_id)], limit=1):
+            return True
+        logger.info('Received Bird %s event for %s.', event_type, bird_message_id)
+        if not from_number:
+            logger.warning('Bird inbound message without sender, ignored.')
+            return True
+        number = self.env['connect.bird.number'].sudo().search(
+            [('number', '=', to_number)], limit=1)
+        values = {
+            'bird_message_id': bird_message_id,
+            'bird_number': number.id,
+            'from_number': from_number,
+            'to_number': to_number or '',
+            'body': text,
+            'status': 'received',
+            'message_type': (
+                'WhatsApp' if event_type.startswith('whatsapp')
+                else 'sms'),
+        }
+        if media:
+            # The ledger shows one file. A file that Bird could not store has no URL.
+            first = next((item for item in media if item.get('url')), media[0])
+            values.update({
+                'media_url': first.get('url'),
+                'media_content_type': (
+                    first.get('mime_type') or first.get('content_type') or ''),
+                'num_media': len(media),
+            })
+        partner = self.env['res.partner'].get_partner_by_number(from_number)
+        if partner:
+            values.update({'partner': partner.id})
+        # Thread into the latest conversation with this correspondent.
+        last_message = self.env['connect.message'].sudo().search(
+            [
+                ('bird_message_id', '!=', False),
+                ('message_type', '=', values['message_type']),
+                ('direction', '=', 'outgoing'),
+                ('from_number', '=', to_number),
+                ('to_number', '=', from_number),
+            ],
+            order='create_date desc, id desc', limit=1)
+        target_msg = False
+        valid_target = False
+        # The module that owns the target model may have been uninstalled.
+        if last_message.res_id and last_message.res_model in self.env:
+            target_rec = self.env[last_message.res_model].sudo().browse(
+                last_message.res_id)
+            if target_rec.exists():
                 values.update({
-                    'media_url': media_url,
-                    'media_content_type': media_content_type or '',
-                    'num_media': 1,
+                    'res_model': last_message.res_model,
+                    'res_id': last_message.res_id,
+                    'parent_message': last_message.id,
                 })
-            partner = self.env['res.partner'].get_partner_by_number(from_number)
-            if partner:
-                values.update({'partner': partner.id})
-            # Thread into the latest conversation with this correspondent.
-            last_message = self.env['connect.message'].sudo().search(
-                [
-                    ('bird_message_id', '!=', False),
-                    ('message_type', '=', values['message_type']),
-                    ('direction', '=', 'outgoing'),
-                    ('from_number', '=', to_number),
-                    ('to_number', '=', from_number),
-                ],
-                order='create_date desc, id desc', limit=1)
-            target_msg = False
-            valid_target = False
-            if last_message and last_message.res_model and last_message.res_id:
-                target_rec = self.env[last_message.res_model].sudo().browse(
-                    last_message.res_id)
-                if target_rec.exists():
-                    values.update({
-                        'res_model': last_message.res_model,
-                        'res_id': last_message.res_id,
-                        'parent_message': last_message.id,
-                    })
-                    target_msg = last_message
-                    valid_target = True
-                else:
-                    logger.warning(
-                        'Target record %s(%s) does not exist anymore',
-                        last_message.res_model, last_message.res_id)
-            message = self.env['connect.message'].sudo().create(values)
-            # Message destination handling
-            if not target_msg:
-                target_msg = message
+                target_msg = last_message
                 valid_target = True
-                config = self.env[
-                    'connect.bird.message_configuration'
-                ].sudo().search([('number', '=', number.id)], limit=1)
-                dest_model = (
-                    config.destination
-                    if config and config.destination
-                    else 'res.partner')
-                defaults = {}
-                if config and config.default_values:
-                    try:
-                        defaults = dict(ast.literal_eval(
-                            config.default_values or '{}'))
-                    except Exception as e:
-                        logger.error(
-                            'Invalid default data: %s\n%s',
-                            config.default_values, e)
-                if dest_model in self.env:
-                    try:
+            else:
+                logger.warning(
+                    'Target record %s(%s) does not exist anymore',
+                    last_message.res_model, last_message.res_id)
+        message = self.env['connect.message'].sudo().create(values)
+        # Message destination handling
+        if not target_msg:
+            target_msg = message
+            valid_target = True
+            config = self.env[
+                'connect.bird.message_configuration'
+            ].sudo().search([('number', '=', number.id)], limit=1)
+            dest_model = (
+                config.destination
+                if config and config.destination
+                else 'res.partner')
+            defaults = {}
+            if config and config.default_values:
+                try:
+                    defaults = dict(ast.literal_eval(
+                        config.default_values or '{}'))
+                except Exception as e:
+                    logger.error(
+                        'Invalid default data: %s\n%s',
+                        config.default_values, e)
+            if dest_model in self.env:
+                try:
+                    # A failed destination must not lose the message.
+                    with self.env.cr.savepoint():
                         new_rec = self.env[dest_model].with_context(
                             mail_create_nosubscribe=True
                         ).sudo().create_record_from_message(
                             message, default_values=defaults)
                         target_values = {'res_model': dest_model, 'res_id': new_rec.id}
                         if dest_model == 'res.partner':
-                            partner = new_rec
-                            target_values['partner'] = partner.id
+                            target_values['partner'] = new_rec.id
                         target_msg.write(target_values)
-                    except Exception as e:
-                        logger.warning(
-                            'create_record_from_message failed for %s: %s',
-                            dest_model, e)
-                else:
-                    logger.warning('Destination model %s not found', dest_model)
-            # Add message to chatter
-            if (valid_target and target_msg and target_msg.res_model
-                    and target_msg.res_id):
-                obj = self.env[target_msg.res_model].with_user(
-                    SUPERUSER_ID).browse(target_msg.res_id)
-                if obj.exists() and hasattr(obj, 'message_post'):
+                    partner = message.partner
+                except TransactionRollbackError:
+                    raise
+                except Exception as e:
+                    logger.warning(
+                        'create_record_from_message failed for %s: %s',
+                        dest_model, e)
+            else:
+                logger.warning('Destination model %s not found', dest_model)
+        # Add message to chatter
+        if (valid_target and target_msg and target_msg.res_model
+                and target_msg.res_id):
+            obj = self.env[target_msg.res_model].with_user(
+                SUPERUSER_ID).browse(target_msg.res_id)
+            if obj.exists() and hasattr(obj, 'message_post'):
+                body_html = Markup(
+                    "<div class='d-flex flex-row px-1'>"
+                    "<span class='px-1'>{}</span></div>").format(text)
+                if message.media_url:
                     body_html = Markup(
-                        "<div class='d-flex flex-row px-1'>"
-                        "<span class='px-1'>{}</span></div>").format(text)
-                    if message.media_url:
-                        body_html = Markup(
-                            "<div class='d-flex flex-row'>"
-                            "<span class='px-1'>{}</span>"
-                            "<br/>{}</div>").format(
-                                text, Markup(message.media_widget))
-                    link = Markup(
-                        '<small><a href="/web#id={}&model=connect.message&view_type=form">'
-                        'Message</a></small>'.format(message.id))
-                    body_html = Markup(str(body_html) + str(link))
-                    mt_comment = self.env.ref('mail.mt_comment').id
-                    kwargs = {
-                        'body': body_html,
-                        'subtype_id': mt_comment,
-                        'message_type': message.message_type,
-                    }
-                    if partner:
-                        kwargs.update({'author_id': partner.id})
-                    chatter = obj.with_context(
-                        mail_create_nosubscribe=True).message_post(**kwargs)
-                    chatter.connect_message = message
-                    self.env['connect.settings'].connect_reload_view(
-                        target_msg.res_model)
-        except Exception as e:
-            logger.exception('Error handling incoming Bird message: %s', e)
+                        "<div class='d-flex flex-row'>"
+                        "<span class='px-1'>{}</span>"
+                        "<br/>{}</div>").format(
+                            text, Markup(message.media_widget))
+                link = Markup(
+                    '<small><a href="/web#id={}&model=connect.message&view_type=form">'
+                    'Message</a></small>'.format(message.id))
+                body_html = Markup(str(body_html) + str(link))
+                mt_comment = self.env.ref('mail.mt_comment').id
+                kwargs = {
+                    'body': body_html,
+                    'subtype_id': mt_comment,
+                    'message_type': message.message_type,
+                }
+                if partner:
+                    kwargs.update({'author_id': partner.id})
+                try:
+                    # A failed post must not lose the received message.
+                    with self.env.cr.savepoint():
+                        chatter = obj.with_context(
+                            mail_create_nosubscribe=True).message_post(**kwargs)
+                        chatter.connect_message = message
+                except TransactionRollbackError:
+                    raise
+                except Exception:
+                    logger.exception('Cannot post Bird message %s:', message.id)
+                self.env['connect.settings'].connect_reload_view(
+                    target_msg.res_model)
         return True
 
     @api.model
@@ -463,48 +516,42 @@ class ConnectMessage(models.Model):
         Unknown message ids are upserted (sent outside Odoo, or the
         webhook raced our send commit).
         """
-        try:
-            (bird_message_id, from_number, to_number, text,
-             _media_url, _media_content_type, error) = \
-                self._extract_bird_message_data(data)
-            if not bird_message_id:
+        (bird_message_id, from_number, to_number, text, _media, error) = \
+            self._extract_bird_message_data(data)
+        if not bird_message_id:
+            return True
+        raw_status = event_type.split('.')[-1]
+        status = self._map_bird_message_status(raw_status)
+        if status not in BIRD_STATUS_RANK:
+            # Reactions, suppressions and group requests are not receipts.
+            return True
+        message = self.env['connect.message'].sudo().search(
+            [('bird_message_id', '=', bird_message_id)], limit=1)
+        if not message:
+            number = self.env['connect.bird.number'].sudo().search(
+                [('number', '=', from_number)], limit=1)
+            message = self.env['connect.message'].sudo().create({
+                'bird_message_id': bird_message_id,
+                'bird_status_only': True,
+                'bird_number': number.id,
+                'from_number': from_number or '',
+                'to_number': to_number or '',
+                'body': text,
+                'status': status,
+                'message_type': (
+                    'WhatsApp' if event_type.startswith('whatsapp')
+                    else 'sms'),
+            })
+        else:
+            if BIRD_STATUS_RANK[status] < BIRD_STATUS_RANK.get(message.status, 0):
                 return True
-            raw_status = event_type.split('.')[-1]
-            status = self._map_bird_message_status(raw_status)
-            message = self.env['connect.message'].sudo().search(
-                [('bird_message_id', '=', bird_message_id)], limit=1)
-            if not message:
-                number = self.env['connect.bird.number'].sudo().search(
-                    [('number', '=', from_number)], limit=1)
-                message = self.env['connect.message'].sudo().create({
-                    'bird_message_id': bird_message_id,
-                    'bird_status_only': True,
-                    'bird_number': number.id,
-                    'from_number': from_number or '',
-                    'to_number': to_number or '',
-                    'body': text,
-                    'status': status,
-                    'message_type': (
-                        'WhatsApp' if event_type.startswith('whatsapp')
-                        else 'sms'),
-                })
-            else:
-                if message.status in ('delivered', 'read', 'failed') and status == 'sent':
-                    return True
-                vals = {'status': status}
-                if status in ('delivered', 'read'):
-                    vals['bird_template_params'] = False
-                message.write(vals)
-            if raw_status in BIRD_FAILED_STATUSES:
-                message.write({
-                    'has_error': True,
-                    'error_code': str(error.get('code', '') or ''),
-                    'error_message': (
-                        error.get('description') or error.get('message')
-                        or raw_status),
-                })
-        except Exception as e:
-            logger.exception('Error handling Bird message status: %s', e)
+            vals = {'status': status, 'has_error': False,
+                    'error_code': False, 'error_message': False}
+            if status in ('delivered', 'read'):
+                vals['bird_template_params'] = False
+            message.write(vals)
+        if raw_status in BIRD_FAILED_STATUSES:
+            message.write(self._bird_error_values(error, raw_status))
         return True
 
     @api.model
@@ -522,15 +569,8 @@ class ConnectMessage(models.Model):
             vals['status'] = status
             if status in ('delivered', 'read'):
                 vals['bird_template_params'] = False
-        error = res.get('last_error') or {}
-        if error and (raw_status in BIRD_FAILED_STATUSES
-                      or status == 'failed'):
-            vals.update({
-                'has_error': True,
-                'error_code': str(error.get('code', '') or ''),
-                'error_message': (error.get('description')
-                                  or error.get('message') or raw_status),
-            })
+        if status == 'failed':
+            vals.update(self._bird_error_values(res.get('last_error'), raw_status))
         if vals:
             message.write(vals)
         return bool(vals)
@@ -553,7 +593,9 @@ class ConnectMessage(models.Model):
             if not receipt:
                 continue
             sent = self.sudo().browse(sent_id)
-            if sent.status in ('queued', 'sent', 'scheduled'):
+            if (sent.status in ('queued', 'sent', 'scheduled')
+                    and BIRD_STATUS_RANK.get(receipt.status, 0)
+                    > BIRD_STATUS_RANK[sent.status]):
                 self._apply_bird_message_object(sent, {
                     'status': receipt.status,
                     'last_error': {'code': receipt.error_code, 'message': receipt.error_message},
@@ -564,10 +606,8 @@ class ConnectMessage(models.Model):
     def _cron_poll_bird_status(self, limit=50):
         """Poll delivery statuses of recent outgoing Bird messages.
 
-        The platform currently delivers webhook events for the email
-        product only (no sms.*/whatsapp.* subscriptions yet — confirmed
-        against a live dashboard-registered endpoint), so message
-        lifecycle updates are pulled until push events become available.
+        Webhooks report the same statuses. Polling covers accounts without
+        a registered endpoint and lost deliveries.
         """
         self._merge_bird_receipts(limit)
         messages = self.sudo().search([

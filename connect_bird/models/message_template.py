@@ -18,9 +18,12 @@ class BirdMessageTemplate(models.Model):
 
     - SMS templates (GET /v1/sms/templates): ``smt_`` ids, named typed
       variables ({{ code }}, {{ date_time }}, ...);
-    - WhatsApp templates (GET /v1/whatsapp/templates): identified by
-      name + language (no id), positional {{1}} placeholders in the
-      body component.
+    - WhatsApp templates (GET /v1/whatsapp/templates): one record per
+      sendable language, identified by slug + language. ``name`` holds
+      the slug, which is what a send refers to.
+
+    The lists carry no text or variables. Those are read from the live
+    version of each template.
     """
     _name = 'connect.bird.message_template'
     _description = 'Bird Message Template'
@@ -62,6 +65,46 @@ class BirdMessageTemplate(models.Model):
         except ValueError:
             return []
 
+    def _get_missing_variables(self, params):
+        """Keys of the required variables that have no value in params."""
+        self.ensure_one()
+        try:
+            items = json.loads(self.variables or '[]')
+        except ValueError:
+            return []
+        # Bird fills the system variables itself.
+        optional = {str(item.get('key')) for item in items
+                    if isinstance(item, dict)
+                    and (item.get('required') is False or item.get('system'))}
+        return [key for key in self.get_variable_keys()
+                if key not in optional and params.get(key) in (None, '')]
+
+    @api.model
+    def _with_remote_content(self, item, product):
+        """Yield the list item with its text and variables, one per record."""
+        version_id = item.get('live_version_id')
+        version = {}
+        if version_id and not item.get('body') and not item.get('components'):
+            version = self.env['connect.settings']._bird_request(
+                'GET', '/{}/templates/{}/versions/{}'.format(
+                    product, item['id'], version_id)) or {}
+        contents = version.get('languages') or {}
+        if product == 'sms':
+            language = item.get('default_language')
+            content = contents.get(language) or next(iter(contents.values()), {})
+            yield dict(item, body=item.get('body') or content.get('text'),
+                       variables=item.get('variables') or version.get('variables'))
+        elif item.get('language') or 'available_languages' not in item:
+            yield item
+        else:
+            states = item.get('languages') or {}
+            for language in item['available_languages'] or []:
+                yield dict(
+                    item, language=language,
+                    status=(states.get(language) or {}).get('status') or item.get('status'),
+                    components=(contents.get(language) or {}).get('components'),
+                    variables=version.get('variables'))
+
     @api.model
     def _map_remote_sms_template(self, item):
         """GET /v1/sms/templates item -> field values."""
@@ -70,7 +113,7 @@ class BirdMessageTemplate(models.Model):
             'sid': item.get('id'),
             'product': 'sms',
             'name': item.get('name') or item.get('id'),
-            'locale': languages[0] if languages else '',
+            'locale': item.get('default_language') or (languages[0] if languages else ''),
             'status': item.get('status'),
             'category': item.get('category'),
             'scope': item.get('scope'),
@@ -82,11 +125,10 @@ class BirdMessageTemplate(models.Model):
     def _map_remote_whatsapp_template(self, item):
         """GET /v1/whatsapp/templates item -> field values.
 
-        WhatsApp templates carry no id: name + language identify them.
-        The body component uses positional {{1}} placeholders; the
-        variable descriptors are derived from them.
+        Slug + language identify the record. Without variable descriptors
+        they are derived from the positional {{1}} placeholders of the body.
         """
-        name = item.get('name')
+        name = item.get('slug') or item.get('name')
         language = item.get('language') or 'en'
         body_text = ''
         for component in item.get('components') or []:
@@ -95,7 +137,7 @@ class BirdMessageTemplate(models.Model):
                 break
         placeholders = sorted(
             {int(n) for n in re.findall(r'{{\s*(\d+)\s*}}', body_text)})
-        variables = [
+        variables = item.get('variables') or [
             {'key': str(n), 'type': 'text', 'required': True}
             for n in placeholders
         ]
@@ -126,7 +168,8 @@ class BirdMessageTemplate(models.Model):
         ]
         for path, mapper, product in sources:
             try:
-                rows = [mapper(item) for item in settings._bird_paginate(path)]
+                rows = [mapper(content) for item in settings._bird_paginate(path)
+                        for content in self._with_remote_content(item, product)]
             except ValidationError as exc:
                 logger.warning('Bird %s template sync failed: %s', product, exc)
                 complete = False
