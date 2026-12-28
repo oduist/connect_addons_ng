@@ -251,3 +251,35 @@ class TestLookup(ConnectProjectTestCommon):
         task.with_user(user).partner_phone = '+380672222222'
         self.env.flush_all()
         self.assertEqual(self.partner.phone, '+380672222222')
+
+    def test_origin_record_wins_over_partner_match(self):
+        origin = self._open_task()
+        newer = self._open_task()
+        for record, field in ((origin, 'task'), (origin.project_id, 'project')):
+            # A call to a number without a contact links to its origin as well.
+            for partner in (self.partner.id, False):
+                with self.subTest(field=field, partner=partner):
+                    call = self._create_call(
+                        partner=partner, direction='outgoing',
+                        origin_model=record._name, origin_res_id=record.id)
+                    call._match_call_records()
+                    self.assertEqual(call[field], record)
+                    self.assertFalse(call['project' if field == 'task' else 'task'])
+                    call.unlink_task()
+                    call._match_call_records()
+                    self.assertFalse(call.task or call.project)
+        call = self._create_call(partner=self.partner.id)
+        call._match_call_records()
+        self.assertEqual(call.task, newer)
+
+    def test_private_or_foreign_origin_is_not_linked(self):
+        office = self.env['res.company'].create({'name': 'Office'})
+        private = self.Task.create({'name': 'Private'})
+        foreign = self.Project.create({'name': 'Main job', 'company_id': self.env.company.id})
+        for record, company in ((private, False), (foreign, office.id)):
+            with self.subTest(record=record):
+                call = self._create_call(
+                    direction='outgoing', routing_company_id=company,
+                    origin_model=record._name, origin_res_id=record.id)
+                call._match_call_records()
+                self.assertFalse(call.task or call.project)

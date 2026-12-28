@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Project
 - **Technical:** `connect_project`
-- **Version:** 19.0.1.0.6
+- **Version:** 19.0.1.0.7
 - **Depends:** `connect`, `project`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -20,7 +20,7 @@ since all providers funnel events through the shared `connect.call` ledger and i
 
 Responsibilities:
 - Link `connect.call` records to **two** possible targets: `project.task` (primary)
-  or `project.project` (fallback), matching the call's partner
+  or `project.project` (fallback), matching the click-to-call origin, else the call's partner
 - Create a new task (or open the already-linked one) directly from a call, via
   `create_task_button`
 - Show the linked task/project in the call form and list
@@ -54,15 +54,16 @@ Links calls to tasks/projects.
 | Method | Description |
 |--------|-------------|
 | `_match_call_records()` | Override: runs `_match_project_records()` in a savepoint, logs errors and re-raises serialization failures so Odoo retries the event |
-| `_match_project_records()` | If the call has a partner, was not unlinked and has neither `task` nor `project`, looks up an open task first, falling back to a project |
+| `_match_project_records()` | If the call was not unlinked and has neither `task` nor `project`, links the task or project the click-to-call started from. Otherwise looks up the partner's open task first, falling back to a project |
+| `_get_origin_project_record()` | Task or project a click-to-call started from, when the routing company allows it. It takes priority over the partner match, whatever its state. Private tasks are skipped |
 | `_get_ref()` | Override: returns `project.task,<id>` if `task` is set, else `project.project,<id>` if `project` is set, else falls through to `super()` |
-| `_check_project_company()` | Constraint: a call with `routing_company_id` accepts only records of that company or shared records |
+| `_check_project_company()` | Constraint, using `_is_project_record_allowed()`: a call with `routing_company_id` accepts only records of that company or shared records |
 | `create_task_button()` | UI action: opens the linked task's form, or a blank "New Task" form pre-filled with `default_partner_id` and a `default_name` derived from the external party |
 | `unlink_task()` | UI action: clears **both** `task` and `project` on this call |
 | `get_widget_fields()` | Override: adds `'task'` and `'project'` to the active-calls widget field list |
 | `_get_registration_targets()` | Adds `task`, else `project` to the core registration targets, so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
 
-**`_match_project_records()` lookup order (by-partner, open task first):**
+**`_match_project_records()` partner lookup order, without a click-to-call origin (open task first):**
 
 ```python
 task = tasks.search(domain + [
@@ -229,7 +230,7 @@ both models.
 
 | Core concept | How connect_project uses it |
 |---|---|
-| `connect.call._match_call_records()` | Override — match `call.partner` to an open task, else a project, at call start |
+| `connect.call._match_call_records()` | Override — link the click-to-call origin, else match `call.partner` to an open task or a project |
 | `connect.call.get_widget_fields()` | Override — exposes `task`/`project` in the active-calls widget |
 | `connect.call.register_summary_to_rec()` | Called by core `register_call_summary()` for each registration record, including this module's to post the summary to the task or project |
 | `connect.recording` | Extended with stored computed `task`/`project` links, powering the "Recorded Calls" pages |
