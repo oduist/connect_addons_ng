@@ -19,6 +19,13 @@ const HANGUP_TIMEOUT = 4000
 // Reported by the SDK for calls that ended normally.
 const QUIET_HANGUPS = ['NO_ERROR', 'NORMAL_HANGUP', 'ANSWERED_ELSEWHERE', 'CANCELLED']
 
+function dialNumber(value) {
+    return value
+        // The zero of +44 (0)20 is dialed only inside the country. Italy keeps it.
+        .replace(/^(\s*(?:\+|00)(?!\s*39)[\d\s.-]*)\(0\)/, '$1')
+        .replace(/[().\s-]/g, '')
+}
+
 // Thin adapter exposing a Twilio-Device-like session API on top of an
 // infobip-rtc Call (ApplicationCall / IncomingApplicationCall), so the
 // phone logic ported from connect_twilio stays close to the original.
@@ -32,6 +39,7 @@ class InfobipSession {
         this.ended = false
         // Dialed or answered here, so a failure concerns this user.
         this.engaged = false
+        this.incoming = false
         this.finished = new Promise((resolve) => { this._resolveFinished = resolve })
         this.customParameters = new Map()
         for (const [name, value] of Object.entries(customData || {})) {
@@ -202,6 +210,8 @@ export class Phone extends Component {
         this.lastActiveTab = this.tabs.phone
         this.session = null
         this.closingSession = null
+        // True while Odoo places a call through the REST API.
+        this.isOriginating = false
         this.userAgent = null
         this.call_id = null
         this.call_popup_is_enabled = false
@@ -471,17 +481,20 @@ export class Phone extends Component {
     }
 
     async prepareCall(props) {
-        if (!this.state.inCall) {
+        // state.inCall is off during a REST request: a second click would place another call.
+        if (!this.state.inCall && !this.isOriginating) {
             this.state.isContactList = false
             this.state.callPhoneNumber = props.phone
             try {
                 await this.searchPartner(props.phone)
             } catch (error) {
                 console.warn("Infobip contact lookup failed", error)
-                this.state.isPartner = false
-                this.state.callerId = {phoneNumber: props.phone}
+                if (!this.session) {
+                    this.state.isPartner = false
+                    this.state.callerId = {phoneNumber: props.phone}
+                }
             }
-            if (this.state.inCall || this.session) return
+            if (this.state.inCall || this.session || this.isOriginating) return
             try {
                 await this.makeCall(props)
             } catch (error) {
@@ -648,6 +661,7 @@ export class Phone extends Component {
     async _handleIncoming(call, customData) {
         const self = this
         const session = new InfobipSession(call, customData)
+        session.incoming = true
 
         {
             self.state.isContactList = false
@@ -744,7 +758,7 @@ export class Phone extends Component {
     async makeCall(props) {
         const self = this
         // The call log and the extension lookup need the bare number.
-        const phoneNumber = props.phone.replace(/[().+\s-]/g, '')
+        const phoneNumber = dialNumber(props.phone).replace('+', '')
         self.startCall()
 
         const syncParams = self.getJsonCallData()
@@ -758,8 +772,13 @@ export class Phone extends Component {
             // bridges the destination; the incoming leg drives the UI.
             self.state.inCall = false
             // prepareCall() reports a refused request to the user.
-            await self.orm.call('connect.settings', 'originate_call',
-                [props.phone], {auto_answer: true})
+            self.isOriginating = true
+            try {
+                await self.orm.call('connect.settings', 'originate_call',
+                    [props.phone], {auto_answer: true})
+            } finally {
+                self.isOriginating = false
+            }
             if (!self.session) {
                 // The agent leg has not reached this browser yet, or rings the
                 // external phone. Give the keypad back instead of waiting.
@@ -896,6 +915,8 @@ export class Phone extends Component {
             if (this.session !== session || session?.ended) return
             if (pbxUser) {
                 this.state.callerId = this.computeUserData(pbxUser, phoneNumber)
+                // A colleague already has a contact to open.
+                this.state.isPartner = Boolean(pbxUser.partner_id)
             } else {
                 this.state.callerId = {phoneNumber}
             }
@@ -932,7 +953,7 @@ export class Phone extends Component {
 
     computeUserData(user, phoneNumber) {
         return {
-            partnerId: user.id,
+            partnerId: user.partner_id || false,
             partnerName: user.name,
             partnerIconUrl: this.computeUserIconUrl(user.user[0]),
             phoneNumber: phoneNumber,
@@ -989,7 +1010,7 @@ export class Phone extends Component {
 
     _onClickMakeCall(ev) {
         // Read the field itself: the debounced search may not have run yet.
-        const phone = this.phoneInput.el.value.replace(/[().\s-]/g, '')
+        const phone = dialNumber(this.phoneInput.el.value)
         if (/^\+?[0-9*#]+$/.test(phone)) {
             this.state.phoneNumber = ''
             this.phoneInput.el.value = this.state.phoneNumber
@@ -1211,10 +1232,15 @@ export class Phone extends Component {
     }
 
     _createPartner() {
+        let phone = this.state.callerId.phoneNumber
+        if (this.session?.incoming) {
+            // The caller comes without the plus. The contact would get a national number.
+            phone = phone.replace(/^(?=[1-9]\d{6,}$)/, '+')
+        }
         const context = {
-            default_phone: this.state.callerId.phoneNumber,
+            default_phone: phone,
             call_id: this.call_id,
-            default_name: `Partner ${this.state.callerId.phoneNumber}`
+            default_name: `Partner ${phone}`
         }
         this.action.doAction({
             context,

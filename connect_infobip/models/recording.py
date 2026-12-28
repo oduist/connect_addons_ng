@@ -131,6 +131,8 @@ class Recording(models.Model):
                     'transcription_pending': bool(
                         transcript_calls and rec._auto_transcribe()),
                 })
+                # A conflict must be raised here, not by the commit below.
+                self.env.flush_all()
                 debug(self, 'Infobip recording {} downloaded ({} bytes).'.format(
                     rec.id, len(data)))
             except TransactionRollbackError:
