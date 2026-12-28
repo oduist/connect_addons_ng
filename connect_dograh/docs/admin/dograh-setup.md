@@ -134,6 +134,9 @@ matching **outgoing route** (Connect → FreeSWITCH → Outgoing Routes),
 applies the default outgoing CallerID when Dograh does not send one
 or sends an agent extension (the call is anonymous without a default),
 and attaches the answered leg to the workflow's media WebSocket.
+**Record Calls** applies only to calls that reach the agent's extension.
+Odoo logs outbound calls but does not record them. Use the recording in
+the Dograh run instead.
 
 ## Limitations
 
