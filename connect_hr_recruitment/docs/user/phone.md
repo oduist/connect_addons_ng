@@ -6,7 +6,8 @@ are counted. Archived applications, including refused ones, and talents from a t
 pool are not listed. If you have creation rights, use **New application**.
 
 An application started from the phone is linked to the selected contact, with the name,
-email and phone filled in. Review the job position and contact details before saving:
+email and phone filled in from the contact. Odoo does not copy the contact's separate
+mobile number. Review the job position and contact details before saving:
 when the application has an email, Odoo copies a changed name, email or phone back to
 the contact.
 
