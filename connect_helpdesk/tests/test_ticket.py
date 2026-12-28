@@ -118,7 +118,6 @@ class TestTicketFromCall(TransactionCase):
         self.team = self.env['helpdesk.team'].create({
             'name': 'Phone support', 'company_id': self.env.company.id})
         settings = self.env['connect.settings'].sudo()
-        settings.set_param('disable_phone_format', False)
         settings.set_param('auto_create_tickets_for_in_calls', True)
         settings.set_param('auto_create_tickets_for_in_missed_calls', True)
         settings.set_param('auto_create_tickets_team', self.team.id)
