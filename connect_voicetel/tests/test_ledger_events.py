@@ -235,6 +235,18 @@ class TestLedgerEvents(VoiceTelTestCommon):
         self.assertEqual(hold.call_args.args[1], 'CAflow')
         self.assertIn('Welcome', create.call_args.args[0].twiml)
 
+    def test_refused_click_to_call_shows_the_reason(self):
+        agent = self._softphone_user()
+        self.env['connect.voicetel.outgoing_callerid'].search([]).is_default = False
+        self.env['connect.voicetel.outgoing_callerid'].create({
+            'friendly_name': 'Default', 'number': OURS,
+            'callerid_type': 'number', 'is_default': True})
+        with self._client() as client:
+            client.return_value.calls.create.side_effect = from_response(
+                400, 21210, None, 'Caller ID is not verified')
+            with self.assertRaisesRegex(ValidationError, 'Caller ID is not verified'):
+                self.settings.originate_call(THEIRS, user=agent.user)
+
     def test_click_to_call_keeps_the_dialed_extension(self):
         agent = self._softphone_user()
         app = self.env['connect.voicetel.voiceml'].with_context(no_voicetel_create=True)
@@ -248,6 +260,25 @@ class TestLedgerEvents(VoiceTelTestCommon):
                 create.return_value.sid = 'CA' + number
                 self.settings.originate_call(number, user=agent.user)
             self.assertIn('To ' + number, create.call_args.args[0].twiml)
+
+    def test_voicemail_without_a_phone_is_visible_to_its_owner(self):
+        owner = self._create_connect_user('vtmailbox', voicemail_enabled=True)
+        flow = self.env['connect.voicetel.user_callflow'].search([('user', '=', owner.id)])
+        self.assertEqual(flow.callflow_type, 'voicemail')
+        users = self.env['connect.user'].with_user(self.webhook)
+        steps = {
+            'CAmailbox': lambda request: users.browse(owner.id).voicetel_render(request),
+            # Click-to-call rendered the voicemail before the call existed.
+            'CAinline': lambda request: users.voicetel_on_call_action(
+                owner.id, dict(request, done_callflows=str(flow.id))),
+        }
+        for sid, step in steps.items():
+            call = self._channel(sid, caller_user=False, caller_pbx_user=False).call
+            calls = self.env['connect.call'].with_user(owner.user)
+            self.assertFalse(calls.search([('id', '=', call.id)]))
+            step({'CallSid': sid, 'Caller': THEIRS, 'CallStatus': 'in-progress'})
+            self.assertEqual(calls.search([('id', '=', call.id)]), call)
+            self.assertEqual(call.called_pbx_users, owner)
 
     def test_absent_voicemail_is_ignored(self):
         channel = self._channel()
