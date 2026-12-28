@@ -8,10 +8,14 @@ from fastapi import WebSocket
 
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.frames.frames import (
+    ControlFrame,
     EndFrame,
+    Frame,
     FunctionCallResultProperties,
     LLMRunFrame,
+    OutputAudioRawFrame,
     TTSSpeakFrame,
+    UninterruptibleFrame,
 )
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
@@ -20,6 +24,7 @@ from pipecat.processors.aggregators.llm_response_universal import (
     LLMContextAggregatorPair,
     LLMUserAggregatorParams,
 )
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.services.anthropic.llm import AnthropicLLMService
 from pipecat.services.deepgram.stt import DeepgramSTTService
 from pipecat.services.deepgram.tts import DeepgramTTSService
@@ -40,6 +45,28 @@ from .serializer import AudioForkFrameSerializer
 
 logger = logging.getLogger(__name__)
 
+# A speech service that fails must not keep the caller from a human.
+SPEECH_TIMEOUT = 30.0
+
+
+@dataclass
+class SpeechPlayedFrame(ControlFrame, UninterruptibleFrame):
+    """Reaches the end of the pipeline after all speech queued before it.
+
+    A caller who interrupts drops that speech, and the frame arrives at once.
+    """
+
+    played: asyncio.Event = field(default_factory=asyncio.Event)
+
+
+class SpeechPlayedNotifier(FrameProcessor):
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, SpeechPlayedFrame):
+            frame.played.set()
+        else:
+            await self.push_frame(frame, direction)
+
 
 @dataclass
 class CallState:
@@ -48,6 +75,8 @@ class CallState:
     odoo: OdooClient
     transferred: bool = False
     hangup_sent: bool = False
+    # A transfer that still waits for its announcement to be played.
+    transfer_requested: bool = False
 
     control: asyncio.Lock = field(default_factory=asyncio.Lock)
 
@@ -55,14 +84,26 @@ class CallState:
         # Stopping the named fork can close the media socket *before* Odoo
         # responds. Serialize terminal callbacks with the in-flight transfer.
         async with self.control:
-            if self.hangup_sent or self.transferred:
-                return self.transferred
-            result = await self.odoo.transfer(self.call_uuid, self.agent_id)
-            self.transferred = result.get('ok') is True
+            return await self._transfer()
+
+    async def _transfer(self):
+        # The end of the session can already have carried out this request.
+        if not self.transfer_requested or self.hangup_sent or self.transferred:
             return self.transferred
+        self.transfer_requested = False
+        result = await self.odoo.transfer(self.call_uuid, self.agent_id)
+        self.transferred = result.get('ok') is True
+        return self.transferred
 
     async def hangup_unless_transferred(self):
         async with self.control:
+            if self.transfer_requested:
+                # The session ended first, for example because the agent also
+                # called end_call. The caller still has to reach the human.
+                try:
+                    await self._transfer()
+                except RuntimeError:
+                    logger.exception('Could not confirm transfer for %s', self.call_uuid)
             if self.transferred or self.hangup_sent:
                 return self.hangup_sent
             try:
@@ -266,6 +307,20 @@ async def _run_session(websocket: WebSocket, state: CallState):
     llm = _build_llm(config)
     tts = _build_tts(config)
 
+    async def announce_and_transfer():
+        # The transfer stops the audio at once. Without this wait it would cut
+        # off the sentence that announces it. The silence pushes the last word
+        # out of the resampling and packet buffers.
+        speech = SpeechPlayedFrame()
+        await worker.queue_frames([
+            OutputAudioRawFrame(bytes(2 * 16000 * 3 // 10), 16000, 1), speech,
+        ])
+        try:
+            await asyncio.wait_for(speech.played.wait(), SPEECH_TIMEOUT)
+        except asyncio.TimeoutError:
+            logger.warning('Speech did not finish before the transfer of %s', call_uuid)
+        return await state.transfer()
+
     async def transfer_to_human(params: FunctionCallParams, reason: str = ''):
         """Transfer the current caller to a human agent.
 
@@ -275,15 +330,20 @@ async def _run_session(websocket: WebSocket, state: CallState):
         if not config.get('transfer', {}).get('enabled'):
             await params.result_callback({'ok': False, 'error': 'transfer_not_configured'})
             return
+        state.transfer_requested = True
         try:
-            transferred = await asyncio.shield(state.transfer())
+            transferred = await asyncio.shield(announce_and_transfer())
         except RuntimeError:
             logger.exception('Could not confirm transfer for %s', call_uuid)
             transferred = False
         if not transferred:
             await params.result_callback({'ok': False, 'error': 'transfer_failed'})
             return
-        await params.result_callback({'ok': True, 'reason': reason})
+        # The caller has left the agent, so another reply would only add words
+        # to the transcript that nobody heard.
+        await params.result_callback(
+            {'ok': True, 'reason': reason},
+            properties=FunctionCallResultProperties(run_llm=False))
         await params.pipeline_worker.queue_frames([EndFrame()])
 
     async def end_call(params: FunctionCallParams):
@@ -304,7 +364,7 @@ async def _run_session(websocket: WebSocket, state: CallState):
     )
     pipeline = Pipeline([
         transport.input(), stt, user_aggregator, llm, tts,
-        transport.output(), assistant_aggregator,
+        transport.output(), SpeechPlayedNotifier(), assistant_aggregator,
     ])
     worker = PipelineWorker(
         pipeline,
