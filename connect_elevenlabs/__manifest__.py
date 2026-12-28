@@ -2,7 +2,7 @@
 
 {
     'name': 'Oduist Connect ElevenLabs',
-    'version': '15.0.2.0.1',
+    'version': '15.0.2.0.2',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
@@ -62,6 +62,8 @@
             'connect_elevenlabs/static/src/catalog/catalog.xml',
         ],
         'web.assets_backend': [
+            'connect_elevenlabs/static/src/bootstrap5.scss',
+            'connect_elevenlabs/static/src/fields.js',
             'connect_elevenlabs/static/src/session/audio.js',
             'connect_elevenlabs/static/src/session/session.js',
             'connect_elevenlabs/static/src/session/session.scss',
@@ -71,4 +73,5 @@
         ],
     },
     'pre_init_hook': 'pre_init_hook',
+    'post_load': 'post_load',
 }

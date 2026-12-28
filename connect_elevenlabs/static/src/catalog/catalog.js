@@ -8,6 +8,7 @@ const { useState } = owl.hooks;
 import { _t } from "@web/core/l10n/translation";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
+import { sprintf } from "@web/core/utils/strings";
 import { telephoneWav } from "./hold";
 
 const FILE_LIMIT = 32 * 1024 * 1024;
@@ -45,7 +46,7 @@ async function readFile(file) {
 function typed(field, raw) {
     if (raw === "" || raw === undefined) {
         if (field.required) {
-            throw new Error(_t("Enter a value for %s.", field.name));
+            throw new Error(sprintf(_t("Enter a value for %s."), field.name));
         }
         return undefined;
     }
@@ -56,19 +57,21 @@ function typed(field, raw) {
     if (field.seconds) {
         return Math.round(Number(raw) * 1000);
     }
+    if (kinds.includes("integer") && kinds.includes("string") && /^\s*\d+\s*$/.test(raw)) {
+        return Number(raw);
+    }
     if (kinds.includes("string") && !(field.json && /^[\s]*[{[]/.test(raw))) {
         return raw;
     }
     try {
         return JSON.parse(raw);
     } catch {
-        throw new Error(_t("Check the value of %s. Expected %s.", field.name, field.type));
+        throw new Error(sprintf(_t("Check the value of %s. Expected %s."), field.name, field.type));
     }
 }
 
 export class ApiCatalog extends Component {
     static template = "connect_elevenlabs.ApiCatalog";
-    static props = { "*": true };
 
     setup() {
         this.orm = useService("orm");
@@ -163,14 +166,16 @@ export class ApiCatalog extends Component {
                 const requester = op.name === "create_ticket" && name === "requester";
                 const json = !requester && (kinds.includes("object") || kinds.includes("array") || kinds.includes("any"));
                 const file = kinds.includes("file") || kinds.includes("files");
-                const options = meta.enum || (kinds.includes("boolean") ? ["true", "false"] : null);
+                // A nullable constant such as "archived" is an optional action, not a format selector.
+                const preset = meta.const !== undefined && !kinds.includes("null");
+                const options = meta.enum || (meta.const !== undefined && !preset ? [String(meta.const)] : null) || (kinds.includes("boolean") ? ["true", "false"] : null);
                 const secret = /(?:token|secret|password|api_key|^value$|^values$|reference_audio_base64)/i.test(name)
                     && !/(_id|next_page_token)$/.test(name);
                 const seconds = op.name === "generate" && name === "music_length_ms";
                 const fixed = (op.name === "generate" && meta.const !== undefined) ||
                     (["create_ticket", "create_ticket_message"].includes(op.name) && name === "author");
                 return { ...meta, group, name, key: group + "." + name, json, file, options, secret, seconds, fixed,
-                    requester, multiple: kinds.includes("files"),
+                    requester, preset, multiple: kinds.includes("files"),
                     nullable: group === "body" && kinds.includes("null") && !file && !op.multipart,
                     example: json ? JSON.stringify(meta.example ?? {}) : meta.type,
                     multiline: !secret && (json || ["text", "content", "description", "prompt"].includes(name)
@@ -204,7 +209,7 @@ export class ApiCatalog extends Component {
         for (const { fields } of this.groups) {
             for (const field of fields) {
                 const preset = defaults[field.group]?.[field.name];
-                if (field.const !== undefined) {
+                if (field.preset) {
                     this.state.values[field.key] = String(field.const);
                 } else if (field.fixed) {
                     this.state.values[field.key] = JSON.stringify({ type: "human_agent" });

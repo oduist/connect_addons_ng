@@ -51,7 +51,7 @@
               <group>
                 <field name="elevenlabs_import_ids" placeholder="All active agents, or comma-separated IDs"/>
               </group>
-              <div class="d-flex flex-wrap gap-2 mb-3">
+              <div class="d-flex flex-wrap o_el_buttons mb-3">
                 <button name="elevenlabs_get_models" type="object" string="Models"/>
                 <button name="elevenlabs_get_voices" type="object" string="Voices"/>
                 <button name="elevenlabs_get_dictionaries" type="object" string="Dictionaries"/>

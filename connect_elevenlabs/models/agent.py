@@ -1,4 +1,5 @@
 import ipaddress
+import json
 import re
 
 from odoo import api, fields, models
@@ -25,6 +26,7 @@ class ElevenlabsAgent(models.Model):
     active_prompt_version = fields.Many2one(
         "connect.elevenlabs_agent_prompt",
         string="Prompt Version",
+        copy=False,
         domain="[('agent', '=', id)]",
     )
     language = fields.Char(default="en", required=True, help="Language code, for example en, ro or pt-br.")
@@ -133,7 +135,7 @@ class ElevenlabsAgent(models.Model):
     )
     el_allow_any_source = fields.Boolean(string="Allow SIP from any address", copy=False, groups="connect.group_admin")
     template = fields.Many2one("connect.elevenlabs_agent_template", ondelete="set null")
-    transfer_to_agent = fields.One2many("connect.elevenlabs_agent_transfer", "agent")
+    transfer_to_agent = fields.One2many("connect.elevenlabs_agent_transfer", "agent", copy=True)
     has_transfer_tool = fields.Boolean(compute="_compute_has_transfer_tool")
 
     @api.model
@@ -197,13 +199,22 @@ class ElevenlabsAgent(models.Model):
 
     def write(self, vals):
         changed = self.filtered(lambda rec: rec.prompt != vals.get("prompt")) if vals.get("prompt") else self.browse()
+        for rec in changed:
+            if rec.prompt and not rec.prompt_version_ids:
+                # Keep the text entered before the first edit.
+                rec._add_prompt_version()
         res = super().write(vals)
-        if "active_prompt_version" not in vals:
-            for rec in changed:
-                rec.active_prompt_version = self.env["connect.elevenlabs_agent_prompt"].create({
-                    "name": "v%s" % (len(rec.prompt_version_ids) + 1), "agent": rec.id, "prompt": rec.prompt,
-                })
+        for rec in changed:
+            # Selecting a version fills in its prompt. Text edited after that is a new version.
+            if "active_prompt_version" not in vals or rec.active_prompt_version.prompt != rec.prompt:
+                rec.active_prompt_version = rec._add_prompt_version()
         return res
+
+    def _add_prompt_version(self):
+        self.ensure_one()
+        return self.env["connect.elevenlabs_agent_prompt"].create({
+            "name": "v%s" % (len(self.prompt_version_ids) + 1), "agent": self.id, "prompt": self.prompt,
+        })
 
     @api.constrains("language", "enable_dtmf", "dtmf_timeout")
     def _check_locale(self):
@@ -290,6 +301,15 @@ class ElevenlabsAgent(models.Model):
     def _manager_extension(self, user):
         return False
 
+    def _accepts_language_override(self):
+        """ElevenLabs rejects a conversation with an override the published agent does not permit."""
+        self.ensure_one()
+        platform = json.loads(self.sudo().remote_details or "{}").get("platform_settings")
+        if platform is None:
+            return self.use_context
+        overrides = (platform.get("overrides") or {}).get("conversation_config_override") or {}
+        return bool((overrides.get("agent") or {}).get("language"))
+
     @api.model
     def build_initiation_payload(self, caller="", called="", agent_uid="", call_sid="", call_ref="", parent_sid=""):
         """Build the JSON envelope EL expects from the conversation_initiation webhook.
@@ -328,11 +348,12 @@ class ElevenlabsAgent(models.Model):
                 })
         if call and agent and (call.elevenlabs_agent != agent or call.company_id and call.company_id != agent.company_id):
             return {"type": "conversation_initiation_client_data", "dynamic_variables": {}}
-        # The SIP leg to EL carries the DID as caller id; use the real inbound
-        # caller from the resolved call so partner lookup and caller_number are
-        # about the actual caller, not the number they dialled.
-        if call and call.caller:
-            caller = call.caller
+        # The SIP leg to EL carries the DID as caller id and the agent ID as the
+        # called number. Use both numbers of the resolved call so partner lookup,
+        # history and the number variables describe the actual call.
+        if call:
+            caller = call.caller or caller
+            called = call.called or called
 
         partner = call.partner if call else self.env["res.partner"]
         if not partner and caller:
@@ -348,14 +369,14 @@ class ElevenlabsAgent(models.Model):
             "sip_connect_call_ref": str(call.id) if call else "",
             "sip_connect_channel_sid": channel_sid or "",
             "channel_sid": channel_sid or "",
-            "caller_number": caller or (call.caller if call else ""),
-            "called_number": called or (call.called if call else ""),
-            "partner_name": partner.name if partner else "Not registered",
+            "caller_number": caller or "",
+            "called_number": called or "",
+            "partner_name": partner.name or "" if partner else "Not registered",
             "existing_partner": "Yes" if partner else "No",
-            "partner_phone": partner.phone if partner else "",
+            "partner_phone": partner.phone or "",
             "partner_id": str(partner.id) if partner else "",
-            "partner_tz": partner.tz if partner else "",
-            "greeting": partner.name if partner else "Dear customer",
+            "partner_tz": partner.tz or "",
+            "greeting": partner.name or "Dear customer",
             "previous_conversation_id": "",
             "previous_topics": "",
             "available_extensions": "",
@@ -378,7 +399,7 @@ class ElevenlabsAgent(models.Model):
         }
         # Language override if partner has a language preference (EL expects
         # short codes; pt_BR → pt-br is the documented exception).
-        if partner and partner.lang:
+        if partner and partner.lang and (not agent or agent._accepts_language_override()):
             lang = "pt-br" if partner.lang == "pt_BR" else partner.lang.split("_")[0]
             payload["conversation_config_override"] = {"agent": {"language": lang}}
         return payload
@@ -421,10 +442,10 @@ class ElevenlabsAgent(models.Model):
             }
         if self.additional_languages:
             presets = {}
-            for trans in sorted(self.get_field_translations("first_message")[0], key=lambda row: row["lang"]):
-                if trans["lang"] in self.additional_languages.mapped("code"):
-                    code = "pt-br" if trans["lang"] == "pt_BR" else trans["lang"].split("_")[0]
-                    presets[code] = {"overrides": {"agent": {"first_message": trans["value"] or ""}}}
+            for lang in sorted(self.additional_languages.filtered("active").mapped("code")):
+                code = "pt-br" if lang == "pt_BR" else lang.split("_")[0]
+                greeting = self.with_context(lang=lang).first_message
+                presets[code] = {"overrides": {"agent": {"first_message": greeting or ""}}}
             config["language_presets"] = presets
         return config
 
@@ -449,7 +470,7 @@ class ElevenlabsAgent(models.Model):
                     transfers.append(
                         {
                             "agent_id": transfer.transfer_to_agent.agent_uid,
-                            "condition": transfer.condition,
+                            "condition": transfer.condition or "",
                             "enable_transferred_agent_first_message": True,
                         }
                     )

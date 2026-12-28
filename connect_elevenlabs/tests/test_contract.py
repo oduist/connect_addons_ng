@@ -162,10 +162,8 @@ class TestContract(TransactionCase):
 
     def test_missing_workspace_campaign_config_keeps_status_and_hides_provider_detail(self):
         body = {'detail': {'status': 'outbound_campaign_config_not_found', 'message': 'private detail'}}
-        with (
-            patch.object(httpx, 'stream', return_value=response(404, body)) as request,
-            self.assertRaises(ProviderError) as error,
-        ):
+        with patch.object(httpx, 'stream', return_value=response(404, body)) as request, \
+                self.assertRaises(ProviderError) as error:
             Client('test').request('get_workspace_config')
         request.assert_called_once()
         self.assertEqual(error.exception.status_code, 404)
@@ -177,10 +175,8 @@ class TestContract(TransactionCase):
 
     def test_missing_response_test_can_be_archived(self):
         body = {'detail': {'status': 'test_archived', 'message': 'private detail'}}
-        with (
-            patch.object(httpx, 'stream', return_value=response(404, body)) as request,
-            self.assertRaises(ProviderError) as error,
-        ):
+        with patch.object(httpx, 'stream', return_value=response(404, body)) as request, \
+                self.assertRaises(ProviderError) as error:
             Client('test').request('get_agent_response_test_route', {'test_id': 'archived'})
         request.assert_called_once()
         self.assertIn('archived', str(error.exception))

@@ -79,6 +79,54 @@ test("G.711 mu-law and PCM silence, clipping and byte order", () => {
     }
 });
 
+function voiceSession(globals) {
+    const source = readFileSync(new URL("../static/src/session/session.js", import.meta.url), "utf8")
+        .replace(/^(?:import|const \{ \w+ \} = owl).*$/gm, "").replace("export class", "class");
+    const Session = runInNewContext(source + "\nAgentSession;", {
+        Component: class {}, registry: { category: () => ({ add() {} }) }, _t: text => text,
+        clearTimeout() {}, WebSocket: { OPEN: 1 }, encodeFrame, decodeFrame, parseFormat, correctResponse, ...globals,
+    });
+    return Object.assign(Object.create(Session.prototype), {
+        epoch: 1, players: new Set(), state: { muted: false }, interrupted: -1,
+    });
+}
+
+test("late audio of an interrupted response is not played", () => {
+    let played = 0;
+    const session = voiceSession();
+    session.output = parseFormat("pcm_16000");
+    session.audio = {
+        currentTime: 0, createBuffer: () => ({ copyToChannel() {}, duration: 1 }),
+        createBufferSource: () => ({ connect() {}, start: () => played++, stop() {} }),
+    };
+    const audio = event_id => session.onEvent({ type: "audio", audio_event: { event_id, audio_base_64: "AAA=" } });
+    audio(1);
+    session.onEvent({ type: "interruption", interruption_event: { event_id: 3 } });
+    assert.equal(session.players.size, 0);
+    audio(2);
+    assert.equal(played, 1);
+    audio(3);
+    audio(4);
+    assert.equal(played, 3);
+});
+
+test("a muted microphone sends silence", () => {
+    const sent = [];
+    const session = voiceSession({ AudioWorkletNode: class { port = {}; connect() {} } });
+    session.input = parseFormat("pcm_16000");
+    session.audio = { sampleRate: 16000, createMediaStreamSource: () => ({ connect() {} }) };
+    session.socket = { readyState: 1, bufferedAmount: 0, send: data => sent.push(JSON.parse(data).user_audio_chunk) };
+    session.startCapture();
+    const data = new Float32Array(320).fill(0.5);
+    session.capture.port.onmessage({ data });
+    session.state.muted = true;
+    session.capture.port.onmessage({ data });
+    const [spoken, muted] = sent.map(chunk => Buffer.from(chunk, "base64"));
+    assert.ok(spoken.some(byte => byte));
+    assert.equal(muted.length, 640);
+    assert.ok(muted.every(byte => byte === 0));
+});
+
 test("an interruption corrects only the last matching agent response", () => {
     const turns = [
         { role: "agent", text: "Hello there" },

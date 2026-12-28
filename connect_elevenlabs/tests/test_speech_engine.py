@@ -123,7 +123,7 @@ if __name__ == '__main__':
 
             def backend(request):
                 self.assertEqual(json.loads(request.content)['messages'][-1], {'role': 'user', 'content': 'sample'})
-                return httpx.Response(200, text='data: {"choices":[{"delta":{"content":"yes"}}]}\n\ndata: [DONE]\n')
+                return httpx.Response(200, text='data: {"choices":null}\n\ndata: {"choices":[{"delta":{"content":"yes"}}]}\n\ndata: [DONE]\n')
 
             with tempfile.TemporaryDirectory() as folder:
                 path = Path(folder) / 'public.json'

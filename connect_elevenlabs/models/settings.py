@@ -26,6 +26,11 @@ def notice(message, level='success'):
     }}
 
 
+def in_cron(env):
+    """Whether a scheduled job owns the transaction. Odoo 15 marks it with ``lastcall`` only."""
+    return bool(env.context.get('cron_id')) or 'lastcall' in env.context
+
+
 class ElevenLabsSettings(models.Model):
     _inherit = 'connect.settings'
 

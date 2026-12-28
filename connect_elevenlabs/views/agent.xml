@@ -114,7 +114,7 @@
                                 </group>
                             </group>
                             <button name="action_elevenlabs_hold" string="Prepare hold music" type="object" class="btn-secondary" groups="connect.group_admin" icon="fa-music"/>
-                            <field name="channel_inventory" nolabel="1" class="font-monospace"/>
+                            <field name="channel_inventory" nolabel="1" class="text-monospace"/>
                         </page>
                         <page name="llm" string="LLM / TTS">
                             <group>
@@ -159,7 +159,7 @@
                                 </group>
                             </group>
                             <group string="Changes to review">
-                                <field name="review" nolabel="1" colspan="2" class="font-monospace"/>
+                                <field name="review" nolabel="1" colspan="2" class="text-monospace"/>
                             </group>
                         </page>
                         <page name="privacy" string="Privacy" groups="connect.group_admin">
@@ -184,10 +184,10 @@
                         <page name="advanced" string="Advanced" groups="connect.group_admin">
                             <p>Enter only the settings to manage here. Use secret references for credentials.</p>
                             <group string="Additional settings">
-                                <field name="advanced_config" class="font-monospace" nolabel="1" colspan="2" placeholder="{&quot;platform_settings&quot;: {&quot;summary_language&quot;: &quot;en&quot;}}"/>
+                                <field name="advanced_config" class="text-monospace" nolabel="1" colspan="2" placeholder="{&quot;platform_settings&quot;: {&quot;summary_language&quot;: &quot;en&quot;}}"/>
                             </group>
                             <group string="Last remote configuration">
-                                <field name="remote_details" nolabel="1" colspan="2" class="font-monospace"/>
+                                <field name="remote_details" nolabel="1" colspan="2" class="text-monospace"/>
                             </group>
                         </page>
                     </notebook>

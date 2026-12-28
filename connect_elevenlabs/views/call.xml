@@ -21,7 +21,7 @@
                 <page name="elevenlabs" string="Agent" attrs="{'invisible': ['&amp;', '&amp;', ('elevenlabs_transcript', '=', False), ('elevenlabs_summary', '=', False), ('elevenlabs_conversations', '=', False)]}">
                     <group>
                         <group>
-                            <field name="elevenlabs_recording_widget" nolabel="1"/>
+                            <field name="elevenlabs_recording_widget" widget="connect_elevenlabs_html" nolabel="1"/>
                         </group>
                         <group>
                             <field name="elevenlabs_agent"/>
@@ -38,7 +38,7 @@
                         </tree>
                     </field>
                     <group string="Agent Summary" attrs="{'invisible': [('elevenlabs_summary', '=', False)]}">
-                        <field name="elevenlabs_summary" nolabel="1" colspan="2"/>
+                        <field name="elevenlabs_summary" widget="connect_elevenlabs_html" nolabel="1" colspan="2"/>
                     </group>
                     <group string="Transcript" attrs="{'invisible': [('elevenlabs_transcript', '=', False)]}">
                         <field name="elevenlabs_transcript" nolabel="1" colspan="2"/>
