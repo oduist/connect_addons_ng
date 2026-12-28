@@ -50,11 +50,11 @@ class LivekitTestCommon(TransactionCase):
         ):
             yield mock
 
-    def run_livekit_rollback(self):
+    def run_livekit_rollback(self, hooks='postrollback'):
         """Run the rollback hooks. Return the (path, *args) calls they made."""
         with patch('odoo.addons.connect_livekit.models.settings.'
                    '_livekit_request') as request:
-            self.env.cr.postrollback.run()
+            getattr(self.env.cr, hooks).run()
         return [call.args[3:] for call in request.call_args_list]
 
     def _create_agent(self, **kwargs):

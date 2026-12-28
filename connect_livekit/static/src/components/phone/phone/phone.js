@@ -54,7 +54,6 @@ export class LivekitPhone extends Component {
             this.busService.subscribe('connect_livekit.call', (payload) => {
                 this.onBusCall(payload || {})
             })
-            this.busService.start()
             // Every tab of this user receives the same bus events.
             this.tabs = new BroadcastChannel('connect_livekit')
             this.tabs.onmessage = ({data}) => this.onCallTaken(data.roomName)

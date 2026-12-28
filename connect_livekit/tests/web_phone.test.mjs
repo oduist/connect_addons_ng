@@ -50,7 +50,7 @@ function browser() {
                     return method === "originate_call" ? originate : {ws_url: "wss://x", token: "t"}
                 }},
                 notification: {add: (message) => env.notices.push(message)},
-                "connect.bus": {subscribe: (name, callback) => { env.bus = (payload) => { callback(payload); return flush() } }, start() {}},
+                "connect.bus": {subscribe: (name, callback) => { env.bus = (payload) => { callback(payload); return flush() } }},
                 action: {},
             }
             const lk = {
@@ -312,4 +312,8 @@ test("a refused microphone keeps the real mute state", async () => {
     await tab.phone.toggleMute()
     assert.equal(tab.state.muted, true)
     assert.deepEqual(tab.notices, ["denied"])
+})
+
+test("the phone template has no props that OWL 1.4 cannot compile", () => {
+    assert.doesNotMatch(read("components/phone/phone/phone.xml"), /\.bind=/)
 })
