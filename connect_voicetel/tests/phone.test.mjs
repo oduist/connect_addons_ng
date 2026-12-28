@@ -23,6 +23,8 @@ async function mount({id = 1, partner = async () => ({id: false}), colleague = f
     Object.assign(agent, {
         start() {},
         register() { env.registrations++ },
+        isConnected: () => true,
+        isRegistered: () => phone.state.registered,
         call(target) {
             env.dialled.push(target)
             if (env.badTarget) throw new TypeError("Invalid target")
@@ -111,7 +113,9 @@ class Session extends EventEmitter {
     isEnded() { return this.ended }
     refer(target, {eventHandlers}) { this.referred = target; this.referEvents = eventHandlers; return this }
     isInProgress() { return !this.answers && !this.ended }
-    mute() {}
+    mute() { this.muted = true; this.track = this.isMicrophoneOpen ? "muted" : "missing" }
+    unmute() { this.muted = false; this.track = "live" }
+    isMuted() { return {audio: Boolean(this.muted)} }
     sendDTMF(tones) { this.tones = (this.tones || "") + tones }
     terminate({status_code} = {}) {
         this.ended = true
@@ -131,6 +135,127 @@ test("closing an idle tab hands registration to the previous tab", async () => {
     assert.equal(env.registrations, 1)
     await env.incoming()
     assert.ok(env.played.includes(phone.incomingPlayer), "the remaining tab rings")
+})
+
+test("closing an older tab hands over the registration it refreshed", async () => {
+    const {env} = await mount({id: 2})
+    env.receive("bcCloseTab", {id: 1})
+    assert.equal(env.registrations, 1)
+    env.receive("bcNewTab", {id: 3})
+    env.receive("bcCloseTab", {id: 1})
+    assert.equal(env.registrations, 1, "only the last tab takes the calls")
+})
+
+test("a registration lost to a server error is tried again", async () => {
+    const {env} = await mount()
+    const failed = (response) => {
+        env.timers.length = 0
+        env.agent.emit("registrationFailed", {response})
+        env.timers.forEach((timer) => timer.callback())
+        return env.registrations
+    }
+    assert.equal(failed({status_code: 403}), 0)
+    assert.equal(failed({status_code: 503}), 1)
+    assert.equal(failed(null), 2)
+    env.agent.emit("registrationFailed", {response: null})
+    env.agent.emit("registered")
+    env.timers.at(-1).callback()
+    assert.equal(env.registrations, 2)
+})
+
+test("a mute pressed before the microphone opens is applied", async () => {
+    const {env, phone} = await mount()
+    const session = await env.incoming()
+    phone._onClickAcceptIncoming()
+    phone._onClickMicrophoneMute()
+    assert.equal(session.track, "missing")
+    session.isMicrophoneOpen = true
+    session.emit("accepted", {})
+    assert.equal(session.track, "muted")
+})
+
+test("a key pressed before the answer goes out raises no error", async () => {
+    const {env, phone} = await mount()
+    const session = await env.incoming()
+    phone._onClickAcceptIncoming()
+    session.sendDTMF = () => { throw new Error("Invalid status: 5") }
+    phone._onInputPhoneNumber({data: "1"})
+})
+
+test("an answer that arrives after the caller hung up opens no call", async () => {
+    const {env, phone} = await mount({id: 1})
+    const session = await env.incoming()
+    session.emit("failed", {cause: "Canceled"})
+    await flush()
+    env.receive("bcAnswerCall", {id: 1, callerId: {}, isPartner: false})
+    assert.equal(phone.state.inCall, false)
+})
+
+test("a call or the history closes the contact search", async () => {
+    const {env, phone} = await mount()
+    const search = () => {
+        phone.phoneInput().value = "Cust"
+        phone._onInputPhoneNumber({data: "t"})
+        assert.equal(phone.state.isContactList, true)
+    }
+    search()
+    phone._onClickHistory()
+    assert.equal(phone.state.isContactList, false)
+    phone._onClickPhone()
+    search()
+    env.receive("bcStartCall", {id: 2, callerId: {}, isPartner: false})
+    assert.equal(phone.state.isContactList, false)
+})
+
+test("a video call is answered without a camera, and only once", async () => {
+    const {env, phone} = await mount()
+    const session = await env.incoming()
+    phone._onClickAcceptIncoming()
+    env.receive("bcAnswerCall", {id: 1, callerId: {}, isPartner: false})
+    assert.equal(session.answers, 1)
+    assert.equal(session.options.mediaConstraints.video, false)
+})
+
+test("a new remote stream keeps the buttons of an answered call", async () => {
+    const {env, phone} = await mount()
+    const session = await env.incoming()
+    phone._onClickAcceptIncoming()
+    session.emit("accepted", {})
+    const connection = new EventEmitter()
+    connection.addEventListener = connection.on
+    session.emit("peerconnection", {peerconnection: connection})
+    connection.emit("addstream", {stream: {}})
+    assert.equal(phone.state.phone_status, phone.status.accepted)
+})
+
+test("a tab opened during the lookup closes the phone after the call", async () => {
+    const {env, phone} = await mount({id: 2})
+    env.receive("bcSync", {id: 1, callerId: {}, isPartner: false, inIncoming: false, phoneStatus: "ended"})
+    env.receive("bcStartCall", {id: 1, callerId: {}, isPartner: false})
+    assert.equal(phone.state.inIncoming, true)
+    env.receive("bcEndCall")
+    assert.equal(phone.state.isDisplay, false)
+})
+
+test("a tab whose leg is about to end does not describe the call", async () => {
+    const {env} = await mount()
+    await env.incoming()
+    env.receive("bcAnswerCall", {id: 2, callerId: {}, isPartner: false})
+    env.sent.length = 0
+    env.receive("bcNewTab", {id: 3})
+    assert.deepEqual(env.sent, [])
+})
+
+test("backspace right after typing keeps the call buttons of the search", async () => {
+    const {env, phone} = await mount()
+    const events = []
+    env.bus.trigger = (name, detail) => events.push([name, detail])
+    phone.state.phoneNumber = "Cu"
+    phone.state.isContactList = true
+    phone._onClickBackSpace()
+    assert.equal(JSON.stringify(events), JSON.stringify([
+        ["busContactSetState", {isContact: true}], ["busContactSearchQuery", {searchQuery: "C"}],
+    ]))
 })
 
 test("closing the tab that rings moves the ringtone to the remaining one", async () => {
@@ -533,6 +658,15 @@ test("another tab forwards through the owner of the call", async () => {
     owner.phone._onClickAcceptIncoming()
     owner.env.receive("bcTransfer", {phoneNumber: "102"})
     assert.equal(session.referred, "102")
+
+    // The owner may be in the background: the user looks at the other tab.
+    session.referEvents.failed()
+    const failure = owner.env.sent.find((m) => m.event === "bcForwardFailed")
+    env.receive(failure.event, failure.params)
+    assert.equal(env.notices.length, 1)
+    env.receive("bcEndCall")
+    env.receive(failure.event, failure.params)
+    assert.equal(env.notices.length, 1)
 })
 
 test("the forward button works again after another tab was opened", async () => {
@@ -592,6 +726,18 @@ test("Enter uses the only match and never dials a name", async () => {
     assert.deepEqual(customer.sent, [["busPhoneMakeForward", "+12025550144"]])
     const [, domain] = customer.requests.find(([model]) => model === "res.partner")
     assert.ok(domain.includes("|"), "a customer matches by name or by number")
+})
+
+test("Enter forwards a short number as typed", async () => {
+    const enter = async (value) => {
+        const {list, sent} = contacts({partners: [{id: 2, name: "Customer", phone_sanitized: "+12025551024"}]})
+        list._onInputContact({target: {value}})
+        await flush()
+        list._onEnterContact({key: "Enter"})
+        return sent[0][1]
+    }
+    assert.equal(await enter("102"), "102")
+    assert.equal(await enter("(202) 555-1024"), "+12025551024")
 })
 
 test("colleagues are offered only with a VoiceTel extension", async () => {

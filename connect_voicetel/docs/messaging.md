@@ -2,6 +2,8 @@
 
 ## Sending
 
+Only Connect users can send messages.
+
 Messages are sent through the core **Send SMS** composer. When a user's
 **Messaging provider** is VoiceTel (or VoiceTel is the only messaging module
 installed), select a VoiceTel number in **From** or leave it blank to use
