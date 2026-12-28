@@ -2,7 +2,7 @@
 
 {
     'name': 'Oduist Connect ElevenLabs Helpdesk',
-    'version': '17.0.1.1.1',
+    'version': '17.0.1.1.2',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
