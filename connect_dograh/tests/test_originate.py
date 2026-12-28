@@ -89,6 +89,16 @@ class TestDograhOriginate(DograhTestCommon):
                       fs_api.call_args[0][-1])
         self.assertEqual(result['from_number'], '+37167777777')
 
+    def test_originate_without_callerid_is_anonymous(self):
+        self.env['connect.freeswitch.outgoing_callerid'].search([]).write(
+            {'is_default': False})
+        self._create_extension(self._create_agent(), '9001')
+        result, status, fs_api = self._originate(from_number='9001')
+        self.assertIsNone(status)
+        self.assertEqual(result['from_number'], '')
+        self.assertIn('origination_caller_id_number=anonymous', fs_api.call_args[0][-1])
+        self.assertNotIn('odoo_caller_id_number', fs_api.call_args[0][-1])
+
     def test_originate_explicit_from_number(self):
         result, status, fs_api = self._originate(from_number='+37168888888')
         self.assertIsNone(status)

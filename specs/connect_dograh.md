@@ -42,7 +42,9 @@ Methods:
   `uuid_audio_fork <ws_url> mono 16k dograh {} true true 16000` →
   optional `record_session` → park). A pattern extension uses the dialed
   number for the condition and `to_number`. A recording started by an
-  earlier menu or queue is not started again. Archived agents skip the webhook.
+  earlier menu or queue continues in a `<uuid>__dograh` segment, started after
+  the fork. FreeSWITCH feeds media bugs in attachment order, so the earlier
+  recording would contain the caller only. Archived agents skip the webhook.
   A disabled agent, malformed reply or failed run returns a 486 dialplan.
 
 ### connect.freeswitch.exten (inherit)
@@ -64,7 +66,8 @@ Methods:
   metacharacters ([ADR-140](decisions/140-originate-dialstring-injection.md)), resolves the outgoing route
   (`connect.freeswitch.outgoing_route._matching_route`), falls back to the
   default `outgoing_callerid` when `from_number` is empty, is not a dialable number or
-  reaches a FreeSWITCH extension without being a configured CallerID, stamps
+  reaches a FreeSWITCH extension without being a configured CallerID, presents `anonymous` when
+  there is no default either, stamps
   `odoo_destination_number` and `odoo_caller_id_number` for the CDR, and runs
   `originate {^^;origination_uuid=...;dograh_ws_url=...}<gateway-leg>
   dograh_outbound XML default`. The `;` delimiter keeps both codecs of
