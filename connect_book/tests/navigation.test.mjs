@@ -40,6 +40,15 @@ test("the table is an intersection of installed, authorized guides and their dep
     assert.equal(custom[0].pages[0].id, "user");
 });
 
+test("VoiceTel appears as an independent provider with its own guide", () => {
+    const phone = {id: "connect_voicetel", pages: [{id: "browser-phone"}], requires: ["connect"]};
+    const [, card] = installedElements([phone, core]);
+    assert.equal(card.family, "providers");
+    assert.equal(card.label, "VoiceTel");
+    assert.equal(card.pages[0].id, "browser-phone");
+    assert.deepEqual(card.dependencies.map(dep => dep.id), ["connect"]);
+});
+
 test("an integration never creates an extra tile or reveals a restricted parent", () => {
     const sale = {id: "connect_telnyx_sale", title: "Sales", pages: [{id: "quote"}]};
     const [only] = installedElements([sale]);

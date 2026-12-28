@@ -38,6 +38,9 @@ you have installed.
 
 ### Added
 
+- **connect_voicetel** — Route VoiceML calls to extensions and menus,
+  answer in the browser or on a SIP phone, and keep recordings and SMS
+  conversations in Odoo.
 - **connect_8x8** — Route incoming calls to a menu, a group or an employee.
   For click-to-call, 8x8 rings your desk phone or mobile first and then
   calls the contact. You can also send SMS from Odoo.

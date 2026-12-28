@@ -202,6 +202,7 @@ for a still-authorized last page in local storage keyed by database and
 user. The grid button clears the page and section from the router.
 
 `catalog.js` supplies shared editorial metadata for the portal and Book.
+VoiceTel has its own provider tile (`Vt`) and links to Core.
 Only modules in an authorized response produce tiles. Each module adds
 `stats` (lines, python, xml, js) and direct Connect dependency names in
 `requires`. Only dependencies with readable guides appear as links.
