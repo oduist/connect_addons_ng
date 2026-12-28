@@ -18,14 +18,21 @@ class OdooClient:
     def _bearer_headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.agent_token}"}
 
+    @staticmethod
+    def _check_heartbeat(resp: httpx.Response) -> None:
+        if not resp.is_success:
+            logger.warning("Heartbeat rejected: HTTP %s. Check ODOO_URL and "
+                           "AGENT_TOKEN.", resp.status_code)
+
     def post_heartbeat_sync(self) -> None:
         """Best-effort liveness marker (settings 'Worker Last Seen')."""
         try:
-            httpx.post(
+            resp = httpx.post(
                 f"{self.base_url}/livekit/api/heartbeat",
                 headers=self._bearer_headers(),
                 timeout=10.0,
             )
+            self._check_heartbeat(resp)
         except httpx.HTTPError as exc:
             logger.warning("Heartbeat failed: %s", exc)
 
@@ -33,10 +40,11 @@ class OdooClient:
         """Async variant used from the job entrypoint."""
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
-                await client.post(
+                resp = await client.post(
                     f"{self.base_url}/livekit/api/heartbeat",
                     headers=self._bearer_headers(),
                 )
+                self._check_heartbeat(resp)
         except httpx.HTTPError as exc:
             logger.warning("Heartbeat failed: %s", exc)
 

@@ -1,4 +1,5 @@
 import json
+from unittest.mock import patch
 
 from odoo.tests import tagged, HttpCase
 
@@ -58,3 +59,18 @@ class TestLivekitAgentWebhooks(HttpCase):
             [('call', '=', call.id), ('source', '=', 'livekit-ai')], limit=1)
         self.assertTrue(rec)
         self.assertFalse(rec.transcription_pending)
+
+    def test_tool_runs_as_the_webhook_user(self):
+        users = []
+
+        def execute(agent, tool_name, payload, channel_sid=None):
+            users.append(agent.env.user)
+            return {'ok': True}
+
+        with patch.object(type(self.agent), '_execute_tool', autospec=True,
+                          side_effect=execute):
+            self._post(
+                '/livekit/webhook/agent/{}/tool/lookup_contact'.format(
+                    self.agent.id), {}, self.agent.sudo().tool_token)
+        self.assertEqual(
+            users[0].id, self.env.ref('connect.user_connect_webhook').id)

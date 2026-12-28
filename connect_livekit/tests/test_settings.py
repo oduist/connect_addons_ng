@@ -1,7 +1,12 @@
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiohttp
+from livekit import api as lk_api
+
+from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
+from ..models.settings import LivekitNotFound
 from .common import LivekitTestCommon
 
 
@@ -54,3 +59,27 @@ class TestLivekitSettings(LivekitTestCommon):
             ):
                 self.env['connect.settings'].originate_call('+15551234567')
             core_originate.assert_called_once()
+
+    def test_api_errors_are_readable(self):
+        method = AsyncMock()
+        client = MagicMock(aclose=AsyncMock())
+        client.room.list_rooms = method
+        with patch('odoo.addons.connect_livekit.models.settings.'
+                   'lk_api.LiveKitAPI', return_value=client):
+            for error, expected in (
+                    (lk_api.TwirpError('not_found', 'gone', status=404),
+                     LivekitNotFound),
+                    (lk_api.TwirpError('unknown', '', status=401),
+                     ValidationError),
+                    (aiohttp.ClientError('refused'), ValidationError)):
+                method.side_effect = error
+                with self.assertRaises(expected):
+                    self.settings._livekit_api_call('room.list_rooms')
+
+    def test_clearing_masked_field_removes_secret(self):
+        rec = self.env['connect.settings'].sudo().search([], limit=1)
+        rec.write({'display_deepgram_api_key': 'dg-secret'})
+        rec.write({'display_deepgram_api_key': rec.display_deepgram_api_key})
+        self.assertEqual(rec.deepgram_api_key, 'dg-secret')
+        rec.write({'display_deepgram_api_key': False})
+        self.assertFalse(rec.deepgram_api_key)
