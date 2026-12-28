@@ -59,7 +59,7 @@ print(mod.state, mod.latest_version)   # installed  19.0.x.x
 | Outbox retention (days) | `memory_outbox_retention_days` | `7` (a daily cron cleans the `payload` of sent rows, leaving a thin tombstone for dedup; `0` = don't clean) |
 | Memory service URL | `memory_service_url` | optional in the pull model (Odoo doesn't call out); can be left empty |
 
-> The keys to Hindsight itself (`hsk_...`) are **not stored in Odoo** — they live only in the gateway (ADR-009).
+> The keys to Hindsight itself (`hsk_...`) are **not stored in Odoo** — they live only in the gateway.
 
 The same way (without code):
 ```python
