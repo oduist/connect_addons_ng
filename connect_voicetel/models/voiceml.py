@@ -59,9 +59,12 @@ class VoiceML(models.Model):
         self.ensure_one()
         application = client.applications.create(CreateApplicationRequest(
             VoiceUrl=self.voice_url,
+            VoiceMethod='POST',
             VoiceFallbackUrl=self.voice_fallback_url,
+            VoiceFallbackMethod='POST',
             FriendlyName=self.name,
             StatusCallback=self.voice_status_url,
+            StatusCallbackMethod='POST',
         ))
         self.write({'sid': application.sid})
         debug(self, 'Created VoiceML app {}.'.format(self.name))
@@ -107,9 +110,12 @@ class VoiceML(models.Model):
             application = client.applications.update(
                 self.sid, UpdateApplicationRequest(
                     VoiceUrl=self.voice_url,
+                    VoiceMethod='POST',
                     VoiceFallbackUrl=self.voice_fallback_url,
+                    VoiceFallbackMethod='POST',
                     FriendlyName=self.name,
                     StatusCallback=self.voice_status_url,
+                    StatusCallbackMethod='POST',
                 ))
             debug(self, 'VoiceML app {} updated.'.format(self.name))
             return application

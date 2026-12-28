@@ -10,6 +10,7 @@ from voiceml.exceptions import ApiError, AuthenticationError
 from voiceml.models import CreateCallRequest
 
 from odoo.addons.connect.models.settings import debug
+from odoo.addons.connect.system_parameters import get_system_param, set_system_param
 
 
 logger = logging.getLogger(__name__)
@@ -99,11 +100,10 @@ class Settings(models.Model):
         # is seeded to web.base.url by set_defaults. Read the parameter
         # directly: the settings record is transient and tests set the same
         # parameter through it.
-        params = self.env['ir.config_parameter'].sudo()
-        url = params.get_param('connect.api_url')
+        url = get_system_param(self.env, 'connect.api_url')
         if url:
             return url
-        return params.get_param('web.base.url') or ''
+        return get_system_param(self.env, 'web.base.url') or ''
 
     @api.model
     def _voicetel_api_host(self):
@@ -287,11 +287,15 @@ class Settings(models.Model):
             RecordingChannels="dual",
             RecordingStatusCallback=record_status_url,
             RecordingStatusCallbackEvent=["completed"],
-            StatusCallbackEvent=["initiated", "answered", "completed"],
+            # VoiceML can send "initiated" before this transaction commits,
+            # creating a second channel. Seed that state from the REST result.
+            StatusCallbackEvent=["answered", "completed"],
         ))
-        self.env["connect.channel"].sudo().create(
+        leg = self.env["connect.channel"].sudo().create(
             {
                 "sid": channel.sid,
+                "status": "initiated",
+                "to": to,
                 "technical_direction": "outbound-api",
                 "call_type": 'phone',
                 "caller_user": user.id,
@@ -301,6 +305,7 @@ class Settings(models.Model):
                 "caller": callerId,
             }
         )
+        self.env['connect.call'].sudo().process_call_event(leg)
 
     def get_voicetel_balance(self):
         """Fetch the current VoiceML account balance."""
@@ -354,7 +359,9 @@ class Settings(models.Model):
             self.with_context(
                 skip_protected_fields=True
             ).sudo().write(changed_fields)
-        if release.version_info[0] >= 17:
+        if release.version_info[0] >= 20:
+            self.env.transaction.invalidate_ormcache()
+        elif release.version_info[0] >= 17:
             self.env.registry.clear_cache()
         else:
             self.clear_caches()

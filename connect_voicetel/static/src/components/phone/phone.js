@@ -473,6 +473,13 @@ export class Phone extends Component {
         if (!self.state.isActive) {
             return
         }
+        if (!navigator.mediaDevices?.getUserMedia) {
+            this.state.isActive = false
+            this.notify('Microphone access is unavailable. Open Odoo over HTTPS in a WebRTC browser.', {
+                title: 'VoiceTel Phone', type: 'warning', sticky: true,
+            })
+            return
+        }
 
         const {
             sip_user,
@@ -499,7 +506,9 @@ export class Phone extends Component {
             display_name: sip_user,
             uri: `sip:${sip_user}@${phone_sip_proxy}`,
             password: sip_password,
-            contact_uri: `sip:${sip_user}@${phone_sip_proxy}`,
+            // The registrar uses the Contact transport to select WebRTC
+            // media (ICE and DTLS) for calls delivered over this WSS socket.
+            contact_uri: `sip:${sip_user}@${phone_sip_proxy};transport=ws`,
             register: true,
             stun_server: phone_stun_server,
             ...(this.phone_sip_auth_user_enabled && sip_auth_user ? { authorization_user: sip_auth_user } : {})
