@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Bird',
-    'version': '15.0.1.0.3',
+    'version': '15.0.1.0.4',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
@@ -12,6 +12,7 @@
     'currency': 'EUR',
     'summary': 'Send SMS and WhatsApp templates, track replies and call through Bird',
     'depends': ['connect'],
+    'post_load': 'post_load',
     'data': [
         'security/access_rules.xml',
         'views/menu.xml',

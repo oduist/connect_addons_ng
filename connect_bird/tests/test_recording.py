@@ -3,11 +3,22 @@ import base64
 from unittest.mock import patch
 
 from odoo.tests import tagged
+from odoo.tools import mute_logger
 
 from odoo.addons.connect_bird.models.call import BIRD_RECORDING_MAX_ATTEMPTS
 
 from .common import BirdTestCommon, BirdApiMock, FakeResponse, \
     patch_bird_request
+
+
+def listing(*items):
+    """Bird inventory from (recording id, stream state) pairs."""
+    return {
+        'media': [{'id': 'm-' + rec, 'state': state, 'audio_ms': 42000}
+                  for rec, state in items],
+        'recordings': [{'id': rec, 'leg_id': 'leg-1', 'media_id': 'm-' + rec}
+                       for rec, state in items],
+    }
 
 
 @tagged('at_install', '-post_install')
@@ -26,21 +37,23 @@ class TestBirdRecording(BirdTestCommon):
         })
 
     def _patch_download(self, content=b'AUDIO'):
+        def get(url, headers=None, **kwargs):
+            if url.endswith('/audio'):
+                self.assertEqual(headers['Authorization'], 'Bearer bk_eu1_testkey')
+                return FakeResponse(302, headers={
+                    'location': 'https://s3.example.com/fresh?sig=new'})
+            # The storage host must not get the access key.
+            self.assertFalse(headers)
+            return FakeResponse(200, content=content,
+                                headers={'content-type': 'audio/mpeg'})
+
         return patch(
-            'odoo.addons.connect_bird.models.recording.httpx.get',
-            return_value=FakeResponse(200, content=content))
+            'odoo.addons.connect_bird.models.recording.httpx.get', side_effect=get)
 
     def test_cron_fetches_and_stores_recording(self):
         mock = BirdApiMock({
-            ('GET', '/voice/calls/call-rec-1/recordings'): {
-                'data': [{
-                    'id': 'rec-1',
-                    'status': 'available',
-                    'duration': 42,
-                    'format': 'mp3',
-                    'url': 'https://s3.example.com/rec-1.mp3?sig=abc',
-                }],
-            },
+            ('GET', '/voice/calls/call-rec-1/recordings'):
+                listing(('rec-1', 'available')),
         })
         with patch_bird_request(mock), self._patch_download(b'AUDIO'):
             self.env['connect.recording']._cron_fetch_bird_recordings()
@@ -57,7 +70,7 @@ class TestBirdRecording(BirdTestCommon):
 
     def test_cron_retries_until_max_attempts(self):
         mock = BirdApiMock(
-            {('GET', '/voice/calls/call-rec-1/recordings'): {'data': []}})
+            {('GET', '/voice/calls/call-rec-1/recordings'): {'recordings': []}})
         with patch_bird_request(mock):
             self.env['connect.recording']._cron_fetch_bird_recordings()
             self.assertTrue(self.call.bird_recording_pending)
@@ -69,22 +82,14 @@ class TestBirdRecording(BirdTestCommon):
     def test_get_transcript_refreshes_presigned_url(self):
         recording = self.env['connect.recording'].sudo().create({
             'sid': 'rec-2',
-            'call_sid': 'call-rec-1',
+            'call_sid': 'leg-1',
             'call': self.call.id,
             'source': 'bird',
             'media_url': 'https://s3.example.com/expired',
         })
-        mock = BirdApiMock({
-            ('GET', '/voice/calls/call-rec-1/recordings'): {
-                'data': [{
-                    'id': 'rec-2',
-                    'url': 'https://s3.example.com/fresh?sig=new',
-                }],
-            },
-        })
         # No OpenAI key configured: core get_transcript exits with False
         # after the Bird override has refreshed the pre-signed URL.
-        with patch_bird_request(mock):
+        with self._patch_download():
             result = recording.get_transcript(fail_silently=True)
         self.assertIs(result, False)
         self.assertEqual(recording.media_url,
@@ -93,19 +98,56 @@ class TestBirdRecording(BirdTestCommon):
     def test_partial_recordings_retry_and_agent_access(self):
         agent = self._create_connect_user('bird_recording_agent')
         self.call.write({'direction': 'incoming', 'answered_user': agent.user.id})
-        items = [
-            {'id': 'rec-first', 'status': 'available',
-             'url': 'https://media.example.com/first'},
-            {'id': 'rec-later', 'status': 'processing'},
+        pages = [
+            listing(('rec-first', 'available'), ('rec-later', 'open')),
+            listing(('rec-first', 'available'), ('rec-later', 'available')),
         ]
-        mock = BirdApiMock(default={'data': items})
+        mock = BirdApiMock(default=lambda payload, params: pages.pop(0))
         with patch_bird_request(mock), self._patch_download() as download:
             self.env['connect.recording']._cron_fetch_bird_recordings()
             self.assertTrue(self.call.bird_recording_pending)
-            items[1].update(status='available', url='https://media.example.com/later')
             self.env['connect.recording']._cron_fetch_bird_recordings()
-        self.assertEqual(download.call_count, 2)
+        # Two requests for each recording, the first is not repeated.
+        self.assertEqual(download.call_count, 4)
         self.assertFalse(self.call.bird_recording_pending)
         records = self.env['connect.recording'].with_user(agent.user).search([
             ('call', '=', self.call.id)])
         self.assertEqual(set(records.mapped('sid')), {'rec-first', 'rec-later'})
+
+    def test_failed_recording_does_not_stop_other_calls(self):
+        other = self.call.copy({
+            'bird_call_id': 'call-rec-2', 'bird_recording_pending': True})
+
+        def broken(payload, params):
+            self.env.cr.execute('SELECT 1 / 0')
+
+        mock = BirdApiMock({
+            ('GET', '/voice/calls/call-rec-1/recordings'): broken,
+            ('GET', '/voice/calls/call-rec-2/recordings'):
+                listing(('rec-other', 'available')),
+        })
+        with patch_bird_request(mock), self._patch_download(), \
+                mute_logger('odoo.sql_db', 'odoo.addons.connect_bird.models.recording'):
+            self.env['connect.recording']._cron_fetch_bird_recordings()
+        self.assertEqual(self.call.bird_recording_attempts, 1)
+        self.assertTrue(self.call.bird_recording_pending)
+        self.assertFalse(other.bird_recording_pending)
+
+    def test_empty_download_is_retried(self):
+        mock = BirdApiMock(default=listing(('rec-empty', 'available')))
+        with patch_bird_request(mock), self._patch_download(b''):
+            self.env['connect.recording']._cron_fetch_bird_recordings()
+        self.assertTrue(self.call.bird_recording_pending)
+        self.assertFalse(self.env['connect.recording'].search(
+            [('sid', '=', 'rec-empty')]))
+
+    def test_shared_and_failed_streams(self):
+        data = listing(('rec-a', 'available'), ('rec-failed', 'failed'))
+        # The same stream heard on another leg.
+        data['recordings'].append(
+            {'id': 'rec-b', 'leg_id': 'leg-2', 'media_id': 'm-rec-a'})
+        with patch_bird_request(BirdApiMock(default=data)), self._patch_download():
+            self.env['connect.recording']._cron_fetch_bird_recordings()
+        self.assertEqual(self.env['connect.recording'].search(
+            [('call', '=', self.call.id)]).mapped('sid'), ['rec-a'])
+        self.assertFalse(self.call.bird_recording_pending)
