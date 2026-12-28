@@ -39,14 +39,11 @@ class Ticket(models.Model):
 
     @api.depends('partner_phone', 'partner_id.country_id', 'company_id.country_id')
     def _get_phone_normalized(self):
-        raw = self.env['connect.settings'].sudo().get_param('disable_phone_format')
         for rec in self:
             if rec.partner_phone:
-                phone = rec.partner_phone
-                if not raw:
-                    country = (rec.partner_id.country_id or rec.company_id.country_id
-                               or self.env.company.country_id)
-                    phone = format_number(self, phone, country.code)
+                country = (rec.partner_id.country_id or rec.company_id.country_id
+                           or self.env.company.country_id)
+                phone = format_number(self, rec.partner_phone, country.code)
                 rec.phone_normalized = '+{}'.format(strip_number(phone))
             else:
                 rec.phone_normalized = ''
