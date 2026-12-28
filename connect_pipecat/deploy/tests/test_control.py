@@ -18,6 +18,7 @@ from pipecat.frames.frames import (
     TTSAudioRawFrame,
     TTSStoppedFrame,
 )
+from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.filters.identity_filter import IdentityFilter
 from pipecat.processors.frame_processor import FrameProcessor
 from pipecat.services.llm_service import LLMService
@@ -89,7 +90,7 @@ async def test_delayed_cdr_and_no_transfer_replay():
         with patch.object(client._client, 'request', new_callable=AsyncMock) as send, \
                 patch('asyncio.sleep', new_callable=AsyncMock) as sleep:
             send.side_effect = [missing] * 8 + [ok]
-            assert await client.post_call_result('leg', 'Hello', '', transferred=True) == {'ok': True}
+            assert await client.post_call_result('leg', 'Hello', '') == {'ok': True}
             assert sleep.await_count == 8
             assert max(call.args[0] for call in sleep.await_args_list) == 30
             send.reset_mock()
@@ -99,6 +100,21 @@ async def test_delayed_cdr_and_no_transfer_replay():
             assert send.await_count == 1
             # Odoo itself waits up to 60 seconds for each FreeSWITCH command.
             assert send.await_args.kwargs['timeout'] > 180
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_call_result_survives_an_odoo_restart():
+    client = OdooClient('https://pbx.invalid', 'test')
+    ok = httpx.Response(200, request=httpx.Request('POST', 'https://pbx.invalid'), json={'ok': True})
+    try:
+        with patch.object(client._client, 'request', new_callable=AsyncMock) as send, \
+                patch('asyncio.sleep', new_callable=AsyncMock) as sleep:
+            # Ten minutes without Odoo. The transcript has no other copy.
+            send.side_effect = [httpx.ConnectError('refused')] * 25 + [ok]
+            assert await client.post_call_result('leg', 'Hello', '') == {'ok': True}
+            assert sum(call.args[0] for call in sleep.await_args_list) > 580
     finally:
         await client.close()
 
@@ -149,6 +165,20 @@ async def test_greeting_is_transcribed_once():
             patch.object(bot, '_summarize', new_callable=AsyncMock, return_value=''):
         await asyncio.wait_for(run_call(FakeWebSocket(), 'leg', 1, odoo), 30)
     assert odoo.post_call_result.await_args.args[1] == 'Agent: Hello there'
+
+
+@pytest.mark.asyncio
+async def test_anthropic_calls_one_tool_per_reply():
+    llm = bot._build_llm({'system_prompt': 'Help.', 'llm': {
+        'provider': 'anthropic', 'model': 'x', 'api_key': 'x'}})
+    # Pipecat drops all but the last tool call of an Anthropic reply.
+    with patch.object(llm, '_create_message_stream', autospec=True,
+                      side_effect=asyncio.CancelledError) as create, \
+            patch.object(FrameProcessor, 'push_frame', autospec=True), \
+            pytest.raises(asyncio.CancelledError):
+        await llm._process_context(LLMContext([{'role': 'user', 'content': 'Hello'}]))
+    assert create.call_args.args[-1]['tool_choice'] == {
+        'type': 'auto', 'disable_parallel_tool_use': True}
 
 
 @pytest.mark.asyncio
@@ -293,7 +323,6 @@ async def test_announcement_is_played_before_transfer(stop_closes_socket):
     assert sent_at_transfer[0] >= 32000
     odoo.hangup.assert_not_awaited()
     assert odoo.post_call_result.await_args.args[1] == 'Agent: Goodbye.'
-    assert odoo.post_call_result.await_args.kwargs['transferred']
 
 
 @pytest.mark.asyncio
@@ -423,3 +452,15 @@ async def test_summary_request_leaves_temperature_to_the_model():
     with patch.object(httpx.AsyncClient, 'post', new_callable=AsyncMock, return_value=reply) as post:
         assert await bot._summarize(config, 'Caller: Hello') == 'Done.'
     assert 'temperature' not in post.await_args.kwargs['json']
+
+
+@pytest.mark.asyncio
+async def test_anthropic_summary_leaves_room_for_thinking():
+    # Thinking is part of max_tokens. A small limit can leave no summary text.
+    reply = httpx.Response(
+        200, request=httpx.Request('POST', 'https://api.invalid'),
+        json={'content': [{'type': 'thinking', 'thinking': ''}, {'type': 'text', 'text': ' Done. '}]})
+    config = {'llm': {'provider': 'anthropic', 'model': 'claude-sonnet-5-5', 'api_key': 'x'}}
+    with patch.object(httpx.AsyncClient, 'post', new_callable=AsyncMock, return_value=reply) as post:
+        assert await bot._summarize(config, 'Caller: Hello') == 'Done.'
+    assert post.await_args.kwargs['json']['max_tokens'] >= 4096
