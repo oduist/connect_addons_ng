@@ -31,10 +31,33 @@ class SaleCall(models.Model):
             else:
                 super(SaleCall, rec)._get_ref()
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        calls = super().create(vals_list)
+        # The order can also come from a context default.
+        calls._check_sale_order_access(calls.sudo().sale_order)
+        return calls
+
     def write(self, vals):
         if 'sale_order' in vals:
+            order = self.env['sale.order'].browse(vals['sale_order'] or [])
+            if any(call.sale_order != order for call in self.sudo()):
+                self._check_sale_order_access(order)
             vals = dict(vals, sale_order_unlinked=not vals['sale_order'])
         return super().write(vals)
+
+    def _check_sale_order_access(self, orders):
+        # Not a constraint: Odoo 19 runs constraints as superuser. Call events
+        # also run as superuser, and their lookup already scopes the order.
+        if orders and not self.env.su:
+            orders.with_env(self.env).check_access('read')
+
+    def _mail_track(self, tracked_fields, initial_values):
+        # Odoo names the old order with the rights of the user who removed it.
+        # A Connect user may unlink an order they cannot read.
+        if initial_values.get('sale_order'):
+            initial_values = dict(initial_values, sale_order=initial_values['sale_order'].sudo())
+        return super()._mail_track(tracked_fields, initial_values)
 
     def _get_origin_sale_order(self):
         """Return the order a click-to-call started from, if this call may use it."""
@@ -85,7 +108,8 @@ class SaleCall(models.Model):
         if not self.sale_order:
             # Only a new order links back. On an existing order the call ID would
             # make a contact created from the form replace the caller.
-            context.update(connect_call_id=self.id, default_partner_id=self.partner.id)
+            context.update(connect_call_id=self.id, connect_sale_order_call_id=self.id,
+                           default_partner_id=self.partner.id)
             if self.sudo().routing_company_id:
                 orders = self._routed_business_model('sale.order')
                 context['allowed_company_ids'] = orders.env.companies.ids

@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Sale
 - **Technical:** `connect_sale`
-- **Version:** 19.0.1.0.7
+- **Version:** 19.0.1.0.8
 - **Depends:** `connect`, `sale`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -54,8 +54,10 @@ Links calls to sale orders.
 | `_match_call_records()` | Override: if the call has no order yet, links the order the click-to-call started from, or else the partner's open order from `get_order_by_partner()` |
 | `_get_origin_sale_order()` | Order a click-to-call started from, when the routing company allows it. It takes priority over the partner match, whatever its state |
 | `_get_ref()` | Override: returns `sale.order,<id>` if `sale_order` is set, else falls through to `super()` |
-| `create_sale_order_button()` | UI action: if not already linked, links (or creates via the target form) a sale order for the call's partner; opens the order form (existing or blank `New Sale Order` with `default_partner_id`/`connect_call_id` in context) |
+| `create_sale_order_button()` | UI action: if not already linked, links (or creates via the target form) a sale order for the call's partner; opens the order form (existing or blank `New Sale Order` with `default_partner_id`, `connect_call_id` and `connect_sale_order_call_id` in context) |
 | `unlink_sale_order()` | UI action: clear `sale_order` on this call |
+| `_check_sale_order_access()` | Called by `create()` and `write()`: a user can link only an order they can read. Superuser flows skip it |
+| `_mail_track()` | Override: names the previous order as superuser, so a user can unlink an order they cannot read |
 | `get_widget_fields()` | Override: adds `'sale_order'` to the active-calls widget field list |
 | `_get_registration_targets()` | Adds the linked order to the core registration targets, so the call log and, with **Register Summary**, the summary reach it and its contact once, even when the user saving the summary cannot read the order — no separate `summary` constrains (ADR-065) |
 
@@ -76,10 +78,10 @@ Odoo retries the event.
 **`create_sale_order_button()` behavior:** re-runs the same matching as a
 fallback (in case the call was answered before a matching order existed and one was
 created meanwhile), unless the order was unlinked, then opens the sale order form.
-For a new order only, `default_partner_id`, `connect_call_id` and, on a routed call,
+For a new order only, `default_partner_id`, `connect_call_id`, `connect_sale_order_call_id` and, on a routed call,
 its company travel in the action context. An existing order opens without them: core
 assigns any contact created with `connect_call_id` to the call. `sale.order.create()` reads
-`connect_call_id` from context to back-link the new order onto the call (see below)
+`connect_sale_order_call_id` from context to back-link the new order onto the call (see below)
 — this is how a brand-new order created through the button ends up linked, not a
 direct field write from the button itself.
 
@@ -104,7 +106,7 @@ Extends sale orders with call tracking, partner lookup, and phone display.
 |--------|-------------|
 | `_get_connect_calls_count()` | Group visible calls by linked record for this user |
 | `get_order_by_partner(partner)` | `@api.model` lookup: returns the most recent (`order='id desc'`, `limit=1`) order for `partner` whose `state` is `draft`, `sent`, or `sale` (i.e. still open — excludes `cancel` and, notably, does not special-case `done`/locked orders beyond the explicit whitelist). Runs with the caller's rights: sudo during call events, the user's own from the button |
-| `create()` | Override (`@api.model_create_multi`): if `connect_call_id` is present in context, back-links the first created order onto that call (`call.sale_order = recs[0]`) |
+| `create()` | Override (`@api.model_create_multi`): if `connect_sale_order_call_id` is present in context, back-links the first created order onto that call (`call.sale_order = recs[0]`). The shared `connect_call_id` does not link orders. A deleted, unreadable or already linked call is ignored |
 
 `get_order_by_partner` returns an empty recordset (not `False`) on no match,
 consistent with the ORM convention used across the other bridges' lookup helpers.
