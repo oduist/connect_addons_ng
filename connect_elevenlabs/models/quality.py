@@ -354,7 +354,7 @@ class AgentQuality(models.Model):
                 raise ValidationError('Provide a success condition.')
             else:
                 body.update(success_condition=self.test_success)
-        self.env['connect.settings']._elevenlabs_lock_receipts()
+        self.env['connect.settings']._elevenlabs_check_conflict(self)
         uid = client.request('create_agent_response_test_route', body=body)['id']
         self.env['connect.settings']._elevenlabs_owned('test', uid, add=True)
         self.required_tests = ', '.join(self._test_ids() + [uid])
