@@ -24,7 +24,9 @@ class Exten(models.Model):
     _description = 'Infobip Extension'
     _order = 'number'
 
-    name = fields.Char(compute='_get_name', search='_search_name', copy=False)
+    # Employees see all extensions, but may not read a colleague's connect.user.
+    name = fields.Char(
+        compute='_get_name', compute_sudo=True, search='_search_name', copy=False)
     number = fields.Char('Extension Number', required=True, copy=False)
     model = fields.Char('AppModel')
     model_friendly = fields.Char('Model', compute='_get_model_friendly', store=True, copy=False)
