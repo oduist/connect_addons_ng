@@ -1,6 +1,9 @@
 import logging
 
+from psycopg2.extensions import TransactionRollbackError
+
 from odoo import api, fields, models
+from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import debug
 
@@ -12,6 +15,8 @@ class ProjectCall(models.Model):
 
     task = fields.Many2one('project.task', ondelete='set null', tracking=True)
     project = fields.Many2one('project.project', ondelete='set null', tracking=True)
+    # Later call events must not restore a link that somebody removed.
+    project_unlinked = fields.Boolean(copy=False, readonly=True)
     ref = fields.Reference(selection_add=[
         ('project.task', 'Task'), ('project.project', 'Project')])
 
@@ -25,44 +30,83 @@ class ProjectCall(models.Model):
             else:
                 super(ProjectCall, rec)._get_ref()
 
+    @api.constrains('task', 'project', 'routing_company_id')
+    def _check_project_company(self):
+        for call in self:
+            # The user may edit the call without access to its routing company
+            # or to the linked record. Only company ids are compared here.
+            company = call.sudo().routing_company_id
+            if not company:
+                continue
+            for record in (call.sudo().task, call.sudo().project):
+                # Projects and tasks without a company are shared.
+                if (record.company_id | record.partner_id.company_id) - company:
+                    raise ValidationError('Select a record in the company that owns this call.')
+
     def _match_call_records(self):
         super()._match_call_records()
-        call = self
         try:
-            if not call.task and not call.project and call.partner:
-                task = self.env['project.task'].sudo().search(
-                    [('company_id', 'in', [False, self.env.company.id]),
-                     ('partner_id', '=', call.partner.id),
-                     ('stage_id.fold', '=', False)], order='id desc', limit=1)
-                if task:
-                    debug(self, 'Call {} assign task <{}> "{}"'.format(
-                        call.id, task.id, task.name))
-                    call.task = task
-                else:
-                    project = self.env['project.project'].sudo().search(
-                        [('company_id', 'in', [False, self.env.company.id]),
-                         ('partner_id', '=', call.partner.id)], order='id desc', limit=1)
-                    if project:
-                        debug(self, 'Call {} assign project <{}> "{}"'.format(
-                            call.id, project.id, project.name))
-                        call.project = project
+            # A failed query must not abort the transaction that logs the call.
+            with self.env.cr.savepoint():
+                self._match_project_records()
+        except TransactionRollbackError:
+            # Odoo retries the whole event in a fresh transaction.
+            raise
         except Exception:
             logger.exception('Project call matching error:')
 
+    def _match_project_records(self):
+        self.ensure_one()
+        if self.project_unlinked or self.task or self.project or not self.partner:
+            return
+        # Matching runs for webhook events, whose user has no project access.
+        tasks = self._routed_business_model('project.task').sudo()
+        company = tasks.env.company
+        domain = [
+            ('company_id', 'in', [False, company.id]),
+            ('partner_id', '=', self.partner.id),
+        ]
+        if self.sudo().routing_company_id:
+            domain.append(('partner_id.company_id', 'in', [False, company.id]))
+        task = tasks.search(domain + [
+            ('stage_id.fold', '=', False),
+            ('state', 'not in', ['1_done', '1_canceled']),
+        ], order='id desc', limit=1)
+        if task:
+            debug(self, 'Call {} assign task <{}> "{}"'.format(self.id, task.id, task.name))
+            self.task = task
+            return
+        project = tasks.env['project.project'].search(
+            domain, order='id desc', limit=1)
+        if project:
+            debug(self, 'Call {} assign project <{}> "{}"'.format(self.id, project.id, project.name))
+            self.project = project
+
     def write(self, vals):
         if vals.get('task'):
-            vals = dict(vals, project=False)
+            vals = dict(vals, project=False, project_unlinked=False)
         elif vals.get('project'):
-            vals = dict(vals, task=False)
+            vals = dict(vals, task=False, project_unlinked=False)
+        elif 'task' in vals or 'project' in vals:
+            vals = dict(vals, project_unlinked=True)
         return super().write(vals)
 
     def create_task_button(self):
         self.ensure_one()
-        context = {
-            'connect_call_id': self.id,
-            'default_partner_id': self.partner.id,
-            'default_name': 'Call from {}'.format(self.partner.name or self.caller),
-        }
+        outgoing = self.direction == 'outgoing'
+        party = self.partner.name or (self.called if outgoing else self.caller)
+        context = {}
+        if not self.task:
+            # Only a new task links back. On an existing task the call ID would
+            # make a contact created from the form replace the caller.
+            context.update({
+                'connect_call_id': self.id,
+                'default_partner_id': self.partner.id,
+                'default_name': 'Call {} {}'.format('to' if outgoing else 'from', party),
+            })
+            if self.sudo().routing_company_id:
+                tasks = self._routed_business_model('project.task')
+                context['allowed_company_ids'] = tasks.env.companies.ids
         return {
             'type': 'ir.actions.act_window',
             'res_model': 'project.task',
@@ -87,5 +131,7 @@ class ProjectCall(models.Model):
         targets = super()._get_registration_targets()
         record = self.task or self.project
         if record:
-            targets.append(record)
+            # Posting runs as superuser. Resolving the contact must not fail
+            # for a user who cannot read a task in a restricted project.
+            targets.append(record.sudo())
         return targets
