@@ -87,7 +87,8 @@ read.
   (reconnecting, transfer, input) are ignored. Updates never
   overwrite the pre-created `technical_direction` (originate legs).
 - A leg to a user's phone, and every leg of an inbound call, takes the contact
-  of the first leg. Its own caller can be our default number.
+  of the first leg. Its own caller can be our default number. If the caller was
+  saved as a contact after the first leg, the next phone that rings uses it.
 
 ### connect.call (extension)
 
