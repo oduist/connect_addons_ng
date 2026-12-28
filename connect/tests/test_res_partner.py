@@ -25,9 +25,12 @@ class TestResPartner(ConnectTestCommon):
         self.env['connect.settings'].set_param('number_search_operation', 'like')
         partners = self.env['res.partner']
         self.partner.phone = '+15557319042'
+        # Odoo searches phone numbers with raw SQL, which misses pending writes.
+        self.env.flush_all()
         self.assertFalse(partners.get_partner_by_number('7319'))
         self.assertEqual(partners.get_partner_by_number('5557319042'), self.partner)
         self.partner2.phone = '7319'
+        self.env.flush_all()
         self.assertEqual(partners.get_partner_by_number('7319'), self.partner2)
 
     def test_get_partner_by_number_not_found(self):
