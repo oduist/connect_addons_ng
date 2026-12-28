@@ -69,7 +69,10 @@ class ProjectCall(models.Model):
         if self.sudo().routing_company_id:
             domain.append(('partner_id.company_id', 'in', [False, company.id]))
         task = tasks.search(domain + [
-            ('stage_id.fold', '=', False),
+            # A project without stages has open tasks too. A private task has no
+            # stage either, but only its assignees may know about it.
+            '|', ('stage_id.fold', '=', False),
+            '&', ('stage_id', '=', False), ('project_id', '!=', False),
             ('is_closed', '=', False),
             ('has_template_ancestor', '=', False),
             ('has_project_template', '=', False),
@@ -96,7 +99,7 @@ class ProjectCall(models.Model):
     def create_task_button(self):
         self.ensure_one()
         outgoing = self.direction == 'outgoing'
-        party = self.partner.name or (self.called if outgoing else self.caller)
+        party = self.partner.name or (self.called if outgoing else self.caller) or self.env._('Unknown number')
         context = {}
         if not self.task:
             # Only a new task links back. On an existing task the call ID would

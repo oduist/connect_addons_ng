@@ -20,7 +20,8 @@
         <field name="arch" type="xml">
             <button name="create_partner_button" position="after">
                 <button string="Task" name="create_task_button" type="object"
-                        class="oe_stat_button" icon="fa-tasks"/>
+                        class="oe_stat_button" icon="fa-tasks"
+                        groups="project.group_project_user"/>
             </button>
             <notebook position="inside">
                 <page name="project" string="Project">
