@@ -74,6 +74,23 @@ class TestCallDashboard(ConnectTestCommon):
         self.assertFalse(only_recorded['current']['summary']['total'])
         self.assertEqual(only_recorded['current']['summary']['average'], 0)
 
+    def test_hidden_employees_do_not_take_leader_places(self):
+        supervisor = new_test_user(
+            self.env, login='leader_supervisor', groups='base.group_user,connect.group_reporting')
+        second = self.env['res.company'].create({'name': 'Hidden leaders company'})
+        company = self.env.company
+        for number in range(8):
+            hidden = self.env['res.users'].with_context(no_reset_password=True).create({
+                'name': 'Hidden %s' % number, 'login': 'hidden_leader_%s' % number,
+                'company_id': second.id, 'company_ids': [(6, 0, second.ids)]})
+            for _i in range(2):
+                self.at('2034-06-01 10:00:00', routing_company_id=company.id, caller_user=hidden.id)
+        self.at('2034-06-01 10:00:00', routing_company_id=company.id)
+        report = self.calls.with_user(supervisor).with_context(
+            allowed_company_ids=[company.id]).call_dashboard(
+                company_report=True, start='2034-06-01', end='2034-06-01')
+        self.assertEqual([row['name'] for row in report['employees']], [self.viewer.display_name])
+
     def test_invalid_queries(self):
         for values in ({'days': 2}, {'filters': {'domain': []}}, {'filters': {'status': 'fake'}},
                        {'filters': {'employee': [1]}}, {'scope': 'unknown'},
