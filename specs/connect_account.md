@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Account
 - **Technical:** `connect_account`
-- **Version:** 19.0.1.0.5
+- **Version:** 19.0.1.0.6
 - **Depends:** `connect`, `account`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -57,10 +57,11 @@ Links calls to invoices.
 | Method | Description |
 |--------|-------------|
 | `_match_call_records()` | Override: if the call has no invoice yet, links the invoice the click-to-call started from, or else the partner's open customer invoice from `get_invoice_by_partner()` |
-| `write()` | Override: maintains `invoice_unlinked`. Changing the call's contact to one of another customer (commercial entity) clears the invoice without blocking automatic linking |
+| `create()`, `write()` | Override: a user can link only an invoice they can read in their active companies. This is not a constraint because Odoo 19 runs constraints as superuser |
+| `write()` | Override: maintains `invoice_unlinked`. Clearing the call's contact or changing it to one of another customer (commercial entity) clears the invoice without blocking automatic linking |
 | `_mail_track()` | Override: names the previous invoice with elevated rights, so a Connect user without invoice access can unlink it |
 | `_get_origin_invoice()` | Invoice a click-to-call started from, when it is an open customer invoice of the call's partner and the routing company allows it |
-| `_check_invoice()`, `_check_invoice_company()` | Constraints: accept only an open customer invoice of the call's partner, in the routing company or, without one, in the user's active companies |
+| `_check_invoice()`, `_check_invoice_company()` | Constraints: accept only an open customer invoice of the call's partner, in the routing company if there is one |
 | `_get_ref()` | Override: returns `account.move,<id>` if `invoice` is set, else falls through to `super()` |
 | `unlink_invoice()` | UI action: clear `invoice` on this call |
 | `get_widget_fields()` | Override: adds `'invoice'` to the active-calls widget field list |

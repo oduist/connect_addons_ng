@@ -12,9 +12,9 @@ module and adds a single access rule of its own.
 | **Connect Webhook** | `connect.group_webhook` | Identity used by the public webhook controllers that ingest provider events |
 
 The invoice link (`connect.call.invoice`) is a field on `connect.call`, so it
-inherits the call's own access rules. A user can link only an invoice they can read,
-and a call routed to a company accepts only that company's invoices. The **Calls**
-fields on invoices are visible to Connect users only.
+inherits the call's own access rules. A user can link only an invoice they can read
+in their active companies, and a call routed to a company accepts only that company's
+invoices. The **Calls** fields on invoices are visible to Connect users only.
 
 ## Webhook access grant
 
