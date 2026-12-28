@@ -62,6 +62,7 @@ class CallFlow(models.Model):
             user for user in self.ring_users
             if user.eightx8_phone_enabled and user.eightx8_phone_number]
 
+    @api.private
     def render(self, request=None, params=None):
         self.ensure_one()
         request = dict(request or {})
@@ -123,13 +124,19 @@ class CallFlow(models.Model):
             digits = request.get('dtmf')
         return str(digits).strip() if digits else ''
 
+    @api.private
     @api.model
     def gather_action(self, flow_id, request, attempt=None):
         """Continue after the menu prompt: route the choice, replay the
         menu on a wrong input, ring the users when nothing was entered."""
         # The webhook user may not read the destination records the
         # choices point at (connect.user in particular).
-        callflow = self.sudo().browse(flow_id)
+        callflow = self.sudo().browse(flow_id).exists()
+        if not callflow:
+            flow = Callflow('callflow:{}:end'.format(flow_id))
+            flow.say('Sorry, I could not connect your call. Goodbye!')
+            flow.hangup()
+            return flow
         if attempt is None:
             parts = (request.get('clientActionId') or '').split(':')
             attempt = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else 0
@@ -152,6 +159,7 @@ class CallFlow(models.Model):
         debug(self, pretty_json(flow))
         return flow
 
+    @api.private
     @api.model
     def ring_action(self, flow_id, request, index):
         """The bridged leg to ring user ``index`` ended: hang up when it was

@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 import ast
 import logging
+import re
 import uuid
 
 from markupsafe import Markup
+from psycopg2.extensions import TransactionRollbackError
 
 from odoo import models, api, SUPERUSER_ID
 from odoo.exceptions import ValidationError
@@ -15,6 +17,11 @@ from .utils import format_eightx8_debug_payload, to_e164
 logger = logging.getLogger(__name__)
 
 FAILED_STATUSES = ['rejected', 'undelivered', 'failed']
+# Receipts can arrive out of order. A status never moves back.
+STATUS_RANK = {
+    'queued': 1, 'sent': 2, 'delivered': 3, 'undelivered': 3, 'rejected': 3,
+    'failed': 3, 'read': 4,
+}
 
 
 class ConnectMessage(models.Model):
@@ -28,31 +35,36 @@ class ConnectMessage(models.Model):
     # -- inbound -----------------------------------------------------------
 
     @api.model
+    def _eightx8_address(self, value):
+        """E.164, except for a sender name such as MyBank."""
+        value = str(value or '').strip()
+        return value if re.search(r'[^\W\d_]', value) else to_e164(value)
+
+    @api.model
     def _eightx8_inbound_values(self, payload):
         return {
             'message_sid': payload.get('umid'),
-            'from_number': to_e164(payload.get('source')),
-            'to_number': to_e164(payload.get('destination')),
+            'from_number': self._eightx8_address(payload.get('source')),
+            'to_number': self._eightx8_address(payload.get('destination')),
             'body': payload.get('body') or '',
             'num_media': 0,
             'message_type': 'sms',
             'status': 'received',
         }
 
+    @api.private
     @api.model
     def eightx8_receive(self, event):
         """Process an 8x8 SMS webhook (inbound message or delivery receipt)."""
-        try:
-            event_type = event.get('eventType') or ''
-            payload = event.get('payload') or {}
-            debug(self, 'On SMS webhook {}: {}'.format(
-                event_type, format_eightx8_debug_payload(payload)))
-            if event_type == 'inbound_message_received':
-                self._eightx8_receive_inbound(payload)
-            elif event_type == 'outbound_message_status_changed':
-                self._eightx8_receive_status(payload)
-        except Exception as e:
-            logger.exception('Error handling incoming 8x8 message: %s', e)
+        # Let errors through: 8x8 sends the event again after a 4xx or 5xx.
+        event_type = event.get('eventType') or ''
+        payload = event.get('payload') or {}
+        debug(self, 'On SMS webhook {}: {}'.format(
+            event_type, format_eightx8_debug_payload(payload)))
+        if event_type == 'inbound_message_received':
+            self._eightx8_receive_inbound(payload)
+        elif event_type == 'outbound_message_status_changed':
+            self._eightx8_receive_status(payload)
         return ''
 
     @api.model
@@ -74,7 +86,8 @@ class ConnectMessage(models.Model):
         ], order='create_date desc', limit=1)
         target_msg = last_message
         valid_target = False
-        if target_msg and target_msg.res_model and target_msg.res_id:
+        if (target_msg and target_msg.res_id
+                and target_msg.res_model in self.env):
             target_rec = self.env[target_msg.res_model].sudo().browse(
                 target_msg.res_id)
             if target_rec.exists():
@@ -83,12 +96,10 @@ class ConnectMessage(models.Model):
                     'res_id': target_msg.res_id,
                 })
                 valid_target = True
-            else:
-                target_msg = False
         message = self.env['connect.message'].sudo().create(values)
-        if not target_msg:
+        if not valid_target:
+            # The last message may have been sent without a document.
             target_msg = message
-            valid_target = True
             # Admin-only configuration read on behalf of the webhook user.
             config = self.env['connect.8x8.message_configuration'].sudo().search(
                 [('number.phone_number', '=', to_number)], limit=1)
@@ -103,19 +114,25 @@ class ConnectMessage(models.Model):
                                  config.default_values, e)
             if dest_model in self.env:
                 try:
-                    new_rec = self.env[dest_model].with_context(
-                        mail_create_nosubscribe=True
-                    ).sudo().create_record_from_message(
-                        message, default_values=defaults)
-                    target_msg.write({
-                        'res_model': dest_model, 'res_id': new_rec.id})
+                    with self.env.cr.savepoint():
+                        new_rec = self.env[dest_model].with_context(
+                            mail_create_nosubscribe=True
+                        ).sudo().create_record_from_message(
+                            message, default_values=defaults)
+                        links = {'res_model': dest_model, 'res_id': new_rec.id}
+                        if dest_model == 'res.partner' and not partner:
+                            links['partner'] = new_rec.id
+                        message.write(links)
+                    partner = partner or message.partner
+                except TransactionRollbackError:
+                    raise
                 except Exception as e:
                     logger.warning(
                         'create_record_from_message failed for %s: %s',
                         dest_model, e)
             else:
                 logger.warning('Destination model %s not found', dest_model)
-        if valid_target and target_msg and target_msg.res_model and target_msg.res_id:
+        if target_msg.res_model and target_msg.res_id:
             obj = self.env[target_msg.res_model].with_user(
                 SUPERUSER_ID).browse(target_msg.res_id)
             if obj.exists() and hasattr(obj, 'message_post'):
@@ -133,9 +150,16 @@ class ConnectMessage(models.Model):
                 }
                 if partner:
                     kwargs['author_id'] = partner.id
-                chatter = obj.with_context(
-                    mail_create_nosubscribe=True).message_post(**kwargs)
-                chatter.connect_message = message
+                try:
+                    # A failed post must not lose the received message.
+                    with self.env.cr.savepoint():
+                        chatter = obj.with_context(
+                            mail_create_nosubscribe=True).message_post(**kwargs)
+                        chatter.connect_message = message
+                except TransactionRollbackError:
+                    raise
+                except Exception:
+                    logger.exception('Cannot post 8x8 message %s:', message.id)
                 self.env['connect.settings'].connect_reload_view(
                     target_msg.res_model)
         return message
@@ -152,7 +176,10 @@ class ConnectMessage(models.Model):
                 [('message_sid', '=', payload['clientMessageId'])], limit=1)
         if not message or not state:
             return False
-        vals = {'status': state}
+        if STATUS_RANK.get(state, 1) < STATUS_RANK.get(message.status, 0):
+            return message
+        vals = {'status': state, 'has_error': False,
+                'error_code': False, 'error_message': False}
         if state in FAILED_STATUSES:
             vals.update({
                 'has_error': True,
@@ -241,6 +268,7 @@ class ConnectMessage(models.Model):
             'Set a default SMS sender in the 8x8 settings or an outgoing '
             'caller ID first!')
 
+    @api.private
     def eightx8_client_send(self, recipient, sender, body, client_message_id):
         settings = self.env['connect.settings']
         payload = {
@@ -261,7 +289,7 @@ class ConnectMessage(models.Model):
             raise ValidationError('Unable to send the message: {}'.format(e))
         if not response.get('umid'):
             raise ValidationError('The 8x8 API did not return a message ID.')
-        logger.info('Message to %s is queued at 8x8.', recipient)
+        logger.info('Message %s is queued at 8x8.', response['umid'])
         return response
 
     def action_retry(self):
