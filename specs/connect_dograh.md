@@ -47,7 +47,8 @@ Methods:
   recording would contain the caller only. The agent's own recording uses the same
   name, because the webhook drops a second `<uuid>.wav` as a duplicate when the
   caller stopped an earlier recording. Archived agents skip the webhook.
-  A disabled agent, malformed reply or failed run returns a 486 dialplan.
+  A disabled agent, malformed reply or failed run hangs up with `USER_BUSY`,
+  which also reaches web phones. An unanswered call is then logged as busy.
 
 ### connect.freeswitch.exten (inherit)
 
