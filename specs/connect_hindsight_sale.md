@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Hindsight — Sale & Payment Behavior
 - **Technical:** `connect_hindsight_sale`
-- **Version:** 18.0.1.0.5
+- **Version:** 18.0.1.0.6
 - **Depends:** `connect_hindsight`, `sale`, `account`
 - **Python deps:** none
 - **Application:** False
@@ -55,6 +55,7 @@ Tracked scalars: `amount_total`, `amount_untaxed`, `currency_id`, `date_order`,
 
 - **`create`** → `created` event (`domain=sale`), text summarizing product lines,
   `data={amount_total, currency, lines}`, `dedup_key=sale.order-<id>@created`. An order created in `sale` also emits "confirmed".
+  Event texts name a line's unit when it differs from the product's own, because the gateway sends only the text.
 - **`write`** — snapshots tracked scalars/lines **before** `super().write()`,
   then:
   - `state` becomes `sale` → `lifecycle` "confirmed"; becomes `cancel` → "cancelled";
