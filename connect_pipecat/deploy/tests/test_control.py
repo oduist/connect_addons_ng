@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
+from deepgram.listen.v1.client import AsyncV1Client
 from loguru import logger as pipecat_logger
 from pipecat.frames.frames import (
     FunctionCallFromLLM,
@@ -296,6 +297,32 @@ def test_deepgram_receives_published_language_codes(code, expected):
         'provider': 'deepgram', 'model': 'nova-3-general', 'api_key': 'x',
     }})
     assert stt._build_connect_kwargs()['language'] == expected
+
+
+@pytest.mark.asyncio
+async def test_deepgram_waits_between_failed_connections():
+    attempts = []
+
+    class Rejected:
+        async def __aenter__(self):
+            attempts.append(1)
+            await asyncio.sleep(0)
+            raise RuntimeError('401')
+
+        async def __aexit__(self, *args):
+            pass
+
+    with patch.object(AsyncV1Client, 'connect', autospec=True, side_effect=lambda *a, **kw: Rejected()):
+        stt = bot._build_stt({'language': 'en-US', 'stt': {
+            'provider': 'deepgram', 'model': 'nova-3-general', 'api_key': 'x',
+        }})
+        task = asyncio.create_task(stt._connection_handler())
+        await asyncio.sleep(0.1)
+        assert len(attempts) == 1
+        await asyncio.sleep(bot.DEEPGRAM_RETRY_DELAY)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert len(attempts) == 2
 
 
 def test_openai_speech_uses_its_native_sample_rate():
