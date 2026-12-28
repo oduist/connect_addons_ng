@@ -2,7 +2,7 @@
 
 {
     'name': 'Oduist Connect ElevenLabs Helpdesk',
-    'version': '15.0.1.1.0',
+    'version': '15.0.1.1.1',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
@@ -26,5 +26,6 @@
     'installable': True,
     'application': False,
     'auto_install': False,
+    'post_load': 'post_load',
     'images': ['static/description/banner.png'],
 }

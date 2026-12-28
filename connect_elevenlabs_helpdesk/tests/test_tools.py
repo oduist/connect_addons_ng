@@ -1,5 +1,6 @@
 import json
 
+from odoo.addons.connect import compat
 from odoo.tests import HttpCase, tagged
 
 
@@ -50,6 +51,46 @@ class TestHelpdeskTools(HttpCase):
         result = self._post('fetch_ticket', ticket_id=ticket.id).json()
         self.assertEqual(result['ticket_id'], ticket.id)
         self.assertEqual(self._post('search_tickets').json()['tickets'], [])
+
+    def test_withheld_caller_leaves_the_ticket_phone_empty(self):
+        for caller in ('anonymous', '+266696687'):
+            self.call.write({'partner': False, 'caller': caller, 'direction': 'incoming'})
+            created = self._post('create_ticket', subject='Withheld number').json()
+            ticket = self.env['helpdesk.ticket'].browse(created['ticket_id'])
+            self.assertFalse(ticket.partner_phone)
+            compat.invalidate_recordset(self.call)
+            self.assertEqual(self.call.ticket, ticket)
+
+    def test_employee_can_create_a_ticket(self):
+        self.call.write({'partner': False, 'direction': 'internal',
+                         'caller': '+41215121140', 'called': '+41215121199'})
+        # Initiation supplies the employee's contact, which is not on the call.
+        created = self._post('create_ticket', subject='Internal request', partner_id=self.partner.id).json()
+        ticket = self.env['helpdesk.ticket'].browse(created['ticket_id'])
+        self.assertEqual(ticket.partner_phone, '+41215121140')
+        self.assertFalse(ticket.partner_id)
+        self.assertEqual(self._post('search_tickets', partner_id=self.partner.id).json()['tickets'], [])
+
+    def test_text_is_plain(self):
+        text = 'Pressure < 2 bar\nand <b>falling</b>'
+        ticket_id = self._post('create_ticket', subject=None, description=text).json()['ticket_id']
+        ticket = self.env['helpdesk.ticket'].browse(ticket_id)
+        self.assertEqual(ticket.name, 'Ticket from phone call')
+        self.assertNotIn('<b>', ticket.description)
+        self.assertEqual(self._post('fetch_ticket', ticket_id=ticket_id).json()['description'], text)
+        listed = self._post('search_tickets', only_open=None).json()['tickets']
+        self.assertEqual(listed[0]['description'], text)
+        updated = self._post('update_ticket', ticket_id=ticket_id, description='Now < 1 bar').json()
+        self.assertEqual(updated['ticket_id'], ticket_id)
+        self.assertEqual(self._post('ticket_activity', ticket_id=ticket_id, note=text).json()['ticket_id'], ticket_id)
+        self.env['base'].flush()
+        self.env['base'].invalidate_cache()
+        self.assertIn('Now &lt; 1 bar', ticket.description)
+        self.assertIn('&lt;b&gt;falling', ticket.message_ids[0].body)
+        numeric = self._post('create_ticket', subject=404, description=5).json()
+        self.assertEqual(numeric['ticket_name'], '404')
+        for values in ({'subject': ['x']}, {'team_name': {'x': 1}}, {'description': True}):
+            self.assertEqual(self._post('create_ticket', **values).status_code, 400)
 
     def test_new_ticket_uses_company_of_the_verified_call(self):
         company = self.env['res.company'].create({'name': 'Phone ticket company'})
