@@ -86,20 +86,25 @@ class Lead(models.Model):
 
     def _merge_dependences(self, opportunities):
         super()._merge_dependences(opportunities)
-        # sudo: the merge deletes the other leads, so calls of every user must
-        # move. A routed call stays out of a lead of another company.
-        calls = self.env['connect.call'].sudo().search([('lead', 'in', opportunities.ids)])
-        for call in calls:
-            try:
-                call._check_routed_document(self)
-            except ValidationError:
-                continue
-            call.lead = self
         # sudo: messages of every user must move too, or later replies and
         # delivery reports would look for a deleted lead.
         self.env['connect.message'].sudo().search([
             ('res_model', '=', self._name), ('res_id', 'in', opportunities.ids),
         ]).write({'res_id': self.id})
+
+    def _merge_opportunity(self, *args, **kwargs):
+        # sudo: the merge deletes the other leads, so calls of every user must move.
+        calls = self.env['connect.call'].sudo().search([('lead', 'in', self.ids)])
+        merged = super()._merge_opportunity(*args, **kwargs)
+        # The merged lead can take its company from a deleted one, so check
+        # only now. A routed call stays out of a lead of another company.
+        for call in calls.filtered(lambda rec: rec.lead != merged):
+            try:
+                call._check_routed_document(merged)
+            except ValidationError:
+                continue
+            call.lead = merged
+        return merged
 
     @api.depends('phone', 'mobile', 'country_id', 'partner_id.country_id', 'company_id.country_id')
     def _get_phone_normalized(self):
@@ -147,7 +152,7 @@ class Lead(models.Model):
                            ('partner_id', '=', False), ('partner_id.company_id', 'in', [False, self.env.company.id])])
         found = self.search(domain, order='id desc')
         if len(found) > 1:
-            logger.warning('[CONNECT_CRM] MULTIPLE LEADS FOUND BY NUMBER %s', number)
+            logger.warning('[CONNECT_CRM] SEVERAL LEADS SHARE A NUMBER: %s', found.ids)
         debug(self, 'Number {} belongs to leads: {}'.format(
             number, found.mapped('id'),
         ))
