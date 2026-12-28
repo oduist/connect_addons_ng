@@ -4,6 +4,7 @@ from datetime import timedelta
 from tempfile import SpooledTemporaryFile
 
 from psycopg2 import DatabaseError
+from psycopg2.extensions import TransactionRollbackError
 
 from odoo import api, fields, models, release
 from odoo.exceptions import ValidationError
@@ -200,6 +201,13 @@ class Recording(models.Model):
             # A webhook can update the call during the summary request. The conflict must not
             # discard a transcript that is already paid for.
             self.env.cr.commit()
+            try:
+                self._scribe_summary(openai_api_key, summary_prompt)
+                self.env.cr.flush()
+                return
+            except TransactionRollbackError:
+                # The queue no longer selects this recording. Repeat the summary here once.
+                self.env.cr.rollback()
         self._scribe_summary(openai_api_key, summary_prompt)
 
     def action_recover_scribe(self):

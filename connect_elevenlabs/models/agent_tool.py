@@ -199,7 +199,7 @@ class ElevenlabsAgentTool(models.Model):
                     raise ValidationError('The linked tool no longer matches this Odoo endpoint.')
             client.request('update_tool_route', {'tool_id': self.tool_id}, body=body)
         else:
-            settings._elevenlabs_lock_receipts()
+            settings._elevenlabs_check_conflict(self)
             response = client.request('add_tool_route', body=body)
             self.tool_id = response['id']
             settings._elevenlabs_owned('tool', self.tool_id, add=True)
@@ -242,7 +242,7 @@ class ElevenlabsAgentTool(models.Model):
             raise ValidationError('This tool was not created by this database.')
         if self._tool_dependencies() or self.env['connect.elevenlabs_agent'].search_count([('tools', 'in', self.ids)]):
             raise ValidationError('Remove agent references before deleting the tool.')
-        settings._elevenlabs_lock_receipts()
+        settings._elevenlabs_check_conflict(self)
         settings._elevenlabs_api().request('delete_tool_route', {'tool_id': self.tool_id})
         settings._elevenlabs_owned('tool', self.tool_id, remove=True)
         return self.action_unlink_remote()
