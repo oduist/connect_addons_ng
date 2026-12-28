@@ -7,7 +7,12 @@ import httpx
 from fastapi import WebSocket
 
 from pipecat.audio.vad.silero import SileroVADAnalyzer
-from pipecat.frames.frames import EndFrame, LLMRunFrame, TTSSpeakFrame
+from pipecat.frames.frames import (
+    EndFrame,
+    FunctionCallResultProperties,
+    LLMRunFrame,
+    TTSSpeakFrame,
+)
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
@@ -75,6 +80,17 @@ def _language(code: str) -> Language:
         return Language.EN
 
 
+# Regional codes that Deepgram publishes for both Nova-2 and Nova-3. The other
+# agent languages have only a base code in at least one of them.
+DEEPGRAM_REGIONAL = (
+    'da-DK', 'en-GB', 'en-US', 'nl-BE', 'pt-BR', 'pt-PT', 'sv-SE', 'zh-CN',
+)
+
+
+def _deepgram_language(code: str) -> Language:
+    return _language(code if code in DEEPGRAM_REGIONAL else code.split('-')[0])
+
+
 def _build_stt(config: dict[str, Any]):
     item = config['stt']
     language = _language(config['language'])
@@ -89,7 +105,7 @@ def _build_stt(config: dict[str, Any]):
         return DeepgramSTTService(
             api_key=item['api_key'], sample_rate=16000,
             settings=DeepgramSTTService.Settings(
-                model=item['model'], language=language,
+                model=item['model'], language=_deepgram_language(config['language']),
                 smart_format=False, endpointing=300,
                 utterance_end_ms=1000,
             ),
@@ -125,8 +141,10 @@ def _build_tts(config: dict[str, Any]):
     item = config['tts']
     language = _language(config['language'])
     if item['provider'] == 'openai':
+        # OpenAI always returns 24 kHz PCM. Without an explicit rate Pipecat
+        # labels it with the 16 kHz pipeline rate and it plays slowly.
         return OpenAITTSService(
-            api_key=item['api_key'],
+            api_key=item['api_key'], sample_rate=24000,
             settings=OpenAITTSService.Settings(
                 model=item['model'], voice=item['voice'], language=language,
             ),
@@ -184,7 +202,6 @@ async def _summarize(config: dict[str, Any], transcript: str) -> str:
                 json={
                     'model': item['model'],
                     'messages': [{'role': 'user', 'content': prompt}],
-                    'temperature': 0.2,
                 },
             )
             response.raise_for_status()
@@ -238,7 +255,7 @@ async def _run_session(websocket: WebSocket, state: CallState):
             audio_in_sample_rate=16000,
             audio_out_sample_rate=24000,
             audio_out_channels=1,
-            audio_out_end_silence_secs=0,
+            audio_out_end_silence_secs=1,
             serializer=serializer,
             session_timeout=config.get('max_duration') or 1800,
             fixed_audio_packet_size=640,
@@ -271,10 +288,10 @@ async def _run_session(websocket: WebSocket, state: CallState):
 
     async def end_call(params: FunctionCallParams):
         """End the call after the caller and agent have finished talking."""
-        if not await state.hangup_unless_transferred():
-            await params.result_callback({'ok': False, 'error': 'hangup_failed'})
-            return
-        await params.result_callback({'ok': True})
+        await params.result_callback(
+            {'ok': True}, properties=FunctionCallResultProperties(run_llm=False))
+        # The end frame follows queued speech, and the serializer hangs up when
+        # it arrives. Hanging up here would cut off the agent's last words.
         await params.pipeline_worker.queue_frames([EndFrame()])
 
     tools = [end_call]
@@ -304,7 +321,7 @@ async def _run_session(websocket: WebSocket, state: CallState):
     async def on_client_connected(_transport, _client):
         greeting = (config.get('greeting') or '').strip()
         if greeting:
-            context.add_message({'role': 'assistant', 'content': greeting})
+            # Pipecat adds the spoken text to the context itself.
             await worker.queue_frames([TTSSpeakFrame(greeting)])
         else:
             context.add_message({

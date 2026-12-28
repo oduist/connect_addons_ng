@@ -71,7 +71,7 @@ class PipecatAgent(models.Model):
         service_token = settings.get_param('pipecat_service_token') or ''
         if not ws_url or not service_token:
             return ''
-        number = exten.number if exten else self.exten_number or str(self.id)
+        number = exten._dialed_number(params) if exten else self.exten_number or str(self.id)
         recording_url = settings.get_recording_webhook_url()
         return self.env['connect.freeswitch.template'].render(
             'dialplan_pipecat_agent', {
