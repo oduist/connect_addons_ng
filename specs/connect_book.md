@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Book
 - **Technical:** `connect_book`
-- **Version:** 19.0.1.0.6
+- **Version:** 19.0.1.0.7
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **Auto-install:** False
@@ -131,7 +131,7 @@ readable to more people because nobody classified it.
 The renderer emits `<a href="…md" target="_blank" rel="noreferrer noopener">`
 for a cross-page link. `_rewrite_internal_links` resolves it against the current
 page's directory and replaces it with `<a href="#" data-book-page="<module>/<path>">`.
-A target that normalises outside `docs/` becomes an inert `<a href="#">`.
+A target that normalises outside `docs/` becomes an inert `<a href="#">`; the viewer cancels its click.
 External links are untouched.
 
 ### 2. markdown.py — `md_to_html(text)`
@@ -143,7 +143,9 @@ link schemes (anything else becomes `#`).
 Covers: headings (with `id` slugs), paragraphs, nested ordered/unordered lists,
 fenced code (including a coloured `diff` lexer), blockquotes, tables, horizontal
 rules, inline bold/italic/code/link/image, `<kbd>` and backslash escapes.
-A fence closes at a marker of at least its opening length.
+A fence closes at a marker of at least its opening length. Emphasis markers must
+touch their text, so `2 * 3` and `*43 or *44` stay literal. Inside a paragraph
+only number 1 starts an ordered list.
 
 **Lists carry blocks.** A list item owns its wrapped continuation lines, a
 nested list, an indented code block, a further paragraph — the lines are
@@ -199,7 +201,7 @@ when the user selects Documentation in the product card.
 
 The viewer joins the user guide with the admin guide for Connect
 administrators only. A valid router `book_page` and optional `book_section`
-open directly. Otherwise show Connect Alchemy, including a resume action
+open directly and stay in the URL after mounting. Otherwise show Connect Alchemy, including a resume action
 for a still-authorized last page in local storage keyed by database and
 user. The grid button clears the page and section from the router.
 
@@ -228,7 +230,8 @@ after a selection. The index spans only authorized responses, never issues netwo
 or enters browser storage. `selectPage` ignores an
 unknown id, so a cross-reference to a page this book does not hold leaves the
 reader where they are rather than blanking the pane. `onContentClick` is
-delegated on the content pane and acts only on `[data-book-page]`.
+delegated on the content pane. It opens `[data-book-page]` links and cancels
+every other `#` link.
 
 ---
 
@@ -272,7 +275,7 @@ short tag is used: `fr_BE` reads `docs/i18n/fr/`.
 | `test_book.py` | Language normalisation and traversal rejection; nav parsing (flat, sectioned, prefixed, stop-at-next-key, escaping paths); translation-first reads, front-matter strip, size guard, render-failure isolation; link rewriting; the two group checks; the assembled page shape |
 | `test_markdown.py` | The Markdown subset, escaping and URL-scheme neutralisation, list-kind switching, and the admonition/tab constructs |
 
-Run `node --test connect_book/tests/*.mjs` for navigation and search.
+Run `node --test connect_book/tests/*.mjs` for navigation, search and the viewer.
 
 The read path is exercised against a temporary module directory, with
 `get_module_path` patched to point at it.

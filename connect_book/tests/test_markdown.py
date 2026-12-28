@@ -199,3 +199,24 @@ class TestMarkdown(BaseCase):
         html = md_to_html('```yaml title="a.yml"\nx: 1\n```\nAfter\n')
         self.assertIn('class="language-yaml">x: 1</code>', html)
         self.assertIn("<p>After</p>", html)
+
+    def test_detached_asterisks_are_not_emphasis(self):
+        for text in ("Dial *43 or *44 now.", "Dial *43/*44 now.", "2 * 3 * 4"):
+            self.assertEqual(md_to_html(text), "<p>%s</p>" % text)
+        self.assertEqual(md_to_html("a *b*, *c d*."), "<p>a <em>b</em>, <em>c d</em>.</p>")
+
+    def test_italic_inside_bold(self):
+        self.assertIn("<strong>a <em>b</em> c</strong>", md_to_html("**a *b* c**"))
+        self.assertIn("<strong><em>a</em></strong>", md_to_html("***a***"))
+        self.assertIn("<em>a <strong>b</strong> c</em>", md_to_html("*a **b** c*"))
+
+    def test_wrapped_number_does_not_start_a_list(self):
+        self.assertEqual(md_to_html("Released in\n2026. Next."), "<p>Released in 2026. Next.</p>")
+        self.assertIn("<ol><li>one</li></ol>", md_to_html("Steps:\n1. one"))
+
+    def test_code_in_a_list_keeps_blank_lines(self):
+        self.assertIn("x\n\n\ny</code>", md_to_html("- a\n\n  ```\n  x\n\n\n  y\n  ```\n"))
+
+    def test_link_target_with_parentheses(self):
+        self.assertIn('href="https://example.org/SIP_(protocol)"',
+                      md_to_html("[a](https://example.org/SIP_(protocol))"))
