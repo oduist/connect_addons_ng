@@ -137,7 +137,9 @@ account_id_credential_field="account_id")`. Config credentials:
   `supports_transfers()` → False (v1).
 - `serializers.py` — `FreeswitchFrameSerializer`: binary L16 both ways
   (stream-resampled), `{"type": "killAudio"}` on interruption, hangup
-  strategy on EndFrame/CancelFrame.
+  strategy on EndFrame/CancelFrame. A normal end waits 0.5 seconds first,
+  because `mod_audio_fork` plays up to 240 ms behind Pipecat and would lose
+  the last words.
 - `deploy/media.py` resolves either scope for outbound URLs and waits
   up to 3.15 seconds between lookups for the run's persisted call UUID.
   A run without a UUID never starts the pipeline.
@@ -170,7 +172,8 @@ normalization, health check, token validation), `test_controllers`
 (hangup auth/dispatch), `test_originate` (route matching, caller-ID
 fallback, input validation, HTTP endpoint, dialplan hook), `test_media`
 (scope compatibility, delayed UUID persistence, the provider's run
-bookkeeping and call outcomes, and the overlay's abstract method check).
+bookkeeping and call outcomes, the hangup delay and the overlay's
+abstract method check).
 
 ## Limitations (v1)
 
