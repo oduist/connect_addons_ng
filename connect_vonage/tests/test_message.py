@@ -332,6 +332,27 @@ class TestVonageMessage(VonageTestCommon):
             reply = self.env['connect.message'].search([('message_sid', '=', uuid)])
             self.assertEqual((reply.partner, reply.res_id), (contact, contact.id))
 
+    def test_sent_message_belongs_to_the_contact_written_to(self):
+        second = self.env['res.partner'].create({
+            'name': 'Same number', 'phone': self.partner.phone})
+        for contact in (self.partner, second):
+            with self.mock_vonage_client() as client:
+                client.messages.send.return_value.message_uuid = 'msg-of-%s' % contact.id
+                message = self.env['connect.message'].send(
+                    '+15550002222', 'Body', res_id=contact.id,
+                    res_model='res.partner', outgoing_callerid='+15550001111')
+            self.assertEqual(message.partner, contact)
+
+    def test_media_link_stays_out_of_the_debug_log(self):
+        self.settings.set_param('debug_mode', True)
+        self.env['connect.message'].receive_vonage(inbound_message(
+            message_uuid='msg-debug', message_type='image', text=None,
+            image={'url': 'https://api.example.com/private.jpg', 'caption': 'Look'}))
+        logs = self.env['connect.debug'].sudo().search(
+            [('message', 'like', 'Receive message:')], order='id desc', limit=1)
+        self.assertIn('msg-debug', logs.message)
+        self.assertNotIn('private.jpg', logs.message)
+
     def test_receive_whatsapp_content(self):
         values = self.env['connect.message'].get_vonage_message_values
         for content_type, content, body in (
