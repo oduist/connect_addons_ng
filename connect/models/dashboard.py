@@ -103,23 +103,26 @@ class CallDashboard(models.Model):
                     domain + extra + [(key, '!=', False)], [key], ['__count', 'duration:sum']):
                 sums[entity.id][0] += volume
                 sums[entity.id][1] += duration or 0
-        leaders = sorted(sums, key=lambda uid: (-sums[uid][0], -sums[uid][1], uid))[:8]
+        ranked = sorted(sums, key=lambda uid: (-sums[uid][0], -sums[uid][1], uid))
         model = 'res.country' if country else 'res.users'
         env = self.env if viewer is None else viewer.env
-        allowed = [('id', 'in', leaders)]
+        allowed = [('id', 'in', ranked)]
         if viewer is not None and not country:
             allowed.extend([('share', '=', False), ('company_ids', 'in', env.companies.ids)])
         visible = env[model].with_context(active_test=False).search(allowed)
-        names = {r.id: r.display_name for r in visible}
+        # Hidden records must not take the places of visible ones.
+        shown = set(visible.ids)
+        leaders = [uid for uid in ranked if uid in shown][:8]
+        names = {r.id: r.display_name for r in visible.browse(leaders)}
         if viewer is not None:
             return [{'id': i, 'name': names[uid], 'count': sums[uid][0], 'seconds': sums[uid][1]}
-                    for i, uid in enumerate(uid for uid in leaders if uid in names)]
+                    for i, uid in enumerate(leaders)]
         return [{
             'id': uid, 'name': names[uid], 'count': sums[uid][0], 'seconds': sums[uid][1],
             'filter': [('contact_country', '=', uid)] if country else [
                 '|', '&', ('direction', '=', 'outgoing'), ('caller_user', '=', uid),
                 '&', ('direction', '!=', 'outgoing'), ('answered_user', '=', uid)],
-        } for uid in leaders if uid in names]
+        } for uid in leaders]
 
     @api.model
     def _dashboard_extra(self, scope, current, previous):
