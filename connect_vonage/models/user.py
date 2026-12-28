@@ -483,9 +483,16 @@ class User(models.Model):
             # A long extension is not a phone number.
             number = exten.number
         elif number.startswith('+'):
-            # This also drops the zero of +44 (0)20.
-            number = self.env['connect.settings']._vonage_dial_number(
-                number, self.env['res.partner'])
+            # This also drops the zero of +44 (0)20. to_e164() puts a + before
+            # every long number, but no country code starts with 0.
+            digits = number.lstrip('+')
+            try:
+                number = self.env['connect.settings']._vonage_dial_number(
+                    digits if digits.startswith('0') else number,
+                    user.user.company_id.partner_id)
+            except ValidationError:
+                # No country to complete the number. It is refused below.
+                number = digits
         channels = self.env['connect.channel'].sudo()
         sid = params.get('uuid')
         if not sid:
@@ -509,8 +516,9 @@ class User(models.Model):
             channels.create(dict(channel_data, sid=sid))
         if exten:
             return exten.render(request=params)
-        if not re.match(r'^\+?\d+$', number):
-            # Without its * and # a service code is somebody's phone number.
+        if not re.match(r'^(\+[1-9]\d*|\d{1,4})$', number):
+            # A national number without a country cannot be dialed. Without its
+            # * and # a service code is somebody's phone number.
             return [{'action': 'talk', 'text': 'Invalid number. Goodbye!'}]
         if user.vonage_outgoing_callerid:
             callerId = user.vonage_outgoing_callerid.number
@@ -523,8 +531,6 @@ class User(models.Model):
                      'text': 'You must configure a default number for '
                              'caller ID!'}]
         settings = self.env['connect.settings']
-        call_duration_limit = int(
-            settings.sudo().get_param('call_duration_limit'))
         ncco = []
         if user.record_calls:
             ncco.append(user._vonage_make_record_action())
@@ -535,7 +541,7 @@ class User(models.Model):
                 'number': to_vonage_number(number),
             }],
             'from': to_vonage_number(callerId),
-            'limit': call_duration_limit,
+            'limit': settings._vonage_call_limit(),
             'eventUrl': [settings.get_vonage_webhook_url('event')],
             'eventMethod': 'POST',
         })

@@ -61,6 +61,7 @@ inline NCCO record + connect to the destination).
   settings. Voice, messages and RTC are replaced.
 - Click-to-call looks up the exact dialed extension first. A national number
   uses the country of the contact, then of the company; without one it is refused.
+  A text label after the number is dropped. Two numbers in one field are refused.
 - After the API accepts a call, `originate_call()` takes the conversation lock of
   the webhook controller until commit, so events find the pre-created channel.
 
@@ -85,6 +86,8 @@ read.
   normalized to `client:<username>@vonage` URIs. Other statuses
   (reconnecting, transfer, input) are ignored. Updates never
   overwrite the pre-created `technical_direction` (originate legs).
+- A leg to a user's phone, and every leg of an inbound call, takes the contact
+  of the first leg. Its own caller can be our default number.
 
 ### connect.call (extension)
 
@@ -118,14 +121,16 @@ outgoing errors.
 - `vonage_on_client_call(params)`: answer webhook handler for web phone
   originated calls (`from_user`) — pre-creates the `outbound-api`
   channel and returns the outbound NCCO. A service code with `*` or `#` that is
-  not an extension is refused, also for click-to-call.
+  not an extension is refused, also for click-to-call. A national number uses
+  the country of the user's company and is refused without one.
+  Call limits stay within the 7200 seconds Vonage accepts.
 - `vonage_get_client_token()`: Client SDK JWT (`sub=username`, 1h TTL, standard
   ACL paths) for the web phone.
 
 ### connect.vonage.number (extension)
 
 `country`, `features`, `ncco` destination. `sync()`
-imports owned numbers (stored `+E.164`) and links them to the
+imports owned numbers (stored `+E.164`, also required for manual entries) and links them to the
 application (`numbers.update_number(app_id=...)`). `route_call(params)`
 creates the inbound channel (answer arrives before status events) and
 renders the destination.
@@ -160,7 +165,7 @@ speech results). `ring_users` ring **sequentially** (one endpoint per
 - `send()` — Messages API SMS (`messages.send(Sms(...))`), chatter
   post, `message_sid` = message_uuid. The shared label is Message ID. WhatsApp send deferred to v1.1.
   Requires a Connect user with read access to the linked record. The recipient
-  is stored as E.164. A failed chatter post keeps the accepted message.
+  is stored as E.164. If several contacts share it, the one written to is kept. A failed chatter post keeps the accepted message.
   Like `originate_call()`, it takes the webhook lock of the new message until
   commit, so an early receipt finds the record.
 - `action_retry()` delegates unless Vonage is selected and a failed message
@@ -182,7 +187,8 @@ speech results). `ring_users` ring **sequentially** (one endpoint per
 ### connect.vonage.exten / connect.vonage.outgoing_callerid (extensions)
 
 `connect.ncco` as exten destination + JSON dialplan preview; caller ids
-seeded from owned numbers (Vonage has no verified-caller-id API). Sync keeps
+seeded from owned numbers (Vonage has no verified-caller-id API). Extensions are
+found by number and destination name, caller IDs by number and name. Sync keeps
 edited names and manual caller IDs, and replaces a default that was released.
 
 ## Controllers (`/vonage/webhook/*`)
@@ -191,7 +197,7 @@ All `type='http'`, `auth='public'`, `csrf=False`, `readonly=False`,
 executed as `connect.user_connect_webhook` after JWT validation
 (`Authorization: Bearer` HS256 against `vonage_signature_secret` +
 `payload_hash` SHA-256 body check; disabled by
-`vonage_verify_requests=False`). The JWT check allows 30 seconds of clock
+`vonage_verify_requests=False`). Media links are redacted in the debug log. The JWT check allows 30 seconds of clock
 difference. Webhooks of one conversation or message are handled one at a time
 under a session advisory lock. Handlers and NCCO renderers are not callable
 over RPC, and extension forms do not run NccoPy or `model.method` apps.
@@ -228,7 +234,7 @@ call while its SDK session still works. If the session is lost, the call
 ends locally and the phone connects again. A second incoming call is
 rejected during a call or a pending dial. Events of a finished call never
 affect the next one. Mute changes on screen only after the SDK confirms it.
-Bare numbers over eight digits are treated as E.164. Forward and transfer
+Bare numbers over eight digits are treated as E.164, unless they start with 0. Forward and transfer
 buttons stay hidden until they are implemented.
 
 Phone fields originate for the record that owns the field, after pending
