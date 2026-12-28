@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Project
 - **Technical:** `connect_project`
-- **Version:** 20.0.1.0.8
+- **Version:** 20.0.1.0.9
 - **Depends:** `connect`, `project`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -58,6 +58,7 @@ Links calls to tasks/projects.
 | `_get_origin_project_record()` | Task or project a click-to-call started from, when the routing company allows it. It takes priority over the partner match, whatever its state. Private tasks are skipped |
 | `_get_ref()` | Override: returns `project.task,<id>` if `task` is set, else `project.project,<id>` if `project` is set, else falls through to `super()` |
 | `_check_project_company()` | Constraint, using `_is_project_record_allowed()`: a call with `routing_company_id` accepts only records of that company or shared records |
+| `_check_project_access()` | Called by `create()` and `write()`: a user can link only a task or project they can read. Skipped for superuser matching |
 | `create_task_button()` | UI action: opens the linked task's form, or a blank "New Task" form pre-filled with `default_partner_id` and a `default_name` derived from the external party |
 | `unlink_task()` | UI action: clears **both** `task` and `project` on this call |
 | `get_widget_fields()` | Override: adds `'task'` and `'project'` to the active-calls widget field list |

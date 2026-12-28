@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 from psycopg2.errors import SerializationFailure
 
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import new_test_user
 
 from .common import ConnectProjectTestCommon
@@ -289,3 +289,59 @@ class TestLookup(ConnectProjectTestCommon):
                     origin_model=record._name, origin_res_id=record.id)
                 call._match_call_records()
                 self.assertFalse(call.task or call.project)
+
+    def _restricted_task(self):
+        task = self._open_task()
+        task.project_id.privacy_visibility = 'followers'
+        return task
+
+    def test_unreadable_record_cannot_be_linked(self):
+        task = self._restricted_task()
+        agent = new_test_user(self.env, login='project_link_agent', groups='base.group_user,connect.group_user')
+        call = self._create_call(answered_user=agent.id)
+        calls = self.Call.with_user(agent)
+        for name, record in (('task', task), ('project', task.project_id)):
+            with self.subTest(name=name):
+                with self.assertRaises(AccessError), self.env.cr.savepoint():
+                    calls.browse(call.id).write({name: record.id})
+                with self.assertRaises(AccessError), self.env.cr.savepoint():
+                    calls.create({'answered_user': agent.id, name: record.id})
+                with self.assertRaises(AccessError), self.env.cr.savepoint():
+                    calls.with_context(**{'default_%s' % name: record.id}).create({'answered_user': agent.id})
+        call.invalidate_recordset()
+        self.assertFalse(call.task or call.project)
+        readable = self._open_task()
+        calls.browse(call.id).task = readable.id
+        self.assertEqual(call.task, readable)
+
+    def test_unreadable_record_can_be_unlinked(self):
+        task = self._restricted_task()
+        agent = new_test_user(self.env, login='project_unlink_agent', groups='base.group_user,connect.group_user')
+        for name, record in (('task', task), ('project', task.project_id)):
+            with self.subTest(name=name):
+                call = self._create_call(answered_user=agent.id, **{name: record.id})
+                # Run the pending tracking of the fixtures. It would cache the record.
+                self.env.cr.flush()
+                self.env.invalidate_all()
+                # The fixture call disables tracking, so take the call without its context.
+                self.Call.with_user(agent).browse(call.id).unlink_task()
+                self.env.cr.flush()
+                self.assertFalse(call[name])
+                # Odoo 20 keeps the tracked values in the message body.
+                tracking = self.env['mail.message'].sudo().search([
+                    ('model', '=', 'connect.call'), ('res_id', '=', call.id), ('message_type', '=', 'tracking')])
+                self.assertEqual(len(tracking), 1)
+                self.assertIn(record.name, tracking.body)
+
+    def test_agent_task_from_call_is_linked(self):
+        agent = new_test_user(
+            self.env, login='project_button_agent', groups='project.group_project_user,connect.group_user')
+        followed = self.Project.create({'name': 'Followed', 'privacy_visibility': 'followers'})
+        followed.message_subscribe(partner_ids=agent.partner_id.ids)
+        # Without a project the task is private to the agent.
+        for project in (followed, self.Project):
+            with self.subTest(project=project):
+                call = self._create_call(answered_user=agent.id, partner=self.partner.id)
+                context = call.with_user(agent).create_task_button()['context']
+                task = self.Task.with_user(agent).with_context(**context).create({'project_id': project.id})
+                self.assertEqual(call.task, task)
