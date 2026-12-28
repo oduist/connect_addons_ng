@@ -4,12 +4,12 @@
 
 - **Name:** Oduist Connect Vonage
 - **Technical:** `connect_vonage`
-- **Version:** 20.0.1.1.6
+- **Version:** 20.0.1.1.7
 - **Depends:** `connect`
 - **Python deps:** `vonage`
 - **Application:** False
 - **License:** Business Source License 1.1
-- **Migrations:** `migrations/19.0.1.0.1/`
+- **Migrations:** `migrations/20.0.1.0.1/`, `migrations/20.0.1.1.0/`
 
 ## Provider configuration
 
@@ -53,6 +53,17 @@ callerids), `sync_vonage_application()`, `vonage_create_call(payload)`
 endpoints), `originate_call()` (click-to-call: agent app endpoint first,
 inline NCCO record + connect to the destination).
 
+- Masked twins follow the core hooks: a placeholder never replaces a secret and
+  an emptied field removes it.
+- `vonage_get_client()`, `vonage_get_jwt_client()` and `vonage_create_call()` are
+  private. Sync and balance require write access to the settings.
+- Updating an existing application keeps its name, privacy, VBC and Verify
+  settings. Voice, messages and RTC are replaced.
+- Click-to-call looks up the exact dialed extension first. A national number
+  uses the country of the contact, then of the company; without one it is refused.
+- After the API accepts a call, `originate_call()` takes the conversation lock of
+  the webhook controller until commit, so events find the pre-created channel.
+
 ### connect.ncco (new)
 
 NCCO application, the counterpart of `connect.twilio.twiml`. Pure server-side
@@ -71,7 +82,8 @@ read.
   ringing→ringing, answered/human/machine→in-progress,
   completed→completed, busy→busy, cancelled→canceled,
   timeout/unanswered→no-answer, rejected/failed→failed. App legs are
-  normalized to `client:<username>@vonage` URIs. Updates never
+  normalized to `client:<username>@vonage` URIs. Other statuses
+  (reconnecting, transfer, input) are ignored. Updates never
   overwrite the pre-created `technical_direction` (originate legs).
 
 ### connect.call (extension)
@@ -85,7 +97,8 @@ outgoing errors.
 - `vonage_username` (optional, unique, alnum), `vonage_user_id`,
   `vonage_client_enabled`, `vonage_client_ring_timeout`.
 - Users API lifecycle: create/unlink provision/delete the Vonage user
-  when `vonage_auto_sync` is on; `sync_vonage_users()` backfills.
+  when `vonage_auto_sync` is on; `sync_vonage_users()` backfills. A username
+  added later creates the Vonage user once the application exists.
 - `get_user_by_uri()` resolves `client:<username>@...` URIs.
 - NCCO callflow engine (mirrors connect_twilio): `render_vonage()` walks
   `connect.vonage.user_callflow` by prio using `connect.vonage.user_callflow_call`
@@ -95,6 +108,13 @@ outgoing errors.
   emits talk + record (eventUrl `vm_recording`). `on_vonage_call_action()`
   records the leg event and returns the next step's NCCO only for
   failure statuses (timeout/unanswered/busy/failed/rejected/cancelled).
+  A direct entry (answer request or extension) always starts at the first
+  step. A step remembers the leg and status that started it (`trigger`):
+  a retried event gets the same NCCO, another final status of that leg
+  gets an empty answer.
+- An empty or broken voicemail prompt is skipped and the message is still
+  recorded. Prompts can read user fields only. Ring timeouts are limited
+  to the 1-120 seconds Vonage accepts.
 - `vonage_on_client_call(params)`: answer webhook handler for web phone
   originated calls (`from_user`) — pre-creates the `outbound-api`
   channel and returns the outbound NCCO.
@@ -123,7 +143,8 @@ speech results). `ring_users` ring **sequentially** (one endpoint per
   need JWT auth, so `media_url` is never set.
 - `vonage_on_recording_event(params)` idempotently creates the record
   (`skip_transcription`), resolves the channel by conversation_uuid,
-  computes duration from start/end; `_cron_download_vonage_recordings`
+  computes duration from start/end, sets `called_user` from the leg that
+  answered or rang; `_cron_download_vonage_recordings`
   (every 2 min) downloads it into
   `recording_attachment`, then flags `transcription_pending`.
 - Core transcription reads the downloaded attachment. Voicemail recordings are stored with
@@ -133,22 +154,28 @@ speech results). `ring_users` ring **sequentially** (one endpoint per
 
 - `send()` — Messages API SMS (`messages.send(Sms(...))`), chatter
   post, `message_sid` = message_uuid. The shared label is Message ID. WhatsApp send deferred to v1.1.
+  Requires a Connect user with read access to the linked record. The recipient
+  is stored as E.164. A failed chatter post keeps the accepted message.
 - `action_retry()` delegates unless Vonage is selected and a failed message
   exists. It runs `_check_retry_provider` on the batch before dispatch.
   The SMS composer validates other providers' options if a sender selector
   is installed. It honors the edited recipient, including a cleared field.
+  A proposed sender that is not a Vonage number or caller ID is ignored.
 - `receive_vonage()` — idempotent inbound webhook mapping by `message_uuid`
   (channel sms/whatsapp/mms,
   media object per message_type), partner match, threading
   (whatsapp `context.message_uuid` or last message), destination via
-  `connect.vonage.message_configuration`, chatter.
+  `connect.vonage.message_configuration`, chatter. Routing and chatter failures
+  keep the message; storage errors reach the controller so that Vonage retries.
 - `vonage_update_message_status()` — delivery receipts, errors on
-  rejected/undeliverable.
+  rejected/undeliverable. `submitted` is stored as `sent`, and a late receipt
+  never moves a status back.
 
 ### connect.vonage.exten / connect.vonage.outgoing_callerid (extensions)
 
 `connect.ncco` as exten destination + JSON dialplan preview; caller ids
-seeded from owned numbers (Vonage has no verified-caller-id API).
+seeded from owned numbers (Vonage has no verified-caller-id API). Sync keeps
+edited names and manual caller IDs, and replaces a default that was released.
 
 ## Controllers (`/vonage/webhook/*`)
 
@@ -156,7 +183,10 @@ All `type='http'`, `auth='public'`, `csrf=False`, `readonly=False`,
 executed as `connect.user_connect_webhook` after JWT validation
 (`Authorization: Bearer` HS256 against `vonage_signature_secret` +
 `payload_hash` SHA-256 body check; disabled by
-`vonage_verify_requests=False`).
+`vonage_verify_requests=False`). The JWT check allows 30 seconds of clock
+difference. Webhooks of one conversation or message are handled one at a time
+under a session advisory lock. Handlers and NCCO renderers are not callable
+over RPC, and extension forms do not run NccoPy or `model.method` apps.
 
 | Route | Purpose | Returns |
 |---|---|---|
@@ -175,7 +205,8 @@ The idle phone header renders the shared `ConnectBrand` button. Opening
 Documentation from the product card hides the panel. Call screens omit
 the button.
 
-`static/src/` mirrors the connect_twilio widget tree; the device layer
+`static/src/` mirrors the connect_twilio widget tree. Recent calls and the
+active-calls tray come from core (ADR-155). The device layer
 is a `VonageSession` adapter over the Vonage Client SDK
 (`createSession(token)`, `serverCall({to})`, `callInvite`/`callHangup`/
 `legStatusUpdate` events, `answer/reject/hangup/mute/sendDTMF`). Token
@@ -183,6 +214,18 @@ refresh at ~80% of the 1h TTL via `vonage_get_client_token`
 (`refreshSession` when available, else session re-create). Remote audio
 is handled by the SDK. No auto-answer for click-to-call yet (the agent
 answers the ringing web phone).
+
+Failed token requests are retried. A failed refresh does not end a live
+call while its SDK session still works. If the session is lost, the call
+ends locally and the phone connects again. A second incoming call is
+rejected during a call or a pending dial. Events of a finished call never
+affect the next one. Mute changes on screen only after the SDK confirms it.
+Bare numbers over eight digits are treated as E.164. Forward and transfer
+buttons stay hidden until they are implemented.
+
+Phone fields originate for the record that owns the field, after pending
+onchanges. The Asterisk web phone keeps its own click handler. Notification
+subscriptions yield to the Twilio and Infobip adapters.
 
 ## Security
 

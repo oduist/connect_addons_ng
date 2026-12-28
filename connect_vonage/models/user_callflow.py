@@ -9,6 +9,8 @@ class UserCallflowCall(models.Model):
 
     call = fields.Many2one('connect.call', required=True, ondelete='cascade')
     callflow = fields.Many2one('connect.vonage.user_callflow', required=True, ondelete='cascade')
+    # "<leg uuid>:<status>" of the failed leg that started this step.
+    trigger = fields.Char(readonly=True)
 
 
 class UserCallflow(models.Model):

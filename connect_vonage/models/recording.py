@@ -37,6 +37,7 @@ class Recording(models.Model):
     vonage_downloaded = fields.Boolean(default=False)
     vonage_download_attempts = fields.Integer(default=0, copy=False)
 
+    @api.private
     @api.model
     def vonage_on_recording_event(self, params, source=None):
         self = self.sudo()
@@ -52,9 +53,12 @@ class Recording(models.Model):
         if self.search_count([('sid', '=', recording_uuid)], limit=1):
             return True
         conversation_uuid = params.get('conversation_uuid')
-        channel = self.env['connect.channel'].search(
-            [('conversation_uuid', '=', conversation_uuid)],
-            limit=1, order='id asc')
+        channel = self.env['connect.channel']
+        if conversation_uuid:
+            # An empty value would match the calls of other providers.
+            channel = channel.search(
+                [('conversation_uuid', '=', conversation_uuid)],
+                limit=1, order='id asc')
         duration = 0
         start_time = _parse_vonage_timestamp(params.get('start_time'))
         end_time = _parse_vonage_timestamp(params.get('end_time'))
@@ -71,11 +75,19 @@ class Recording(models.Model):
         }
         if channel:
             call = channel.call
+            # The first leg of an inbound call has no called user. Without
+            # one the employee cannot see the recording or the voicemail.
+            # Prefer the leg that answered over those that rang before it.
+            called_legs = call.channels.sorted('id').filtered('called_user')
+            called_user = channel.called_user or (
+                called_legs.filtered(
+                    lambda leg: leg.status in ('in-progress', 'completed'))
+                or called_legs)[:1].called_user
             data.update({
                 'channel': channel.id,
                 'call': call.id,
                 'partner': call.partner.id,
-                'called_user': channel.called_user.id,
+                'called_user': called_user.id,
                 'caller_number': call.caller,
                 'called_number': call.called,
             })
@@ -84,6 +96,7 @@ class Recording(models.Model):
         self.with_context(skip_transcription=True).create(data)
         return True
 
+    @api.private
     @api.model
     def vonage_on_vm_recording_event(self, params):
         return self.vonage_on_recording_event(params, source='voicemail')

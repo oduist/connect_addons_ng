@@ -28,11 +28,6 @@
     .o_contact_phone {
       margin-left: 5px;
       font-size: 14px;
-
-      &.fa-mobile:before {
-        margin-right: 8px;
-        font-size: 14px;
-      }
     }
   }
 
@@ -44,7 +39,7 @@
       border: none;
       background: transparent;
 
-      .fa {
+      .oi, [class*="icon-"] {
         font-size: 25px;
       }
     }
