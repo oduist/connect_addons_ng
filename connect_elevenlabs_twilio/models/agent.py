@@ -2,7 +2,7 @@ import logging
 from urllib.parse import urlencode
 
 from odoo import api, fields, models
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, ValidationError
 from twilio.twiml.voice_response import Dial, VoiceResponse
 
 TWILIO_SIP_SIGNALING_IPS = (
@@ -18,6 +18,10 @@ TWILIO_SIP_SIGNALING_IPS = (
 )
 
 logger = logging.getLogger(__name__)
+
+# Twilio abandons a voice webhook after 15 seconds. Connecting may take half
+# of this limit and the answer the rest, which leaves room for the reply.
+REGISTER_TIMEOUT = 8
 
 
 class ElevenLabsAgent(models.Model):
@@ -89,13 +93,23 @@ class ElevenLabsAgent(models.Model):
             data = self.sudo().build_initiation_payload(
                 caller=channel.call.caller, called=channel.call.called, agent_uid=identifier,
                 call_sid=call_sid, call_ref=call_ref, parent_sid=call_sid)
-            raw = self.env["connect.settings"].sudo()._elevenlabs_api().request(
-                "register_twilio_call", body={
-                    "agent_id": identifier, "from_number": channel.call.caller,
-                    "to_number": channel.call.called, "direction": "inbound",
-                    "conversation_initiation_client_data": data,
-                }, binary=True)
-            return raw.decode("utf-8")
+            try:
+                raw = self.env["connect.settings"].sudo()._elevenlabs_api().request(
+                    "register_twilio_call", body={
+                        "agent_id": identifier, "from_number": channel.call.caller,
+                        "to_number": channel.call.called, "direction": "inbound",
+                        "conversation_initiation_client_data": data,
+                    }, binary=True, timeout=REGISTER_TIMEOUT)
+                twiml = raw.decode("utf-8")
+            except (ValidationError, UnicodeDecodeError) as error:
+                # An unhandled error here plays Twilio's application error to the caller.
+                logger.warning("Call registration failed (%s)", type(error).__name__)
+                twiml = ""
+            if not twiml.strip():
+                response = VoiceResponse()
+                response.say("The assistant is unavailable. Please try again later.")
+                return response
+            return twiml
         target_url = "sip:{}@sip.rtc.elevenlabs.io:5060;transport=tcp".format(identifier)
         # Hand the connect.call id to ElevenLabs as a custom SIP header. For SIP
         # trunk inbound EL does NOT call the conversation-initiation webhook, but

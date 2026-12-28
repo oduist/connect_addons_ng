@@ -1,9 +1,13 @@
 from unittest.mock import patch
 
 from odoo import Command
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import TransactionCase, new_test_user, tagged
 from odoo.tools import SQL
+
+from odoo.addons.connect_elevenlabs.api.client import ProviderError
+
+from ..models.agent import REGISTER_TIMEOUT
 
 
 @tagged('post_install', '-at_install')
@@ -95,3 +99,27 @@ class TestBridge(TransactionCase):
             self.assertTrue(invocation.kwargs['binary'])
             init = invocation.kwargs['body']['conversation_initiation_client_data']
             self.assertEqual(init['dynamic_variables']['sip_connect_channel_sid'], channel.sid)
+            self.assertEqual(invocation.kwargs['timeout'], REGISTER_TIMEOUT)
+
+    def test_register_call_failure_tells_the_caller_instead_of_failing_the_webhook(self):
+        agent = self.agents.create({'name': 'Register', 'agent_uid': 'agent_register', 'twilio_ingress': 'register'})
+        call = self.calls.create({'caller': '+12125550101', 'called': '+12125550102'})
+        channel = self.env['connect.channel'].create({'sid': 'CAregisterdown', 'call': call.id})
+        # Twilio stops waiting at 15 seconds, including connecting and reading.
+        self.assertLess(REGISTER_TIMEOUT * 1.5, 15)
+        with patch.object(type(self.settings), '_elevenlabs_api') as factory:
+            for failure in (ProviderError('register_twilio_call', 503), ProviderError('register_twilio_call'),
+                            ValidationError('Set an ElevenLabs API key first.')):
+                factory.return_value.request.side_effect = failure
+                xml = str(agent.render({'CallSid': channel.sid}))
+                self.assertIn('<Say>The assistant is unavailable.', xml)
+                self.assertNotIn('<Dial', xml)
+            factory.return_value.request.side_effect = None
+            for empty in (b'', b' \n', b'\xff'):
+                factory.return_value.request.return_value = empty
+                self.assertIn('<Say>', str(agent.render({'CallSid': channel.sid})))
+        # A disabled integration fails before any request. The caller hears the same message.
+        self.settings.set_param('elevenlabs_enabled', False)
+        self.assertIn('<Say>', str(agent.render({'CallSid': channel.sid})))
+        with self.assertRaises(AccessError):
+            agent.render({'CallSid': 'CAunknownleg'})
