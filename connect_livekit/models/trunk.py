@@ -8,6 +8,8 @@ from livekit import api as lk_api
 
 from odoo.addons.connect.models.settings import debug
 
+from .settings import LivekitNotFound
+
 logger = logging.getLogger(__name__)
 
 SIP_TRANSPORTS = {
@@ -21,8 +23,8 @@ class LivekitTrunk(models.Model):
     """A BYO carrier SIP trunk registered on the LiveKit SIP bridge.
 
     Odoo is the source of truth (ADR-148): saving pushes the trunk to
-    LiveKit (delete + create — trunk updates re-issue the sid, and the
-    numbers re-push their dispatch rules right after in sync()).
+    LiveKit in place, and the numbers re-push their dispatch rules right
+    after in sync().
     """
     _name = 'connect.livekit.trunk'
     _description = 'LiveKit SIP Trunk'
@@ -73,7 +75,7 @@ class LivekitTrunk(models.Model):
             self.env['connect.settings']._livekit_api_call(
                 'sip.delete_trunk',
                 lk_api.DeleteSIPTrunkRequest(sip_trunk_id=sid))
-        except ValidationError as e:
+        except LivekitNotFound as e:
             # Already gone on the server: recreate cleanly.
             logger.warning('LiveKit delete trunk %s: %s', sid, e)
 
@@ -84,28 +86,35 @@ class LivekitTrunk(models.Model):
             raise ValidationError(
                 'Upgrade livekit-api and livekit-protocol for DID routing.')
         for rec in self:
-            rec._delete_remote_trunk(rec.inbound_trunk_sid)
             addresses = [
                 a.strip() for a in (rec.inbound_addresses or '').split(',')
                 if a.strip()]
+            numbers = rec._inbound_numbers()
+            # LiveKit accepts only one inbound trunk without numbers, and
+            # no call is routed without a DID. The first DID pushes the trunk.
+            if not numbers:
+                if rec.inbound_trunk_sid:
+                    rec._delete_remote_trunk(rec.inbound_trunk_sid)
+                    rec.with_context(skip_livekit_sync=True).write(
+                        {'inbound_trunk_sid': False})
+                continue
             info = lk_api.SIPInboundTrunkInfo(
                 name=rec.name,
-                numbers=rec._inbound_numbers(),
+                numbers=numbers,
                 allowed_addresses=addresses,
                 auth_username=rec.sudo().inbound_auth_username or '',
                 auth_password=rec.sudo().inbound_auth_password or '',
                 krisp_enabled=rec.krisp_enabled,
             )
-            resp = self.env['connect.settings']._livekit_api_call(
-                'sip.create_inbound_trunk',
-                lk_api.CreateSIPInboundTrunkRequest(trunk=info))
+            resp = self.env['connect.settings']._livekit_push_sip(
+                'inbound_trunk', rec.inbound_trunk_sid, info)
             rec.with_context(skip_livekit_sync=True).write(
                 {'inbound_trunk_sid': resp.sip_trunk_id})
             debug(self, 'LiveKit inbound trunk {} pushed as {}.'.format(
                 rec.name, resp.sip_trunk_id))
 
     def _sync_inbound(self):
-        # Replacing a trunk changes its SID for every DID on that trunk.
+        # A trunk that is recreated gets a new SID for every DID on it.
         self._push_inbound()
         self.env['connect.livekit.number'].search(
             [('trunk', 'in', self.ids)])._push_dispatch_rule()
@@ -124,7 +133,6 @@ class LivekitTrunk(models.Model):
                 debug(self, 'LiveKit outbound trunk {} not pushed: address '
                             'or caller IDs missing.'.format(rec.name))
                 continue
-            rec._delete_remote_trunk(rec.outbound_trunk_sid)
             info = lk_api.SIPOutboundTrunkInfo(
                 name=rec.name,
                 address=rec.outbound_address,
@@ -133,9 +141,8 @@ class LivekitTrunk(models.Model):
                 auth_username=rec.sudo().outbound_auth_username or '',
                 auth_password=rec.sudo().outbound_auth_password or '',
             )
-            resp = self.env['connect.settings']._livekit_api_call(
-                'sip.create_outbound_trunk',
-                lk_api.CreateSIPOutboundTrunkRequest(trunk=info))
+            resp = self.env['connect.settings']._livekit_push_sip(
+                'outbound_trunk', rec.outbound_trunk_sid, info)
             rec.with_context(skip_livekit_sync=True).write(
                 {'outbound_trunk_sid': resp.sip_trunk_id})
             debug(self, 'LiveKit outbound trunk {} pushed as {}.'.format(
@@ -165,7 +172,19 @@ class LivekitTrunk(models.Model):
         return res
 
     def unlink(self):
-        for rec in self:
-            rec._delete_remote_trunk(rec.inbound_trunk_sid)
-            rec._delete_remote_trunk(rec.outbound_trunk_sid)
-        return super().unlink()
+        sids = self.mapped('inbound_trunk_sid') + self.mapped(
+            'outbound_trunk_sid')
+        # A trunk still used by a DID or caller ID cannot be deleted. Let the
+        # database refuse before the working remote trunk is removed.
+        res = super().unlink()
+        auto_sync = self.env['connect.settings'].sudo().get_param(
+            'livekit_auto_sync')
+        for sid in sids:
+            try:
+                self._delete_remote_trunk(sid)
+            except ValidationError as e:
+                # Without auto sync a retired server must not block this.
+                if auto_sync:
+                    raise
+                logger.warning('LiveKit delete trunk %s: %s', sid, e)
+        return res

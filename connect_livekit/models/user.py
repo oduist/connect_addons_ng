@@ -9,6 +9,8 @@ from odoo.exceptions import ValidationError
 from livekit import api as lk_api
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 
+from .settings import LivekitNotFound
+
 logger = logging.getLogger(__name__)
 
 
@@ -163,7 +165,7 @@ class User(models.Model):
             self.env['connect.settings'].sudo()._livekit_api_call(
                 'room.delete_room',
                 lk_api.DeleteRoomRequest(room=room_name))
-        except ValidationError as e:
+        except LivekitNotFound as e:
             # The room may already be gone server-side.
             logger.warning('LiveKit hangup %s: %s', room_name, e)
         return True
