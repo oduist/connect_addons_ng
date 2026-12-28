@@ -47,8 +47,8 @@ The assignee is resolved in this order: for incoming calls, the PBX user who
 answered, otherwise the first called PBX user, otherwise the **Default
 Assignee**; for outgoing calls, the calling user, otherwise the **Default
 Assignee**. The new ticket's name is the partner name, falling back to the
-external number, and the number is stored in `partner_phone` when the caller is
-unknown.
+external number and then to the call title when the caller withheld the number.
+The number is stored in `partner_phone` when the caller is unknown.
 
 For callers with only a display name, Connect skips phone matching. The
 usual rules can still create a ticket with that name and an empty phone
@@ -67,9 +67,11 @@ Independently of auto-creation, when a call starts the module tries to attach an
 
 - For incoming calls it looks up the **caller** number, for outgoing calls the
   **called** number.
-- Matching is by `phone_normalized` (`+` plus the stripped digits of the
-  ticket's `partner_phone`), trying the `+<digits>` form first and then the raw
-  digits.
+- Matching is by `phone_normalized`, the international form of the ticket's
+  `partner_phone`. Local numbers use the country of the customer, then of the
+  ticket company. With `disable_phone_format` on, only punctuation and leading
+  zeros are removed.
+- A caller ID without a number, such as `anonymous`, matches no ticket.
 - Only **active** tickets in a **non-folded** stage (or no stage) are
   considered. If several match, the most recent (highest id) is used and a
   warning is logged.
@@ -105,3 +107,16 @@ Automatic matching runs in the current company before the call log is posted,
 even if the first event arrives at hangup. The Calls button counts only calls
 the current user can open.
 Creating a linked record requires access to the call and preserves an existing link.
+
+## Company-specific routes
+
+For a call with an explicit company, use a **Default Helpdesk Team** in
+that company. When the default is missing, inactive or belongs elsewhere,
+Connect uses the only active team of that company. If no team qualifies
+or several qualify, Connect keeps the call without creating a ticket.
+An operator can select the right team from the call. A default assignee
+outside the company is omitted.
+
+An existing ticket has to belong to the same company. The customer
+contact can be shared. Calls without a routing company retain their
+existing behavior.
