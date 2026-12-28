@@ -41,7 +41,8 @@ to extension 101. Click-to-call to a short number works the same way.
 Create a CallerID entry with the number in E.164 form and press
 **Validate**. VoiceML calls the number and asks for the **validation code**
 shown on the form; once entered, the status callback marks the entry
-**validated**. Only a validated caller ID can be the **Default**.
+**validated**. The number of a validated entry cannot be changed. Create a
+separate entry for another number. Only a validated caller ID can be the **Default**.
 
 The default caller ID is used for outbound calls of users without an
 outgoing caller ID of their own, and for ring groups reached from a SIP

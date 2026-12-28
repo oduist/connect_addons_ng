@@ -5,7 +5,7 @@ The credential is created in the domain's credential list when the SIP
 phone is enabled; the password stays readable by its owner because the
 browser registers with it (ADR-129 decisions 4 and 5).
 """
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from odoo.tests import tagged, new_test_user
 
@@ -46,6 +46,23 @@ class TestUserSipAccount(VoiceTelTestCommon):
             pbx_user = self.env['connect.user'].with_context(
                 no_clear_cache=True).create(vals)
         return odoo_user, pbx_user, create
+
+    def test_domain_and_app_webhooks_use_post_on_create_and_update(self):
+        client = Mock()
+        client.sip.domains.create.return_value.sid = self.domain.sid
+        client.sip.credential_lists.create.return_value.sid = self.domain.cred_list_sid
+        client.applications.create.return_value.sid = 'AP' + '0' * 32
+        self.domain.application.create_voicetel_app(client)
+        self.domain.application.update_voicetel_app(client)
+        self.domain.create_voicetel_sip_domain(client)
+        self.domain.update_voicetel_domain(client)
+        for method in (client.applications.create, client.applications.update):
+            form = method.call_args.args[-1].to_form()
+            for key in ('VoiceMethod', 'VoiceFallbackMethod', 'StatusCallbackMethod'):
+                self.assertEqual(form[key], 'POST')
+        for method in (client.sip.domains.create, client.sip.domains.update):
+            for key in ('voice_method', 'voice_fallback_method', 'voice_status_callback_method'):
+                self.assertEqual(method.call_args.kwargs[key], 'POST')
 
     def test_enabling_sip_creates_the_credential_and_a_password(self):
         odoo_user, pbx_user, create = self._user('vtsip1')

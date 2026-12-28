@@ -3,13 +3,14 @@
 import logging
 import re
 
-from voiceml.exceptions import ApiError
+from voiceml.exceptions import ApiError, NotFoundError
 
 from odoo import fields, models, api, release
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 from odoo.exceptions import ValidationError
 from .voiceml_response import Dial, VoiceResponse
+from odoo.addons.connect.compat import check_access
 from odoo.addons.connect.models.settings import debug
 from .settings import (
     format_connect_response, DEFAULT_VOICETEL_SIP_SUFFIX, VOICETEL_WSS_PORT)
@@ -18,12 +19,21 @@ from .voiceml import pretty_xml
 
 logger = logging.getLogger(__name__)
 
-# VoiceML answers a SIP domain name already held by another tenant with
-# 409 / code 21631; the helper library surfaces both in the exception text.
+
 def _domain_taken(error):
     # VoiceML answers a taken domain name with 409 / code 21631.
     return isinstance(error, ApiError) and (
         error.code == 21631 or error.status_code == 409)
+
+
+def _mapping_sids(page):
+    """Credential list SIDs of a mapping list.
+
+    The Auth endpoints wrap their rows in `contents`, which the SDK keeps as
+    raw dicts next to an empty `credential_list_mappings`.
+    """
+    rows = page.credential_list_mappings or getattr(page, 'contents', None) or []
+    return [row['sid'] if isinstance(row, dict) else row.sid for row in rows]
 
 
 class Domain(models.Model):
@@ -32,14 +42,14 @@ class Domain(models.Model):
     _description = "VoiceTel SIP Domain"
     _order = "friendly_name"
 
-    sid = fields.Char("SID", readonly=True)
+    sid = fields.Char("SID", readonly=True, copy=False)
     application = fields.Many2one(
         "connect.voicetel.voiceml",
         ondelete="restrict",
         required=True,
         default=lambda self: self.get_domain_app(),
     )
-    cred_list_sid = fields.Char("Cred List SID", readonly=True)
+    cred_list_sid = fields.Char("Cred List SID", readonly=True, copy=False)
     subdomain = fields.Char(
         required=True, string='Label',
         help='Tenant label; the SIP domain is <label>.<suffix> where the '
@@ -107,9 +117,12 @@ class Domain(models.Model):
             friendly_name=self.friendly_name,
             domain_name=self.domain_name,
             voice_url=self.application.voice_url,
+            voice_method='POST',
             voice_fallback_url=self.application.voice_fallback_url,
+            voice_fallback_method='POST',
             sip_registration=True,
             voice_status_callback_url=self.application.voice_status_url,
+            voice_status_callback_method='POST',
         )
         # One credential list per domain, mapped for both REGISTER and
         # INVITE authentication.
@@ -129,7 +142,11 @@ class Domain(models.Model):
         return domain
 
     def _create_user_credentials_for_domain(self, client=None):
-        """Create SIP credentials in VoiceML for the SIP-enabled users of this domain."""
+        """Create SIP credentials in VoiceML for the SIP-enabled users of this domain.
+
+        The credential list is new. Users that still carry a credential SID
+        kept it from a list that is gone, so they need a new one as well.
+        """
         self.ensure_one()
         if not self.sid or not self.cred_list_sid:
             debug(self, "Cannot create user credentials: domain not properly created in VoiceML")
@@ -138,7 +155,6 @@ class Domain(models.Model):
         domain_users = self.env['connect.user'].sudo().search([
             ('voicetel_domain', '=', self.id),
             ('voicetel_sip_enabled', '=', True),
-            ('voicetel_sid', '=', False),
         ])
         debug(self, "Found {} SIP-enabled users for domain {}".format(
             len(domain_users), self.friendly_name))
@@ -183,25 +199,23 @@ class Domain(models.Model):
                     "account. Please choose a different label.".format(
                         self.domain_name)
                 )
-            register_mappings = client.sip.domains.auth.registrations \
-                .credential_list_mappings(matching_domain.sid).list().credential_list_mappings
-            calls_mappings = client.sip.domains.auth.calls \
-                .credential_list_mappings(matching_domain.sid).list().credential_list_mappings
-            cred_list_sid = None
-            if register_mappings:
-                # The mapping SID is the credential list SID.
-                cred_list_sid = register_mappings[0].sid
-            elif calls_mappings:
-                cred_list_sid = calls_mappings[0].sid
+            # The mapping SID is the credential list SID.
+            register_sids = _mapping_sids(
+                client.sip.domains.auth.registrations.credential_list_mappings(
+                    matching_domain.sid).list())
+            calls_sids = _mapping_sids(
+                client.sip.domains.auth.calls.credential_list_mappings(
+                    matching_domain.sid).list())
+            cred_list_sid = (register_sids or calls_sids or [None])[0]
             if not cred_list_sid:
                 credential_list = client.sip.credential_lists.create(
                     friendly_name=matching_domain.sid)
                 cred_list_sid = credential_list.sid
-            if not register_mappings:
+            if cred_list_sid not in register_sids:
                 client.sip.domains.auth.registrations \
                     .credential_list_mappings(matching_domain.sid).create(
                         credential_list_sid=cred_list_sid)
-            if not calls_mappings:
+            if cred_list_sid not in calls_sids:
                 client.sip.domains.auth.calls \
                     .credential_list_mappings(matching_domain.sid).create(
                         credential_list_sid=cred_list_sid)
@@ -224,14 +238,15 @@ class Domain(models.Model):
     def _import_sip_credentials_from_voicetel(self, client, cred_list_sid):
         """Reconcile the credential list with the domain's Odoo users.
 
-        Credentials that exist only in VoiceML get a connect.user row (no
-        password is readable, the admin sets one); SIP-enabled users missing
-        from the list get a credential created.
+        Credentials are linked to users by username and get the password
+        stored in Odoo. SIP-enabled users missing from the list get a
+        credential created. Credentials that exist only in VoiceML are left
+        alone: a connect.user needs an Odoo user, which they do not name.
         """
         self.ensure_one()
         try:
-            credentials = client.sip.credential_lists.credentials(
-                cred_list_sid).iter()
+            credentials = self.env['connect.user']._voicetel_remote_credentials(
+                client, cred_list_sid)
             domain_users = self.env['connect.user'].sudo().search(
                 [('voicetel_domain', '=', self.id)])
             sip_enabled_users = domain_users.filtered(lambda u: u.voicetel_sip_enabled)
@@ -245,16 +260,14 @@ class Domain(models.Model):
                         'voicetel_sid': credential.sid,
                         'voicetel_sip_enabled': True,
                     })
+                    if matching_user.voicetel_password:
+                        client.sip.credential_lists.credentials(
+                            cred_list_sid).update(
+                                credential.sid, password=matching_user.voicetel_password)
                 else:
-                    self.env['connect.user'].sudo().with_context(
-                        no_voicetel_create=True,
-                        skip_voicetel_sync=True
-                    ).create({
-                        'voicetel_sid': credential.sid,
-                        'voicetel_username': credential.username,
-                        'voicetel_sip_enabled': True,
-                        'voicetel_domain': self.id,
-                    })
+                    logger.info(
+                        'SIP credential %s of domain %s has no Connect user.',
+                        credential.sid, self.id)
             for username in odoo_usernames - voicetel_usernames:
                 odoo_user = sip_enabled_users.filtered(
                     lambda u: u.voicetel_username == username)[:1]
@@ -281,7 +294,6 @@ class Domain(models.Model):
     def create_domain(self, client):
         self.ensure_one()
         try:
-            self.application = self.get_domain_app()
             self.create_voicetel_sip_domain(client)
         except Exception as e:
             if _domain_taken(e):
@@ -302,27 +314,39 @@ class Domain(models.Model):
         for rec in self:
             if rec.delete_protection and not self.env.context.get('force_delete'):
                 raise ValidationError("Remove delete protection to delete the domain!")
+        if self.env['connect.user'].sudo().with_context(active_test=False).search_count([
+                ('voicetel_domain', 'in', self.ids), ('voicetel_sip_enabled', '=', True)], limit=1):
+            raise ValidationError(
+                "Disable the VoiceTel SIP phone of the users on this domain first!")
         if not self.env["connect.settings"].get_param("voicetel_auto_sync"):
             return super().unlink()
+        remote = [(rec.sid, rec.cred_list_sid) for rec in self if rec.sid]
+        # Only once Odoo accepted the removal: a rollback cannot restore a
+        # domain that is already deleted in VoiceML.
+        res = super().unlink()
+        if not remote:
+            return res
         client = self.env["connect.settings"].get_voicetel_client()
-        for rec in self:
-            if not rec.sid:
-                continue
-            try:
-                if rec.cred_list_sid:
-                    client.sip.domains.auth.registrations.credential_list_mappings(
-                        rec.sid).delete(rec.cred_list_sid)
-                    client.sip.domains.auth.calls.credential_list_mappings(
-                        rec.sid).delete(rec.cred_list_sid)
-                    client.sip.credential_lists.delete(rec.cred_list_sid)
-                client.sip.domains.delete(rec.sid)
-                debug(self, "Domain removed.")
-            except Exception as e:
-                if "not found" in str(e):
-                    pass
-                else:
+        for sid, cred_list_sid in remote:
+            steps = []
+            if cred_list_sid:
+                auth = client.sip.domains.auth
+                steps += [
+                    (auth.registrations.credential_list_mappings(sid), cred_list_sid),
+                    (auth.calls.credential_list_mappings(sid), cred_list_sid),
+                    (client.sip.credential_lists, cred_list_sid),
+                ]
+            steps.append((client.sip.domains, sid))
+            for resource, resource_sid in steps:
+                try:
+                    resource.delete(resource_sid)
+                except NotFoundError:
+                    # Already gone. The remaining parts still have to go.
+                    logger.info("%s was not present in VoiceML.", resource_sid)
+                except Exception as e:
                     raise ValidationError(format_connect_response(e))
-        return super().unlink()
+            debug(self, "Domain removed.")
+        return res
 
     def update_voicetel_domain(self, client):
         self.ensure_one()
@@ -331,22 +355,31 @@ class Domain(models.Model):
                 self.sid,
                 friendly_name=self.friendly_name,
                 voice_url=self.application.voice_url,
+                voice_method='POST',
                 voice_fallback_url=self.application.voice_fallback_url,
+                voice_fallback_method='POST',
                 voice_status_callback_url=self.application.voice_status_url,
+                voice_status_callback_method='POST',
             )
             debug(self, "Domain {} updated".format(self.friendly_name))
+        except NotFoundError:
+            logger.warning(
+                "VoiceML domain %s not found, creating.", self.friendly_name
+            )
+            self.create_domain(client)
         except Exception as e:
-            if "not found" in str(e):
-                logger.warning(
-                    "VoiceML domain %s not found, creating.", self.friendly_name
-                )
-                self.create_domain(client)
-            elif _domain_taken(e):
+            if _domain_taken(e):
                 raise ValidationError("This domain name is already used in VoiceML!")
             else:
                 raise
 
     def write(self, vals):
+        if 'subdomain' in vals and any(
+                rec.sid and rec.subdomain != vals['subdomain'] for rec in self):
+            # VoiceML cannot rename a domain: the phones and the dialplan
+            # would use an address that does not exist.
+            raise ValidationError(
+                "The label of a domain created in VoiceTel cannot be changed!")
         if not self.env["connect.settings"].get_param("voicetel_auto_sync"):
             return super().write(vals)
         if not (
@@ -374,6 +407,8 @@ class Domain(models.Model):
         2. Create in VoiceML what exists only in Odoo (handles account migration)
         3. Update what exists in both
         """
+        # Reachable over RPC, while the API key is read with sudo.
+        check_access(self, 'write')
         client = self.env["connect.settings"].get_voicetel_client()
         voicetel_sids = set([k.sid for k in client.sip.domains.iter()])
         odoo_records = self.search([])
@@ -395,6 +430,7 @@ class Domain(models.Model):
         found = re.search(r"^(?:sips?:)?([^@]+)@", value)
         return found.group(1) if found else value
 
+    @api.private
     @api.model
     def route_call(self, request, params=None):
         """Route a call placed from a device registered on a SIP domain."""
@@ -431,16 +467,12 @@ class Domain(models.Model):
         else:
             return "<Response><Say>Extension not found. Goodbye! </Say></Response>"
 
+    @api.private
     def originate_external_call(self, number, request, params=None):
         debug(self, "Outgoing call to %s" % number)
-        default_number = self.env["connect.voicetel.outgoing_callerid"].sudo().search(
-            [("is_default", "=", True)], limit=1
-        )
-        user = self.env["connect.user"].get_user_by_uri(request.get("Caller"))
-        if user and user.voicetel_outgoing_callerid:
-            callerId = user.voicetel_outgoing_callerid.number
-        else:
-            callerId = default_number.number if default_number else False
+        users = self.env["connect.user"]
+        user = users.get_user_by_uri(request.get("Caller"))
+        callerId = (user or users)._voicetel_outgoing_number()
         if not callerId:
             return "<Response><Say>You must select a default number for caller ID!</Say></Response>"
         settings = self.env['connect.settings'].sudo()
