@@ -83,6 +83,9 @@ the `dialplan_dograh_outbound` template (audio_fork to the
 `${dograh_ws_url}` channel variable + park); everything else falls
 through to super.
 
+On Odoo 15 a `post_load` hook passes JSON bodies for `/dograh/api/*` to these HTTP
+routes. Without it Odoo 15 treats them as JSON-RPC and rejects them.
+
 ## FreeSWITCH templates (data/fs_templates.xml)
 
 - `dialplan_dograh_agent` — inbound agent extension.

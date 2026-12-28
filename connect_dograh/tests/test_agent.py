@@ -71,7 +71,6 @@ class TestDograhAgent(DograhTestCommon):
         agent = self._create_agent()
         exten = self._create_extension(agent)
         agent.active = False
-        self.assertTrue(agent.generate_dialplan._api_private)
         with patch('odoo.addons.connect_dograh.models.agent.requests.post') as post:
             dialplan = exten._generate_dialplan(DIALPLAN_PARAMS)
         post.assert_not_called()

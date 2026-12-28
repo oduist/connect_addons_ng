@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Pipecat',
-    'version': '15.0.1.0.2',
+    'version': '15.0.1.0.3',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
@@ -19,6 +19,7 @@
         'views/settings.xml',
     ],
     'images': ['static/description/banner.png'],
+    'post_load': 'post_load',
     'installable': True,
     'application': False,
 }
