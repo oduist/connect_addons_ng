@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Book
 - **Technical:** `connect_book`
-- **Version:** 19.0.1.0.9
+- **Version:** 19.0.1.0.10
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **Auto-install:** False
