@@ -1,7 +1,7 @@
 /** @odoo-module **/
 
 import {useService} from "@web/core/utils/hooks"
-import {setFocus} from "@connect_voicetel/js/utils"
+import {cleanDialled, setFocus, shownNumber} from "@connect_voicetel/js/utils"
 import {Component, proxy, signal, t, useProps, onWillStart} from "@odoo/owl"
 
 const searching = {
@@ -18,6 +18,7 @@ export class Contacts extends Component {
         isContact: t.boolean().optional(),
         isForward: t.boolean().optional(),
         contactSearch: t.string().optional(),
+        isMasked: t.boolean().optional(),
     })
 
     constructor() {
@@ -69,12 +70,13 @@ export class Contacts extends Component {
         this.searchPartner()
     }
 
-    _onSearchContact(ev) {
-        if (ev.key === "Enter") {
-            this._contactCall()
-        } else {
-            this._contactSearchQuery({searchQuery: ev.target.value})
-        }
+    /** Pasted and dropped text arrives without a key event. */
+    _onInputContact(ev) {
+        this._contactSearchQuery({searchQuery: ev.target.value})
+    }
+
+    _onEnterContact(ev) {
+        if (ev.key === "Enter") this._contactCall()
     }
 
     _onClickClearSearchContact(ev) {
@@ -90,66 +92,80 @@ export class Contacts extends Component {
     }
 
     _contactCall() {
+        const typed = cleanDialled(this.searchQuery)
         let phoneNumber
         if (this.state.partners.length + this.state.users.length === 1) {
             if (this.state.partners.length) {
                 const contact = this.state.partners[0]
-                phoneNumber = contact.phone ? contact.phone : contact.mobile
+                phoneNumber = contact.phone_sanitized
             } else {
-                phoneNumber = this.state.users[0].exten
+                phoneNumber = this.state.users[0].exten_number
             }
-        } else {
-            phoneNumber = this.searchQuery
+        } else if (!this.state.partners.length && !this.state.users.length && /^\+?[0-9*#]+$/.test(typed)) {
+            phoneNumber = typed
         }
 
-        if (this.isTransfer) {
-            this._onClickMakeTransfer(phoneNumber)
-        } else if (this.isContact) {
-            this._onClickMakeCall(phoneNumber)
-        } else if (this.isForward) {
-            this._onClickMakeForward(phoneNumber)
-        }
+        this._onClickContact(phoneNumber)
+    }
+
+    shownNumber(number) {
+        return shownNumber(number, this.props.isMasked)
+    }
+
+    _onClickContact(phoneNumber) {
+        if (!phoneNumber) return
+        if (this.isForward) this._onClickMakeForward(phoneNumber)
+        else if (this.isTransfer) this._onClickMakeTransfer(phoneNumber)
+        else this._onClickMakeCall(phoneNumber)
     }
 
     searchPartner() {
         if (this.contactSearch !== searching.all && this.contactSearch !== searching.partners) return
         const self = this
-        if (self.searchQuery) {
+        const query = self.searchQuery
+        self.state.partners = []
+        if (query) {
             self.orm.searchRead(
                 "res.partner",
                 [
-                    ['phone_mobile_search', '=ilike', `%${self.searchQuery}%`],
-                    ['name', '=ilike', `%${self.searchQuery}%`],
+                    ['phone_sanitized', '!=', false],
+                    '|',
+                    ['phone_mobile_search', '=ilike', `%${query}%`],
+                    ['name', '=ilike', `%${query}%`],
                 ],
                 ['id', 'name', 'email', 'phone_sanitized'],
                 {order: 'name asc', limit: 10}
             ).then((records) => {
-                self.state.partners = records
+                if (self.searchQuery === query) self.state.partners = records
             })
-        } else {
-            self.state.partners = []
         }
+    }
+
+    /** The record rules hide other users, so the core directory looks them up. */
+    async findColleagues(query) {
+        let records = await this.orm.call("connect.user", "search_directory", [query, 10])
+        if (this.bus.hasOtherProviders) {
+            // The directory may return an extension that only another provider knows.
+            records = await Promise.all(records.map(async (record) => {
+                if (!record.exten_number) return record
+                const found = await this.orm.call(
+                    "connect.user", "get_user_by_exten_number", [record.exten_number])
+                const isSame = found && found.id === record.id
+                return {...record, exten_number: isSame && found.voicetel_exten_number}
+            }))
+        }
+        return records.filter((record) => record.exten_number)
     }
 
     searchUser() {
         if (this.contactSearch !== searching.all && this.contactSearch !== searching.extensions) return
         const self = this
-        if (self.searchQuery) {
-            self.orm.searchRead(
-                "connect.user",
-                [
-                    '|', ['voicetel_exten_number', '=ilike', `%${self.searchQuery}%`],
-                    ['user', '=ilike', `%${self.searchQuery}%`]
-                ],
-                ['id', 'name', 'voicetel_exten_number', 'user'],
-                {order: 'voicetel_exten_number asc', limit: 10}
-            ).then((records) => {
-                // Templates render user.exten_number; expose the provider field under the legacy key.
-                records.forEach((r) => { r.exten_number = r.voicetel_exten_number })
-                self.state.users = records
+        const query = self.searchQuery
+        self.state.users = []
+        if (query) {
+            self.findColleagues(query).then((records) => {
+                if (self.searchQuery === query) self.state.users = records
             })
-        } else {
-            self.state.users = []
         }
     }
 
@@ -158,11 +174,12 @@ export class Contacts extends Component {
     }
 
     _onClickMakeTransfer(phoneNumber) {
-        this.bus.trigger('busPhoneMakeTransfer', phoneNumber)
+        this.bus.trigger('busPhoneMakeTransfer', cleanDialled(phoneNumber))
     }
 
     _onClickMakeForward(phoneNumber) {
-        this.bus.trigger('busPhoneMakeForward', phoneNumber.replace('+', ''))
+        // The SIP domain only routes outside numbers written with "+".
+        this.bus.trigger('busPhoneMakeForward', cleanDialled(phoneNumber))
     }
 
     _openPartner(id) {

@@ -59,6 +59,7 @@ class Recording(models.Model):
                 self.env['connect.settings']._voicetel_api_host(), url.lstrip('/'))
         return url
 
+    @api.private
     def voicetel_download(self):
         """Pull the audio into the record while VoiceML still serves it.
 
@@ -96,11 +97,15 @@ class Recording(models.Model):
                 debug(self, 'Downloaded VoiceML recording {} ({} bytes)'.format(
                     rec.sid, len(content)))
             except Exception as e:
+                # An HTTP error quotes the final address, which can be a
+                # signed bucket URL. Log only the status.
                 logger.warning(
-                    'Could not download VoiceML recording %s from %s: %s',
-                    rec.sid, rec.media_url, e)
+                    'Could not download VoiceML recording %s: %s %s',
+                    rec.sid, type(e).__name__,
+                    getattr(getattr(e, 'response', None), 'status_code', ''))
         return True
 
+    @api.private
     @api.model
     def on_voicetel_recording_status(self, params):
         self = self.sudo()

@@ -3,12 +3,18 @@ import ast
 import logging
 
 from markupsafe import Markup
+from psycopg2.extensions import TransactionRollbackError
+
+from .settings import format_connect_response
 from .voiceml_response import MessagingResponse
 
-from odoo import models, fields, api, SUPERUSER_ID, release
+from odoo import models, fields, api, SUPERUSER_ID
 from odoo.exceptions import ValidationError
 
 logger = logging.getLogger(__name__)
+
+FAILED_STATUSES = ('failed', 'undelivered')
+FINAL_STATUSES = FAILED_STATUSES + ('delivered', 'read')
 
 
 class ConnectMessage(models.Model):
@@ -21,246 +27,171 @@ class ConnectMessage(models.Model):
         numbers = self.env['connect.voicetel.number'].sudo()
         return super()._owned_message_addresses() | set(numbers.search([]).mapped('phone_number'))
 
+    @api.private
     @api.model
     def voicetel_receive(self, params):
-        try:
-            if params.get('AccountSid') != self.env[
-                'connect.settings'
-            ].sudo().get_param('voicetel_account_sid'):
-                logger.warning(
-                    "Received VoiceML SMS webhook with incorrect AccountSid"
-                )
-                return str(MessagingResponse())
-            if params.get('SmsStatus') == 'received':
-                logger.info(
-                    "Received VoiceTel SMS webhook data:\n%s", params
-                )
-                from_number = params.get('From')
-                to_number = params.get('To')
-                values = self.get_receive_message_values(params)
-                values.update({'message_type': 'sms'})
-                # Media handling
-                try:
-                    if int(params.get('NumMedia', '0') or 0) > 0:
-                        values.update(
-                            {
-                                'media_url': params.get('MediaUrl0'),
-                                'media_content_type': params.get(
-                                    'MediaContentType0'
-                                ),
-                            }
-                        )
-                except Exception:
-                    pass
-                partner = self.env[
-                    'res.partner'
-                ].get_partner_by_number(from_number)
-                if partner:
-                    values.update({'partner': partner.id})
-                # Determine parent and target
-                original_sid = (
-                    params.get('OriginalRepliedMessageSid')
-                    or params.get('originalrepliedmessagesid')
-                    or next(
-                        (
-                            params[k]
-                            for k in params.keys()
-                            if str(k).lower()
-                            == 'originalrepliedmessagesid'
-                        ),
-                        None,
-                    )
-                )
-                parent_msg = False
-                if original_sid:
-                    parent_msg = self.env['connect.message'].search(
-                        [('message_sid', '=', original_sid)], limit=1
-                    )
-                last_message = False
-                if not parent_msg:
-                    last_message = self.env['connect.message'].search(
-                        [
-                            ('from_number', '=', to_number),
-                            ('to_number', '=', from_number),
-                        ],
-                        order='create_date desc',
-                        limit=1,
-                    )
-                target_msg = parent_msg or last_message
-                valid_target = False
-                if (
-                    target_msg
-                    and target_msg.res_model
-                    and target_msg.res_id
-                ):
-                    target_rec = (
-                        self.env[target_msg.res_model]
-                        .sudo()
-                        .browse(target_msg.res_id)
-                    )
-                    if target_rec.exists():
-                        values.update(
-                            {
-                                'res_model': target_msg.res_model,
-                                'res_id': target_msg.res_id,
-                            }
-                        )
-                        valid_target = True
-                    else:
-                        logger.warning(
-                            'Target record %s(%s) does not exist anymore',
-                            target_msg.res_model,
-                            target_msg.res_id,
-                        )
-                        target_msg = False
-                if parent_msg:
-                    values.update({'parent_message': parent_msg.id})
-                message = (
-                    self.env['connect.message'].sudo().create(values)
-                )
-                # Message destination handling
-                if not target_msg:
-                    target_msg = message
-                    valid_target = True
-                    # sudo: this runs as the webhook user, and the routing
-                    # configuration is deliberately admin-only, so an
-                    # unprivileged read raised AccessError and the except
-                    # below swallowed it -- the whole inbound message was
-                    # dropped with only "Error handling incoming SMS" logged.
-                    config = self.env[
-                        'connect.voicetel.message_configuration'
-                    ].sudo().search(
-                        [('number.phone_number', '=', to_number)], limit=1
-                    )
-                    dest_model = (
-                        config.destination
-                        if config and config.destination
-                        else 'res.partner'
-                    )
-                    defaults = {}
-                    if config and config.default_values:
-                        try:
-                            defaults = dict(
-                                ast.literal_eval(
-                                    config.default_values or '{}'
-                                )
-                            )
-                        except Exception as e:
-                            logger.error(
-                                'Invalid default data: %s\n%s',
-                                config.default_values,
-                                e,
-                            )
-                    if dest_model in self.env:
-                        try:
-                            new_rec = (
-                                self.env[dest_model]
-                                .with_context(
-                                    mail_create_nosubscribe=True
-                                )
-                                .sudo()
-                                .create_record_from_message(
-                                    message, default_values=defaults
-                                )
-                            )
-                            target_msg.write(
-                                {
-                                    'res_model': dest_model,
-                                    'res_id': new_rec.id,
-                                }
-                            )
-                        except Exception as e:
-                            logger.warning(
-                                'create_record_from_message failed for %s: %s',
-                                dest_model,
-                                e,
-                            )
-                    else:
-                        logger.warning(
-                            'Destination model %s not found', dest_model
-                        )
-                # Add message to chatter
-                if (
-                    valid_target
-                    and target_msg
-                    and target_msg.res_model
-                    and target_msg.res_id
-                ):
-                    obj = (
-                        self.env[target_msg.res_model]
-                        .with_user(SUPERUSER_ID)
-                        .browse(target_msg.res_id)
-                    )
-                    if obj.exists() and hasattr(obj, 'message_post'):
-                        body = Markup(
-                            "<div class='d-flex flex-row px-1'>"
-                            "<span class='px-1'>{}</span></div>".format(
-                                values.get('body')
-                            )
-                        )
-                        if message.media_url:
-                            body = Markup(
-                                "<div class='d-flex flex-row'>"
-                                "<span class='px-1'>{}</span>"
-                                "<br/>{}</div>".format(
-                                    values.get('body'),
-                                    message.media_widget,
-                                )
-                            )
-                        link = Markup(
-                            '<small><a href="/web#id={}&model=connect.message&view_type=form">'
-                            'Message</a></small>'.format(message.id)
-                        )
-                        body = Markup(str(body) + str(link))
-                        mt_comment = self.env.ref(
-                            'mail.mt_comment'
-                        ).id
-                        kwargs = {
-                            'body': body,
-                            'subtype_id': mt_comment,
-                            'message_type': message.message_type,
-                        }
-                        if partner:
-                            kwargs.update({'author_id': partner.id})
-                        chatter = obj.with_context(
-                            mail_create_nosubscribe=True
-                        ).message_post(**kwargs)
-                        chatter.connect_message = message
-                        self.env[
-                            'connect.settings'
-                        ].connect_reload_view(target_msg.res_model)
-            else:
-                # Update message status
-                logger.info(
-                    "Received Update VoiceTel SMS webhook data:\n%s", params
-                )
-                message = (
-                    self.env['connect.message']
-                    .sudo()
-                    .search(
-                        [
-                            (
-                                'message_sid',
-                                '=',
-                                params.get('MessageSid'),
-                            )
-                        ]
-                    )
-                )
-                status = params.get('MessageStatus') or params.get('SmsStatus')
-                message.update({'status': status})
-                if status in ('failed', 'undelivered'):
-                    values = {
-                        'error_code': params.get('ErrorCode'),
-                        'has_error': True,
-                    }
-                    # VoiceML does not send ErrorMessage on status callbacks.
-                    if params.get('ErrorMessage'):
-                        values['error_message'] = params.get('ErrorMessage')
-                    message.update(values)
-        except Exception as e:
-            logger.error("Error handling incoming SMS: %s", e)
+        """Store an inbound message or apply a delivery receipt.
+
+        A message that cannot be stored raises, so that Odoo can replay the
+        request and VoiceML can use the fallback URL. Acknowledging it would
+        lose the message.
+        """
+        if params.get('AccountSid') != self.env[
+            'connect.settings'
+        ].sudo().get_param('voicetel_account_sid'):
+            logger.warning(
+                "Received VoiceML SMS webhook with incorrect AccountSid"
+            )
+        elif params.get('SmsStatus') == 'received':
+            self._voicetel_receive_message(params)
+        else:
+            self._voicetel_update_message_status(params)
         return str(MessagingResponse())
+
+    @api.model
+    def _voicetel_receive_message(self, params):
+        messages = self.env['connect.message']
+        sid = params.get('MessageSid')
+        logger.info('Received VoiceTel message %s', sid)
+        # The fallback URL repeats a message whose first delivery timed out.
+        if sid and messages.sudo().search_count(
+                [('message_sid', '=', sid), ('direction', '=', 'incoming')]):
+            return
+        from_number = params.get('From')
+        to_number = params.get('To')
+        values = self.get_receive_message_values(params)
+        values['message_type'] = 'sms'
+        partner = self.env['res.partner'].get_partner_by_number(from_number)
+        if partner:
+            values['partner'] = partner.id
+        original_sid = next(
+            (value for key, value in params.items()
+             if str(key).lower() == 'originalrepliedmessagesid' and value),
+            None,
+        )
+        previous = messages
+        if original_sid:
+            previous = messages.search(
+                [('message_sid', '=', original_sid)], limit=1)
+            if previous:
+                values['parent_message'] = previous.id
+        if not previous:
+            previous = messages.search(
+                [
+                    ('from_number', '=', to_number),
+                    ('to_number', '=', from_number),
+                ],
+                order='create_date desc',
+                limit=1,
+            )
+        if previous._voicetel_has_target():
+            values.update(
+                {'res_model': previous.res_model, 'res_id': previous.res_id})
+        message = messages.sudo().create(values)
+        if not message.res_id:
+            message._voicetel_route_inbound()
+        message._voicetel_post_inbound()
+
+    def _voicetel_has_target(self):
+        """Whether the record this message is linked to still exists."""
+        if not self.res_model or not self.res_id or self.res_model not in self.env:
+            return False
+        return bool(self.env[self.res_model].sudo().browse(self.res_id).exists())
+
+    def _voicetel_route_inbound(self):
+        """Create the record configured for the number and link it."""
+        self.ensure_one()
+        # sudo: the webhook user has no access to the routing configuration,
+        # which is deliberately admin-only.
+        config = self.env['connect.voicetel.message_configuration'].sudo().search(
+            [('number.phone_number', '=', self.to_number)], limit=1)
+        model = config.destination or 'res.partner'
+        if model not in self.env:
+            logger.warning('Destination model %s not found', model)
+            return
+        try:
+            # A rejected default value must not lose the stored message.
+            with self.env.cr.savepoint():
+                defaults = dict(ast.literal_eval(config.default_values or '{}'))
+                record = (
+                    self.env[model]
+                    .sudo()
+                    .with_context(mail_create_nosubscribe=True)
+                    .create_record_from_message(self, default_values=defaults)
+                )
+                links = {'res_model': model, 'res_id': record.id}
+                if model == 'res.partner' and not self.partner:
+                    links['partner'] = record.id
+                self.write(links)
+        except TransactionRollbackError:
+            # Odoo replays the whole request in a fresh transaction.
+            raise
+        except Exception as e:
+            logger.warning(
+                'Could not route message %s to %s (%s)',
+                self.id, model, type(e).__name__)
+
+    def _voicetel_chatter_link(self):
+        self.ensure_one()
+        return Markup(
+            '<small><a href="/web#id=%s&amp;model=connect.message&amp;view_type=form">'
+            'Message</a></small>') % self.id
+
+    def _voicetel_post_inbound(self):
+        self.ensure_one()
+        if not self._voicetel_has_target():
+            return
+        obj = self.env[self.res_model].with_user(SUPERUSER_ID).browse(self.res_id)
+        if not hasattr(obj, 'message_post'):
+            return
+        # The text comes from an outside sender, so it is escaped here.
+        body = Markup(
+            "<div class='d-flex flex-row px-1'><span class='px-1'>%s</span>%s</div>"
+        ) % (self.body or '', Markup(self.media_widget or ''))
+        kwargs = {
+            'body': body + self._voicetel_chatter_link(),
+            'subtype_id': self.env.ref('mail.mt_comment').id,
+            'message_type': self.message_type,
+        }
+        if self.partner:
+            kwargs['author_id'] = self.partner.id
+        try:
+            with self.env.cr.savepoint():
+                chatter = obj.with_context(
+                    mail_create_nosubscribe=True).message_post(**kwargs)
+                chatter.connect_message = self
+        except TransactionRollbackError:
+            raise
+        except Exception as e:
+            logger.warning(
+                'Could not post message %s to the chatter (%s)',
+                self.id, type(e).__name__)
+            return
+        self.env['connect.settings'].connect_reload_view(self.res_model)
+
+    @api.model
+    def _voicetel_update_message_status(self, params):
+        sid = params.get('MessageSid')
+        status = params.get('MessageStatus') or params.get('SmsStatus')
+        logger.info('Received VoiceTel message %s status %s', sid, status)
+        # Without a SID the search would match every message that has none.
+        if not sid or not status:
+            return
+        message = self.env['connect.message'].sudo().search(
+            [('message_sid', '=', sid), ('status', '!=', 'received')])
+        # Receipts can arrive out of order.
+        message = message.filtered(
+            lambda rec: rec.status not in FINAL_STATUSES or status in FINAL_STATUSES)
+        values = {'status': status}
+        if status in FAILED_STATUSES:
+            values.update({
+                'error_code': params.get('ErrorCode'),
+                'has_error': True,
+            })
+            # VoiceML does not send ErrorMessage on status callbacks.
+            if params.get('ErrorMessage'):
+                values['error_message'] = params.get('ErrorMessage')
+        message.write(values)
 
     def send(
         self,
@@ -276,7 +207,20 @@ class ConnectMessage(models.Model):
                 recipient, body, res_id=res_id, res_model=res_model,
                 outgoing_callerid=outgoing_callerid, **kwargs)
         sender_user = self.env.user
-        message_data = {
+        record = None
+        if res_model and res_id and res_model in self.env:
+            record = self.env[res_model].browse(res_id).exists()
+            # The chatter note below is posted as the superuser. Refuse a
+            # record the sender cannot open before the message is paid for.
+            record.check_access('read')
+        sender = outgoing_callerid or sender_user.connect_user._voicetel_outgoing_number()
+        if not sender:
+            raise ValidationError(
+                'Select an outgoing caller ID for the user or a default one first!')
+        sent = self.voicetel_client_send(recipient, sender, body)
+        partner = self.env['res.partner'].get_partner_by_number(recipient)
+        # sudo: the ledger keeps every accepted message, whoever sent it.
+        message = self.env['connect.message'].sudo().create({
             'message_type': 'sms',
             'to_number': recipient,
             'body': body,
@@ -284,81 +228,54 @@ class ConnectMessage(models.Model):
             'res_id': res_id,
             'res_model': res_model,
             'status': 'sent',
-        }
-        if outgoing_callerid:
-            sender = outgoing_callerid
-        else:
-            number = sender_user.connect_user.voicetel_outgoing_callerid
-            if not number:
-                raise ValidationError(
-                    'You dont have an outgoing callerid number!'
-                )
-            sender = number.number
-        message = self.voicetel_client_send(recipient, sender, body)
-        if not message:
-            raise ValidationError(
-                'Unexpected error! Contact admin or maintainer!'
-            )
-        partner = self.env['res.partner'].get_partner_by_number(recipient)
-        message_data.update(
-            {
-                'voicetel_account_sid': message.account_sid,
-                'from_number': sender,
-                'partner': partner.id,
-                'num_media': message.num_media,
-                'error_code': message.error_code,
-                'error_message': message.error_message,
-                'message_sid': message.sid,
-            }
-        )
-        message = self.env['connect.message'].sudo().create(message_data)
-        # Add message to chatter
-        if res_model and res_id:
-            mt_note = self.env.ref('mail.mt_note').id
-            obj = (
-                self.env[res_model]
-                .with_user(SUPERUSER_ID)
-                .browse(res_id)
-            )
-            if hasattr(obj, 'message_post'):
-                link = Markup(
-                    '<small><a href="/web#id={}&model=connect.message&view_type=form">'
-                    'Message</a></small>'.format(message.id)
-                )
-                chat_body = Markup(str(body) + '<br/>' + str(link))
-                kwargs = {
-                    'body': chat_body,
-                    'subtype_id': mt_note,
-                    'message_type': message.message_type,
-                }
-                kwargs.update(
-                    {'author_id': sender_user.partner_id.id}
-                )
-                chatter = obj.with_context(
-                    mail_create_nosubscribe=True
-                ).message_post(**kwargs)
-                mail_notification_values = [
-                    {
-                        'author_id': chatter.author_id.id,
-                        'mail_message_id': chatter.id,
-                        'res_partner_id': chatter.author_id.id,
-                        'sms_number': sender,
-                        'notification_type': message.message_type,
-                        'is_read': True,
-                        'notification_status': 'ready',
-                    }
-                ]
-                self.env['mail.notification'].sudo().create(
-                    mail_notification_values
-                )
-                self.env['connect.settings'].connect_reload_view(
-                    res_model
-                )
+            'voicetel_account_sid': sent.account_sid,
+            'from_number': sender,
+            'partner': partner.id,
+            'num_media': sent.num_media,
+            'message_sid': sent.sid,
+        })
+        if record and hasattr(record, 'message_post'):
+            message._voicetel_post_outbound(record)
 
-    def voicetel_client_send(self, recipient, sender, body):
+    def _voicetel_post_outbound(self, record):
+        """Log a sent message. VoiceTel already accepted it, so an error here
+        must not roll the receipt back and invite a second send."""
+        self.ensure_one()
+        author = self.sender_user.partner_id
         try:
-            settings = self.env['connect.settings'].sudo()
-            client = settings.get_voicetel_client()
+            with self.env.cr.savepoint():
+                chatter = record.with_user(SUPERUSER_ID).with_context(
+                    mail_create_nosubscribe=True
+                ).message_post(
+                    body=Markup('%s<br/>%s') % (
+                        self.body or '', self._voicetel_chatter_link()),
+                    subtype_id=self.env.ref('mail.mt_note').id,
+                    message_type=self.message_type,
+                    author_id=author.id,
+                )
+                self.env['mail.notification'].sudo().create({
+                    'author_id': author.id,
+                    'mail_message_id': chatter.id,
+                    'res_partner_id': author.id,
+                    'sms_number': self.from_number,
+                    'notification_type': self.message_type,
+                    'is_read': True,
+                    'notification_status': 'ready',
+                })
+        except Exception as e:
+            # A conflict is not re-raised: replaying the request would send
+            # the message again.
+            logger.warning(
+                'Could not post message %s to the chatter (%s)',
+                self.id, type(e).__name__)
+            return
+        self.env['connect.settings'].connect_reload_view(record._name)
+
+    @api.private
+    def voicetel_client_send(self, recipient, sender, body):
+        settings = self.env['connect.settings'].sudo()
+        client = settings.get_voicetel_client()
+        try:
             message = client.messages.create(
                 to=recipient,
                 from_=sender,
@@ -366,15 +283,17 @@ class ConnectMessage(models.Model):
                 status_callback=settings.voicetel_webhook_url(
                     'voicetel/webhook/message'),
             )
-            if message.error_code:
-                logger.error('VoiceML refused the message to %s: %s %s',
-                             recipient, message.error_code, message.error_message)
-                return False
-            logger.info('Message to %s is sent.', recipient)
-            return message
         except Exception as e:
-            logger.exception(e)
-            return False
+            logger.warning('VoiceML message request failed (%s)', type(e).__name__)
+            raise ValidationError('VoiceTel could not send the message: {}'.format(
+                format_connect_response(e))) from e
+        if message.error_code:
+            logger.warning(
+                'VoiceML refused message %s: %s', message.sid, message.error_code)
+            raise ValidationError('VoiceTel refused the message: {} {}'.format(
+                message.error_code, message.error_message or '').strip())
+        logger.info('Message %s is sent.', message.sid)
+        return message
 
     def _check_retry_provider(self, provider):
         super()._check_retry_provider(provider)
@@ -393,18 +312,11 @@ class ConnectMessage(models.Model):
         for rec in self:
             if rec.status != 'failed':
                 continue
-            try:
-                self.env['connect.message'].send(
-                    recipient=rec.to_number,
-                    body=rec.body or '',
-                    res_id=rec.res_id or None,
-                    res_model=rec.res_model or None,
-                    outgoing_callerid=rec.from_number or None,
-                )
-            except ValidationError:
-                raise
-            except Exception as e:
-                logger.exception(
-                    'Retry send failed for message %s: %s', rec.id, e
-                )
+            self.env['connect.message'].send(
+                recipient=rec.to_number,
+                body=rec.body or '',
+                res_id=rec.res_id or None,
+                res_model=rec.res_model or None,
+                outgoing_callerid=rec.from_number or None,
+            )
         return True

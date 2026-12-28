@@ -14,3 +14,5 @@ from . import test_inbound_message_routing
 from . import test_messaging
 from . import test_number_sync
 from . import test_exten_destination
+from . import test_routing_and_sip_sync
+from . import test_ledger_events
