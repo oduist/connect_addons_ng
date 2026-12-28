@@ -53,6 +53,6 @@ From `__manifest__.py`:
 
 ## Employees in the phone
 
-A compatible Connect phone shows Employees under **Number details** for
+On Odoo 16 and later, a compatible Connect phone shows Employees under **Number details** for
 the exact employee work contact. The count includes readable records
 in selected companies and shared records. This shortcut opens existing employee records only.

@@ -4,14 +4,8 @@ from odoo.tests import TransactionCase, tagged
 @tagged('post_install', '-at_install')
 class TestHrPhoneDocuments(TransactionCase):
 
-    def test_exact_contact_documents(self):
+    def test_employees_need_a_work_contact(self):
+        """Odoo 15 employees have no work contact, so the shortcut is left out."""
         contact = self.env['res.partner'].create({
             'name': 'Hr Contact', 'email': 'hr@example.test'})
-
-        def doc(key):
-            result, = contact._connect_contact_documents(key)
-            return result
-
-        employee = self.env['hr.employee'].create({'name': 'Colleague', 'work_contact_id': contact.id})
-        self.assertEqual(self.env['hr.employee'].search(doc('employees')['domain']), employee)
-        self.assertFalse(doc('employees')['create'])
+        self.assertFalse(contact._connect_contact_documents('employees'))

@@ -1,5 +1,11 @@
 from unittest.mock import patch
 
+from psycopg2.errors import SerializationFailure
+
+from odoo.exceptions import AccessError, ValidationError
+from odoo.tests import new_test_user
+from odoo.tools import mute_logger
+
 from .common import ConnectHrTestCommon
 
 
@@ -11,7 +17,7 @@ class TestProcessEvent(ConnectHrTestCommon):
         employee-by-caller-number auto-link runs as a side effect, rather
         than faking the link by hand."""
         emp = self.Employee.create({'name': 'Bob', 'work_phone': '+380671234567'})
-        self.env.flush_all()
+        self.env['base'].flush()
         channel = self._create_channel('hr-pce1', caller='+380671234567', called='+380670000001')
         channel.status = 'completed'
         with self.mock_connect_reload_view(), \
@@ -26,3 +32,90 @@ class TestProcessEvent(ConnectHrTestCommon):
         call = self._create_call()
         call.employee = emp
         self.assertEqual(call.ref, emp)
+
+    def test_match_uses_the_company_of_the_call(self):
+        company = self.env['res.company'].create({'name': 'Second'})
+        number = '+380671234567'
+        first, second = self.Employee.create([
+            {'name': 'First', 'mobile_phone': number, 'company_id': self.env.company.id},
+            {'name': 'Second', 'mobile_phone': number, 'company_id': company.id}])
+        for employee in (first, second):
+            call = self._create_call(caller=number, routing_company_id=employee.company_id.id)
+            call._match_call_records()
+            self.assertEqual(call.employee, employee)
+
+    def test_origin_employee_wins_over_a_shared_number(self):
+        number = '+380671234567'
+        origin, _latest = self.Employee.create([
+            {'name': name, 'mobile_phone': number} for name in ('Origin', 'Latest')])
+        vals = {'called': number, 'direction': 'outgoing',
+                'origin_model': 'hr.employee', 'origin_res_id': origin.id}
+        call = self._create_call(**vals)
+        call._match_call_records()
+        self.assertEqual(call.employee, origin)
+        # An employee of another company cannot be linked through the origin.
+        company = self.env['res.company'].create({'name': 'Second'})
+        call = self._create_call(routing_company_id=company.id, **vals)
+        call._match_call_records()
+        self.assertFalse(call.employee)
+
+    def test_removed_link_is_not_restored(self):
+        emp = self.Employee.create({'name': 'Bob', 'mobile_phone': '+380671234567'})
+        for remove in (lambda call: call.unlink_employee(),
+                       lambda call: call.write({'employee': False})):
+            call = self._create_call(caller='+380671234567')
+            call._match_call_records()
+            self.assertEqual(call.employee, emp)
+            remove(call)
+            call._match_call_records()
+            self.assertFalse(call.employee)
+            call.employee = emp
+            self.assertFalse(call.employee_unlinked)
+
+    def test_only_connect_admin_changes_the_link(self):
+        emp = self.Employee.create({'name': 'Bob', 'mobile_phone': '+380671234567'})
+        user = new_test_user(
+            self.env, login='hr-call-user', groups='base.group_user,connect.group_user')
+        admin = new_test_user(
+            self.env, login='hr-call-admin', groups='base.group_user,connect.group_admin')
+        call = self._create_call(answered_user=user.id, employee=emp.id)
+        with self.assertRaises(AccessError):
+            call.with_user(user).unlink_employee()
+        for vals in ({'employee': False}, {'employee_unlinked': True}):
+            with self.subTest(vals=vals), self.assertRaises(AccessError):
+                call.with_user(user).write(vals)
+        self.assertEqual(call.employee, emp)
+        created = self.Call.with_user(user).create({'employee': emp.id, 'caller_user': user.id})
+        self.assertFalse(created.sudo().employee)
+        call.with_user(admin).unlink_employee()
+        self.assertFalse(call.employee)
+        call.with_user(admin).employee = emp
+        self.assertEqual(call.employee, emp)
+
+    def test_link_rejects_an_employee_of_another_company(self):
+        company = self.env['res.company'].create({'name': 'Second'})
+        foreign = self.Employee.create({'name': 'Bob', 'company_id': self.env.company.id})
+        own = self.Employee.create({'name': 'Sue', 'company_id': company.id})
+        call = self._create_call(routing_company_id=company.id)
+        with self.assertRaises(ValidationError):
+            call.employee = foreign
+        call.employee = own
+        self.assertEqual(call.employee, own)
+
+    def test_failed_match_keeps_the_transaction(self):
+        call = self._create_call(caller='+380671234567')
+
+        def broken_query(*args, **kwargs):
+            self.env.cr.execute('SELECT 1/0')
+
+        with patch.object(type(self.Employee), 'get_employee_by_number',
+                          autospec=True, side_effect=broken_query), \
+                self.assertLogs('odoo.addons.connect_hr.models.call', 'ERROR'), \
+                mute_logger('odoo.sql_db'):
+            call._match_call_records()
+        self.assertTrue(call.exists())
+        # Odoo must see a conflict to retry the event.
+        with patch.object(type(self.Employee), 'get_employee_by_number',
+                          autospec=True, side_effect=SerializationFailure), \
+                self.assertRaises(SerializationFailure):
+            call._match_call_records()
