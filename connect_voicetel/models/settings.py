@@ -272,7 +272,11 @@ class Settings(models.Model):
                 number, res_model=res_model, res_id=res_id, user=user, **kwargs)
         # Extension 0100 is not extension 100, and extensions can be longer
         # than MAX_EXTEN_LEN.
-        dialed = re.sub(r"[\s().-]", "", number) if isinstance(number, str) else ""
+        dialed = number.strip() if isinstance(number, str) else ""
+        # As on the web phone: the trunk zero of "+44 (0)20" is not dialed after
+        # a country code, except in Italy and San Marino.
+        dialed = re.sub(r"^(\+(?!39|378)[\d\s.-]+)\(0\)", r"\1", dialed)
+        dialed = re.sub(r"[\s()./-]", "", dialed)
         if not (dialed.isdecimal() and self.env["connect.voicetel.exten"].search_count(
                 [("number", "=", dialed)])):
             dialed = strip_number(dialed)
