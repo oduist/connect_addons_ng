@@ -9,21 +9,26 @@ shared settings that influence it.
 Matching runs inside `connect.call.process_call_event()` — the hook every provider
 calls when a call is created — immediately after the core has recorded the call:
 
-1. The module picks the **other party's** number: the **caller** for an incoming
-   call, the **called** number for an outgoing call.
-2. That number is normalized and looked up against the employee's normalized
-   **Work Phone** (`work_phone`) and **Work Mobile** (`mobile_phone`).
-3. If exactly one (most recent) employee matches, it is attached to the call's
-   `employee` field.
+1. A call started from an employee record is linked to that employee.
+2. Otherwise the module picks the **other party's** number: the **caller** for an
+   incoming call, the **called** number for an outgoing call.
+3. That number is normalized and looked up against the employee's normalized
+   **Work Phone** (`work_phone`) and **Work Mobile** (`mobile_phone`). A local
+   number is read in the country of the employee's company.
+4. The matching employee is attached to the call's `employee` field. If several
+   employees share the number, the most recently created one is used.
+
+Only employees of the company that owns the call are considered. If the call has no
+company, the current company is used.
 
 !!! note "Short numbers are ignored"
-    A number shorter than the internal-extension threshold is skipped, so internal
-    extensions are never mistakenly matched against a full 10+ digit phone number.
-    The lookup tries the `+<digits>` form first, then the bare digits.
+    Numbers of up to four digits are skipped, so internal extensions are never
+    matched against a full phone number. Names such as "anonymous" are skipped too.
 
 The match runs only when the call has no employee yet, so a manual assignment is
-never overwritten. Matches are recorded in the `connect.debug` log for
-troubleshooting.
+never overwritten. If an administrator removes the employee, with **Unlink** or by
+clearing the field, later events of the same call do not restore it. Matches are
+recorded in the `connect.debug` log for troubleshooting.
 
 ### Fields added to the employee
 
