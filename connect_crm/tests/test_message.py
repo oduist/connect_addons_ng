@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 
+from odoo.addons.connect import compat
 from odoo.tests import tagged
 
 from .common import ConnectCrmTestCommon
@@ -22,6 +23,25 @@ class TestLeadFromMessage(ConnectCrmTestCommon):
         self.assertEqual(lead.phone, '+380672424244')
         self.assertEqual(lead.name, '+380672424244')
         self.assertIn('from SMS', lead.description or '')
+
+    def test_new_lead_is_visible_to_salespeople(self):
+        Lead = self.Lead.with_user(self.webhook_user).sudo()
+        lead = Lead.create_record_from_message(SimpleNamespace(from_number='+380672424245'))
+        self.assertFalse(lead.user_id)
+        self.assertEqual(lead.company_id, self.env.company)
+        self.assertTrue(compat.has_access(lead.with_user(self.salesperson), 'read'))
+        assigned = Lead.create_record_from_message(
+            SimpleNamespace(from_number='+380672424246'), default_values={'user_id': self.salesperson.id})
+        self.assertEqual(assigned.user_id, self.salesperson)
+
+    def test_merge_keeps_messages(self):
+        leads = self._create_lead(name='First') + self._create_lead(name='Second')
+        messages = self.env['connect.message'].create([
+            {'from_number': '+380672424247', 'to_number': '+380440000001', 'body': 'Hello',
+             'res_model': 'crm.lead', 'res_id': lead.id} for lead in leads])
+        merged = leads.merge_opportunity()
+        self.assertEqual(messages.mapped('res_id'), [merged.id] * 2)
+        self.assertTrue(all(message.ref == merged for message in messages))
 
     def test_short_senders_reuse_their_lead(self):
         for sender in ('1234', 'DHL'):
