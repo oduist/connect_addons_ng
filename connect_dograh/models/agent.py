@@ -109,10 +109,14 @@ class DograhAgent(models.Model):
                 '<action application="respond" data="486"/>'
                 '</condition></extension>').format(
                     agent_id=self.id, number=escape(re.escape(number), {'"': '&quot;'}))
-        recording_url = ''
-        # A menu or queue may have left its own recording of this call running.
-        if self.record_calls and not self.env[
-                'connect.freeswitch.exten']._already_recording(params):
+        recording_url = segment_url = ''
+        if self.env['connect.freeswitch.exten']._already_recording(params):
+            # A menu or queue left its own recording running. FreeSWITCH feeds
+            # recordings in the order they were attached, so that one would miss
+            # the agent's audio, which mod_audio_fork adds after it.
+            base_url = settings._get_recording_webhook_url()
+            segment_url = base_url and base_url + '/${uuid}__dograh.wav'
+        elif self.record_calls:
             recording_url = settings._get_recording_webhook_url()
         return self.env['connect.freeswitch.template'].sudo()._render(
             'dialplan_dograh_agent', {
@@ -123,4 +127,5 @@ class DograhAgent(models.Model):
                 'media_watchdog': run.get('media_watchdog') is True,
                 'record_calls': self.record_calls,
                 'recording_url': recording_url,
+                'segment_url': segment_url,
             })
