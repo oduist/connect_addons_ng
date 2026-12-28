@@ -5,11 +5,17 @@ from datetime import timedelta
 import httpx
 
 from odoo import fields, models, api
+from odoo.tools import config
 from odoo.tools.binary import BinaryBytes
 
 from .call import BIRD_RECORDING_MAX_ATTEMPTS
 
 logger = logging.getLogger(__name__)
+
+# httpx logs every request address at INFO, and anyone holding the signed
+# address of a recording can hear it. Keep a level that was set explicitly.
+if logging.getLogger('httpx').level == logging.NOTSET:
+    logging.getLogger('httpx').setLevel(logging.WARNING)
 
 
 class Recording(models.Model):
@@ -151,4 +157,8 @@ class Recording(models.Model):
                 'bird_recording_attempts': attempts,
                 'bird_recording_pending': not complete and attempts < BIRD_RECORDING_MAX_ATTEMPTS,
             })
+            # A timeout or conflict must not discard the finished downloads.
+            # The test cursor forbids commit.
+            if not config['test_enable']:
+                self.env.cr.commit()
         return True
