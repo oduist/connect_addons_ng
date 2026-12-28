@@ -3,6 +3,8 @@ import secrets
 import unittest
 from unittest.mock import Mock, patch
 
+from psycopg2.extensions import TransactionRollbackError
+
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import TransactionCase, new_test_user, tagged
 
@@ -105,6 +107,19 @@ class TestCatalog(TransactionCase):
         self.client.request.return_value = {}
         self.run_operation('delete_secret_route', params, {}, ticket)
         self.assertFalse(self.settings._elevenlabs_owned('secret', 'new_secret'))
+
+    def test_database_conflict_leaves_the_confirmation_unused(self):
+        create = 'create_secret_route'
+        data = {'body': {'name': 'Test', 'type': 'new', 'value': 'private-input'}}
+        ticket = self.review(create, data, {})['ticket']
+        with patch.object(type(self.settings), '_elevenlabs_lock_receipts', autospec=True,
+                          side_effect=TransactionRollbackError()):
+            with self.assertRaises(TransactionRollbackError):
+                self.run_operation(create, data, {}, ticket)
+        self.client.request.assert_not_called()
+        self.client.request.return_value = {'secret_id': 'replayed_secret'}
+        self.run_operation(create, data, {}, ticket)
+        self.assertTrue(self.settings._elevenlabs_owned('secret', 'replayed_secret'))
 
     def test_uncertain_write_holds_across_tickets(self):
         name = 'text_to_speech_full'
