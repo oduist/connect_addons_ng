@@ -7,14 +7,16 @@ button, recordings, and the two shared settings that influence it.
 ## How tasks and projects are matched
 
 Matching runs inside `connect.call.process_call_event()` — the hook every provider
-calls when a call is created — right after the core has recorded the call and
+calls for each call event — after the core has updated the call and
 resolved its partner. The lookup tries a task first, then falls back to a project:
 
 1. If the call already has a task or a project, or somebody removed the
    link, nothing happens (a manual choice is never overwritten).
 2. Otherwise, if the call has a **partner**, the module searches for that partner's
    most recent **open task** — a task whose kanban stage is **not folded** and
-   not marked as a closing stage. If found, it is attached to the call's `task` field.
+   not marked as a closing stage. Tasks of a
+   project without stages also count as open. Private tasks without a stage are
+   skipped. If found, it is attached to the call's `task` field.
 3. If no open task exists, the module searches for that partner's most recent
    **project** and attaches it to the call's `project` field.
 
@@ -52,8 +54,8 @@ all calls linked to that record.
 
 ## Recorded Calls
 
-The module extends `connect.recording` with `task` and `project` fields. When a
-recording is created, it inherits the call's link — the call's task if it has one,
+The module extends `connect.recording` with `task` and `project` fields. A
+recording always follows its call's current link — the call's task if it has one,
 otherwise the call's project. Both the task form and the project form show a
 **Recorded Calls** notebook page listing those recordings (start time, caller,
 called number, and an inline player). The page is visible to Connect users only.

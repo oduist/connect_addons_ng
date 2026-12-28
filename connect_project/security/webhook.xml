@@ -6,8 +6,8 @@
          creates them. The lookup searches run .sudo(), bypassing ACLs.
          create_task_button() runs as the interactive Connect user (their own
          rights), not the webhook user, and is the only path that creates a
-         project.task. The connect.recording create-hook (task/project mapping)
-         writes connect.recording fields, not project.task/project.project.
+         project.task. The connect.recording computed links (task/project)
+         write connect.recording fields, not project.task/project.project.
          register_summary_to_rec() runs SUPERUSER. So the webhook user never
          creates, writes or unlinks project.task/project.project directly,
          only needs read. -->
