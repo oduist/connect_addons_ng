@@ -18,7 +18,10 @@ the `x-elevenlabs-agent-token` header. Keep the token out of prompts and URLs.
 Order tools require `call_id` and `channel_sid` from the dynamic variables
 `sip_connect_call_ref` and `sip_connect_channel_sid`. Odoo checks the agent,
 the active call and its company. If supplied, `partner_id` must match the
-call's contact. The context ends on hangup, post-call processing or after
+call's contact. On outgoing and internal calls it may also name the employee
+who dialed or the owner of the calling number, since initiation can suggest
+them before the customer is known. Orders always belong to the call's
+contact. The context ends on hangup, post-call processing or after
 24 hours. An anonymous caller has no order access. A catalog lookup without
 a call uses the public site's company.
 
@@ -28,14 +31,20 @@ a call uses the public site's company.
 |---|---|---|
 | `get_products` | `get_products` | Omit `category_id` or send 0 for all published saleable variants. A positive public category ID includes its subcategories. |
 | `create_sale_order` | `create_order` | Supply a variant `product_id` and a positive `product_quantity` (default 1). The response contains the new draft's `order_name`. |
-| `get_sale_order_info` | `get_order` | Supply the exact `order_name` to see items, quantities, delivery date, weight when available, salesperson and published extension. |
+| `get_sale_order_info` | `get_order` | Supply the exact `order_name` to see the status, items, quantities, delivery date, weight when available, salesperson and published extension. |
 | `get_sale_orders` | `get_orders` | Returns references for the verified customer in the agent's company. |
 
 The catalog includes variant and template IDs, variant name, public
-categories, sales description and list price. The stock figure uses the
-variant's free quantity when Inventory supplies it. A null value means
-availability is unknown. A catalog lookup reserves no stock. Odoo calculates
-the quotation price from the customer's pricelist, currency and quantity.
+categories, sales description, list price and currency. The stock figure uses
+the variant's free quantity when Inventory tracks the product. A null value
+means availability is unknown, as for services and untracked goods. A catalog
+lookup reserves no stock. Odoo calculates the quotation price from the
+customer's pricelist, currency and quantity. The quotation uses the
+customer's language and default invoice and delivery addresses. Delivery
+dates use the customer's time zone, then the company's, and otherwise UTC.
+
+With **Oduist Connect Sale** installed, a new quotation is linked to the call
+unless the call already has an order.
 
 If a creation request times out, check existing quotations before repeating
 it. Each successful creation prepares a new quotation.
