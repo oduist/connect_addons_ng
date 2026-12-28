@@ -19,7 +19,7 @@ the start time in the viewer's time zone.
 | Setting | Description |
 |---------|-------------|
 | **Debug Mode** | Enable detailed debug logging. Logs are auto-cleaned daily. |
-| **Number Search Operation** | How partner phone numbers are matched: `=` (exact) or `like` (pattern). Exact is faster; pattern handles formatting differences. |
+| **Number Search Operation** | How partner phone numbers are matched: **Equal** (exact) or **Like** (pattern). Exact is faster; pattern handles formatting differences. |
 | **Proxy Recordings** | When enabled, recording audio is served through Odoo (requires authentication). When disabled, direct URLs to the provider's storage are used. |
 
 ## Transcription Tab
@@ -28,10 +28,10 @@ Connect uses OpenAI for automatic call transcription and summarization.
 
 | Setting | Description |
 |---------|-------------|
-| **Enable Call Transcription** | Automatically transcribe recordings when they are created. |
+| **Transcript Calls** | Automatically transcribe recordings when they are created. |
 | **Delete Recording After Transcription** | Delete the Odoo recording and its attachment after transcript and summary are stored on the linked call. Disabled by default. |
-| **Transcription Provider** | Currently supports OpenAI. |
-| **OpenAI API Key** | Your OpenAI API key. The saved key is shown as asterisks. Clear the field to remove it. |
+| **Transcript Provider** | Currently supports OpenAI. |
+| **API Key** | Your OpenAI API key. The saved key is shown as asterisks. Clear the field to remove it. Saving the first key also turns on **Transcript Calls** unless you change that setting in the same save. |
 | **Summary Model** | OpenAI model used for call summaries. Defaults to GPT-5.4 mini; GPT-4o remains available. |
 | **Register Summary** | Post call summaries to the chatter of the record the call was started from, the call's contact, and records linked by installed bridge modules (lead, ticket, order...). |
 | **Summary Prompt** | Custom prompt for call summarization. Default: "Summarise this phone call". |
@@ -77,16 +77,15 @@ Navigate to **Connect > Users** to create PBX user accounts.
 | **Greeting Message** | Message spoken to the caller before ringing the user. |
 | **Language** | TTS language used to speak the greeting and voicemail prompt. Default: English (US). |
 | **Voice** | Provider-specific TTS voice name (e.g. `Woman` for Twilio, `Polly.Joanna` for Twilio/Telnyx). Leave empty to use the provider default. |
-| **Missed Call Notifications** | Send notifications for missed calls. |
+| **Missed Calls Notify** | Send notifications for missed calls. |
 | **Click-to-call Provider** | Which installed telephony module originates calls for this user. Leave empty when only one provider module is installed. |
 | **Messaging Provider** | Which installed messaging module sends SMS/WhatsApp for this user. Leave empty when only one messaging module is installed. |
 | **Summary Prompt** | Per-user prompt for AI call summaries, taking the place of the system-wide **Summary Prompt** from the Transcription settings. |
 
 Provider-specific fields (Twilio username/SIP domain, per-provider extension
 numbers, outgoing caller IDs, endpoints) are added to the user form by the
-installed integration modules. When a PBX user is created, the Twilio and
-FreeSWITCH integrations automatically assign an extension number in their own
-numbering plans.
+installed integration modules. Creating a PBX user does not assign an
+extension. See [Extensions](#extensions).
 
 ## Phone Numbers (DIDs)
 
@@ -114,9 +113,9 @@ default set, FreeSWITCH falls back to the user's extension number.
 
 ## Extensions
 
-Extensions are auto-managed per provider. When you create a PBX user or call
-flow, an extension number is automatically assigned in that provider's
-numbering plan. View extensions in **Connect > Twilio > Extensions** or
+Each provider has its own numbering plan. To give a PBX user or call flow an
+extension, open its form, press the extension button of the provider and enter
+the number. View extensions in **Connect > Twilio > Extensions** or
 **Connect > FreeSWITCH > Extensions**. (The Asterisk integration keeps numbering in your
 existing dialplan — the user form only mirrors the extension as plain text.)
 
@@ -141,7 +140,7 @@ establish ownership for historical calls without a company-specific contact.
 
 The dashboard uses standard Connect permissions, selected companies and
 the user's time zone. No scheduled refresh or additional database is
-required. Comparisons use local dates and the creation time of the
+required. Comparisons use local dates and the start time of the
 conversation. Link employees and set contact countries for the rankings.
 
 ### Incomplete call information
