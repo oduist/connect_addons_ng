@@ -43,7 +43,11 @@ or view the webhook URLs and token.
 A failed template listing leaves that sender's saved templates in place and
 shows a warning.
 Select **Do not sync** on a WhatsApp sender to keep both the sender and
-its templates out of automatic updates and cleanup.
+its templates out of automatic updates and cleanup. Users can still send from it.
+
+To keep SMS and voice settings you made in the Infobip portal, clear
+**Infobip Auto Sync** (visible in developer mode). Odoo then imports numbers
+without changing their configuration in Infobip.
 
 A number that Infobip no longer lists is removed from Odoo together with its
 message configuration. Nothing is removed when the list is incomplete.
