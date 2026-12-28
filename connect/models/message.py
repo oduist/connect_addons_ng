@@ -7,12 +7,19 @@ from phonenumbers import parse, format_number, PhoneNumberFormat
 
 from odoo.addons.connect.compat import check_access, has_access
 from odoo import models, fields, api, release
-from odoo.exceptions import ValidationError, UserError
+from odoo.exceptions import AccessError, ValidationError, UserError
 from odoo.tools import mail
 
 logger = logging.getLogger(__name__)
 
 mail.safe_attrs = mail.safe_attrs | frozenset(['controls'])
+
+# What was sent or received. Only providers and administrators may change it.
+# The form shows it read-only to everyone.
+RECEIPT_FIELDS = frozenset([
+    'message_sid', 'from_number', 'to_number', 'body', 'num_media', 'message_type',
+    'status', 'direction', 'sender_user', 'parent_message', 'media_url',
+    'media_content_type', 'has_error', 'error_code', 'error_message'])
 
 
 def composer_recipient(wizard):
@@ -186,13 +193,65 @@ class ConnectMessage(models.Model):
             return number
         return number
 
+    @api.model
+    def _is_message_handler(self):
+        """Provider events run as superuser or as the webhook user."""
+        return self.env.su or self.env.user.has_group('connect.group_webhook')
+
+    @api.model
+    def _check_message_document(self, model, record_id):
+        """A customer reply is posted to the linked record as superuser. Refuse
+        a record that the current user cannot open."""
+        document = (self.env[model].browse(record_id).exists()
+                    if model in self.env and not self.env[model]._abstract else None)
+        if not document or not has_access(document, 'read'):
+            raise AccessError('Select a record you can open for this message.')
+
     @api.model_create_multi
     def create(self, vals_list):
         res = super().create(vals_list)
-        for record in res:
+        if not self._is_message_handler():
+            # Check the final values, including defaults from the RPC context.
+            # sudo: provider rules can hide the new message from its author.
+            for model, record_id in {(rec.res_model, rec.res_id) for rec in res.sudo()}:
+                if model and record_id:
+                    self._check_message_document(model, record_id)
+        # sudo: the type is part of the receipt, which users cannot change.
+        for record in res.sudo():
             if not record.message_type:
                 record.message_type = 'mms' if record.num_media > 0 else 'sms'
         return res
+
+    def write(self, vals):
+        if not self._is_message_handler():
+            check_access(self, 'write')
+            self._check_link_change(vals)
+            self._check_receipt_change(vals)
+        return super().write(vals)
+
+    # The checks below read stored values with sudo. write() has already verified
+    # that the user may change these messages.
+    def _check_link_change(self, vals):
+        if not {'res_model', 'res_id'} & vals.keys():
+            return
+        for rec in self.sudo():
+            old = (rec.res_model or False, rec.res_id)
+            new = (vals.get('res_model', rec.res_model) or False,
+                   int(vals.get('res_id', rec.res_id) or 0))
+            # A message can keep a link that its reader cannot open.
+            if new != old and all(new):
+                self._check_message_document(*new)
+
+    def _check_receipt_change(self, vals):
+        names = RECEIPT_FIELDS & vals.keys()
+        if not names or self.env.user.has_group('connect.group_admin'):
+            return
+        for rec in self.sudo():
+            for name in names & {'sender_user'} if rec.status == 'draft' else names:
+                field = self._fields[name]
+                value = field.convert_to_record(field.convert_to_cache(vals[name], rec), rec)
+                if (value or False) != (rec[name] or False):
+                    raise AccessError('A sent or received message cannot be edited.')
 
     @api.depends('from_number', 'create_date', 'message_type')
     def _compute_name(self):
