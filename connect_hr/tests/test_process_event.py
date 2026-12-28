@@ -87,10 +87,32 @@ class TestProcessEvent(ConnectHrTestCommon):
         self.assertEqual(call.employee, emp)
         created = self.Call.with_user(user).create({'employee': emp.id, 'caller_user': user.id})
         self.assertFalse(created.sudo().employee)
+        created = self.Call.with_user(user).with_context(
+            default_employee=emp.id, default_employee_unlinked=True).create({'caller_user': user.id})
+        self.assertFalse(created.sudo().employee)
+        self.assertFalse(created.sudo().employee_unlinked)
         call.with_user(admin).unlink_employee()
         self.assertFalse(call.employee)
         call.with_user(admin).employee = emp
         self.assertEqual(call.employee, emp)
+
+    def test_admin_unlinks_an_employee_they_cannot_read(self):
+        admin = new_test_user(
+            self.env, login='hr-unlink-admin', groups='base.group_user,connect.group_admin')
+        company = self.env['res.company'].create({'name': 'Second'})
+        emp = self.Employee.create({'name': 'Hidden', 'company_id': company.id})
+        # A call without a company is visible in every company.
+        call = self._create_call(employee=emp.id)
+        # Run the pending tracking of the fixtures. It would cache the employee.
+        self.env.cr.flush()
+        self.env.invalidate_all()
+        # The fixture call disables tracking, so take the call without its context.
+        self.Call.with_user(admin).browse(call.id).unlink_employee()
+        self.env.cr.flush()
+        self.assertFalse(call.employee)
+        tracking = self.env['mail.tracking.value'].sudo().search([
+            ('mail_message_id.model', '=', 'connect.call'), ('mail_message_id.res_id', '=', call.id)])
+        self.assertEqual(tracking.mapped('old_value_char'), ['Hidden'])
 
     def test_link_rejects_an_employee_of_another_company(self):
         company = self.env['res.company'].create({'name': 'Second'})
