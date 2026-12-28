@@ -125,6 +125,44 @@ class TestDograhProvider(TransactionCase):
             asyncio.run(self.provider.handle_websocket(MagicMock(), 1, 2, 6))
         self.report.assert_awaited_with(6, SimpleNamespace(call_id='', status='failed'))
 
+    def test_hangup_waits_for_the_last_words(self):
+        names = ('pipecat', 'pipecat.audio', 'pipecat.audio.utils', 'pipecat.frames',
+                 'pipecat.frames.frames', 'pipecat.serializers',
+                 'pipecat.serializers.base_serializer', 'pipecat.serializers.call_strategies')
+        modules = {name: MagicMock() for name in names}
+        frames = modules['pipecat.frames.frames']
+        for name in ('AudioRawFrame', 'CancelFrame', 'EndFrame', 'InterruptionFrame'):
+            setattr(frames, name, type(name, (), {}))
+
+        class FrameSerializer:
+            class InputParams:
+                pass
+
+            def __init__(self, params):
+                pass
+
+        modules['pipecat.serializers.base_serializer'].FrameSerializer = FrameSerializer
+        spec = importlib.util.spec_from_file_location(
+            'dograh_fs.serializers', DEPLOY / 'providers/freeswitch/serializers.py')
+        module = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, modules):
+            spec.loader.exec_module(module)
+        for frame, steps in ((frames.EndFrame(), ['sleep', 'hangup']),
+                             (frames.CancelFrame(), ['hangup'])):
+            with self.subTest(frame=type(frame).__name__):
+                done = []
+                strategy = MagicMock()
+                strategy.execute_hangup = AsyncMock(
+                    side_effect=lambda context: done.append('hangup') or True)
+                serializer = module.FreeswitchFrameSerializer(
+                    'uuid-1', 'https://odoo.example.com', 'token', strategy)
+                with patch.object(module, 'asyncio') as fake_asyncio:
+                    fake_asyncio.sleep = AsyncMock(
+                        side_effect=lambda delay: done.append('sleep'))
+                    asyncio.run(serializer.serialize(frame))
+                    asyncio.run(serializer.serialize(frame))
+                self.assertEqual(done, steps)
+
     def test_overlay_build_rejects_missing_abstract_methods(self):
         with tempfile.TemporaryDirectory() as root:
             telephony = Path(root) / 'api/services/telephony'
