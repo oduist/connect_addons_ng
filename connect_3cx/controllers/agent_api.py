@@ -30,7 +30,8 @@ class ThreeCXAgentAPIController(http.Controller):
         auth = request.httprequest.headers.get('Authorization', '')
         if not auth.lower().startswith('bearer '):
             return False
-        return secrets.compare_digest(auth[7:].strip(), expected)
+        # Compare bytes: compare_digest() raises on non-ASCII strings.
+        return secrets.compare_digest(auth[7:].strip().encode(), expected.encode())
 
     @http.route('/3cx/api/config',
                 type='http', auth='none', methods=['GET'], csrf=False,

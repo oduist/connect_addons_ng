@@ -143,6 +143,12 @@ class Settings(models.Model):
                 self._validate_threecx_api_key(
                     vals["display_threecx_api_key"]
                 )
+            # A pasted secret often carries a space or a line break. HTTP
+            # headers lose it, so the stored value would never match.
+            for name in ("display_threecx_api_key",
+                         "display_threecx_client_secret"):
+                if isinstance(vals.get(name), str):
+                    vals = dict(vals, **{name: vals[name].strip()})
         res = super().write(vals)
         # Nudge the agent to re-pull its config when 3CX settings
         # change. Status fields are excluded — they are written by
@@ -202,8 +208,6 @@ class Settings(models.Model):
     def threecx_agent_sync(self, scope="config"):
         """Schedule a sync notification to the agent after the commit.
 
-        Multiple writes inside one transaction collapse into a single
-        HTTP POST: postcommit callbacks dedupe by (function, args).
         Never raises; the agent re-pulls config periodically anyway.
         """
         settings = self.sudo()
@@ -268,10 +272,12 @@ class Settings(models.Model):
         # Route through the display field so the core protected-fields
         # flow copies it to threecx_api_key and masks the display value.
         self.write({"display_threecx_api_key": secrets.token_urlsafe(24)})
+        message = ("New 3CX API key generated. Download the CRM template again "
+                   "and re-upload it to 3CX to apply the new key.")
+        if self.threecx_agent_enabled:
+            message += " Restart the 3CX agent with the new key as AGENT_TOKEN."
         self.env["connect.settings"].connect_notify(
-            "New 3CX API key generated. Download the CRM template again "
-            "and re-upload it to 3CX to apply the new key.",
-            notify_uid=self.env.user.id)
+            message, notify_uid=self.env.user.id)
 
     @api.model
     def _threecx_get_crm_template(self):
@@ -375,7 +381,9 @@ class Settings(models.Model):
             "dn": connect_user.threecx_exten,
             "destination": number,
             "timeout": timeout,
-        }, raise_exc=False)
+            # Outlast the agent's own 20 second PBX timeout. Giving up earlier
+            # opens the Web Client while the PBX still places this call.
+        }, timeout=(5, 25), raise_exc=False)
         if result is False or not isinstance(result, dict):
             logger.warning(
                 "3CX agent originate unavailable; falling back to the "
