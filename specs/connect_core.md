@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect
 - **Technical:** `connect`
-- **Version:** 18.0.4.6.12
+- **Version:** 18.0.4.6.13
 - **Depends:** `base`, `mail`, `contacts`, `sms`, `resource`
 - **Python deps:** `phonenumbers`, `jinja2`, `httpx` (HTTP client used by settings), `openai` (for transcription - not Twilio-specific)
 - **Application:** True
@@ -177,7 +177,7 @@ Order: `id desc`
 | `_get_contact_number()` | Return the caller for incoming calls and the called party otherwise. Providers can return False for a display-only identity to skip partner and document phone matching and defaults. |
 | `get_widget_fields()` | Return field list for phone widget |
 | `_match_call_records()` | Resolve bridge links before posting, including a terminal first event. A successful child leg takes precedence over canceled siblings. |
-| `process_call_event(channel, error_data=None, *, started_at=None)` | Called by provider modules after `process_channel_event()`: creates the call from the first leg (direction, numbers, users, call type) or attaches secondary legs to the parent's call, updates status/duration/users as events arrive, records optional error data. Use the root leg for duration even if a child arrived first. A disconnected bridge stays closed when late child progress arrives. |
+| `process_call_event(channel, error_data=None, *, started_at=None)` | Called by provider modules after `process_channel_event()`: creates the call from the first leg (direction, numbers, users, call type) or attaches secondary legs to the parent's call, updates status/duration/users as events arrive, records optional error data. The numeric destination of a click-to-call child leg replaces `called`; a SIP name, such as an AI agent identifier, does not. Use the root leg for duration even if a child arrived first. A disconnected bridge stays closed when late child progress arrives. |
 | `_determine_direction(channel)` | Derive `outgoing`/`incoming` from the channel's `technical_direction` and whether the caller resolves to a PBX user |
 
 ---

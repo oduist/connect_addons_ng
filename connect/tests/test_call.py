@@ -260,6 +260,19 @@ class TestCall(ConnectTestCommon):
                 self.env['connect.call'].process_call_event(leg)
         self.assertEqual(parent.call.called, '+15552222222')
 
+    def test_sip_name_of_a_child_keeps_the_dialed_extension(self):
+        """Refreshing a call to an AI agent reports the leg to its SIP address."""
+        parent = self._create_channel('agent-root', called='500', technical_direction='outbound-api')
+        child = self._create_channel(
+            'agent-child', called='sip:agent_01ab@sip.example.com:5060;transport=tcp', parent_channel=parent.id)
+        number = self._create_channel('number-child', called='+15553333333', parent_channel=parent.id)
+        with self.mock_connect_reload_view():
+            for leg in (parent, child):
+                self.env['connect.call'].process_call_event(leg)
+            self.assertEqual(parent.call.called, '500')
+            self.env['connect.call'].process_call_event(number)
+        self.assertEqual(parent.call.called, '+15553333333')
+
     def test_registration_replays_conflicts_and_survives_failed_posts(self):
         partners = type(self.env['res.partner'])
         with patch.object(partners, 'message_post', side_effect=SerializationFailure()), \
