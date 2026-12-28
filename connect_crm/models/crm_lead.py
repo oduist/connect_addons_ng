@@ -1,6 +1,7 @@
 import logging
 
 from odoo import api, fields, models
+from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import debug, MAX_EXTEN_LEN
 from odoo.addons.connect.models.res_partner import strip_number, format_number
@@ -11,9 +12,11 @@ logger = logging.getLogger(__name__)
 class Lead(models.Model):
     _inherit = 'crm.lead'
 
-    connect_calls = fields.One2many('connect.call', 'lead')
+    # Sales users without Connect access must still be able to read a whole lead.
+    connect_calls = fields.One2many('connect.call', 'lead', groups='connect.group_user')
     connect_calls_count = fields.Integer(
         compute='_get_connect_calls_count', string='Calls',
+        groups='connect.group_user',
     )
     mobile = fields.Char()
     phone_normalized = fields.Char(
@@ -52,17 +55,37 @@ class Lead(models.Model):
             call.lead = recs[0]
         return recs
 
-    @api.depends('phone', 'mobile', 'country_id', 'partner_id', 'partner_id.phone', 'partner_id.mobile')
+    def _merge_get_fields(self):
+        return super()._merge_get_fields() + ['mobile']
+
+    def _merge_dependences(self, opportunities):
+        super()._merge_dependences(opportunities)
+        # sudo: the merge deletes the other leads, so calls of every user must
+        # move. A routed call stays out of a lead of another company.
+        calls = self.env['connect.call'].sudo().search([('lead', 'in', opportunities.ids)])
+        for call in calls:
+            try:
+                call._check_routed_document(self)
+            except ValidationError:
+                continue
+            call.lead = self
+
+    @api.depends('phone', 'mobile', 'country_id', 'partner_id.country_id', 'company_id.country_id')
     def _get_phone_normalized(self):
         for rec in self:
-            if rec.phone:
-                rec.phone_normalized = self.env['res.partner']._normalize_phone(rec.phone)
-            else:
-                rec.phone_normalized = False
-            if rec.mobile:
-                rec.mobile_normalized = self.env['res.partner']._normalize_phone(rec.mobile)
-            else:
-                rec.mobile_normalized = False
+            rec.phone_normalized = rec._normalize_lead_phone(rec.phone)
+            rec.mobile_normalized = rec._normalize_lead_phone(rec.mobile)
+
+    def _normalize_lead_phone(self, number):
+        """Read a local number in the lead's country, else in the user's company."""
+        self.ensure_one()
+        if not number:
+            return False
+        country = self.country_id or self.partner_id.country_id or self.company_id.country_id
+        if country and not self.env['connect.settings'].sudo().get_param('disable_phone_format'):
+            # An invalid number stays as typed, not reread in another country.
+            return format_number(self, number, country=country.code)
+        return self.env['res.partner']._normalize_phone(number)
 
     @api.depends('connect_calls')
     @api.depends_context('uid')
@@ -103,22 +126,18 @@ class Lead(models.Model):
     def get_lead_by_number(self, number, country=None):
         original = number
         number = strip_number(number)
-        if (not number or 'unknown' in number or number == 's'
+        # Withheld callers are different people, so they share no lead.
+        if (not number or 'unknown' in number or number.lower() == 'anonymous' or number == 's'
                 or len(number) <= MAX_EXTEN_LEN):
             debug(self, '{} skip search'.format(number))
             return self.env['crm.lead']
-        number_plus = '+' + number
-        lead = self._search_lead_by_number(number_plus)
-        if lead:
-            return lead
-        lead = self._search_lead_by_number(number)
-        if lead:
-            return lead
+        # A local number stripped of its zero can look like another country's
+        # number, so the reading in the company's country goes first.
         e164_number = format_number(
             self, original, country=country or self.env.company.country_id.code, format_type='e164',
         )
-        if e164_number not in [number, number_plus]:
-            lead = self._search_lead_by_number(e164_number)
-        if lead:
-            return lead
+        for candidate in dict.fromkeys([e164_number, '+' + number, number]):
+            lead = self._search_lead_by_number(candidate)
+            if lead:
+                return lead
         return self.env['crm.lead']

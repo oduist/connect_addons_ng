@@ -20,6 +20,10 @@
                     <field name="connect_calls_count" string="Calls" widget="statinfo"/>
                 </button>
             </xpath>
+            <!-- The call number when it differs from the contact's main phone. -->
+            <xpath expr="//group[@name='lead_partner']" position="inside">
+                <field name="mobile" widget="phone" invisible="not mobile"/>
+            </xpath>
         </field>
     </record>
 
