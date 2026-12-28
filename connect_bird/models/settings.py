@@ -271,11 +271,10 @@ class Settings(models.Model):
         rotated = False
         if existing.sid and not self.sudo().get_param('bird_webhook_signing_key'):
             # A second endpoint would leave the first one sending every event
-            # with a secret that is no longer known.
+            # with a secret that is no longer known. An error stops the setup.
             rotated = self._bird_request(
-                'POST', '/webhooks/{}/rotate-secret'.format(existing.sid),
-                raise_exc=False)
-            if rotated and rotated.get('secret'):
+                'POST', '/webhooks/{}/rotate-secret'.format(existing.sid))
+            if rotated.get('secret'):
                 self._store_bird_signing_key(rotated['secret'])
         if existing and self.sudo().get_param('bird_webhook_signing_key'):
             subscribed = [name.strip() for name in (existing.events or '').split(',')
@@ -467,7 +466,8 @@ class Settings(models.Model):
             'status': 'initiated',
             'caller_pbx_user_id': connect_user.id,
         })
-        if partner_id and not ch.partner:
+        # Several contacts can share the number. Keep the one that was called.
+        if partner_id and (res_model == 'res.partner' or not ch.partner):
             ch.partner = partner_id
         self.env['connect.call'].sudo().process_call_event(ch)
         if ch.call:
