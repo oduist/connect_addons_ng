@@ -37,6 +37,13 @@ class TestPipecatAgent(TransactionCase):
         self.assertIn('park_timeout=%s' % self.agent.max_duration, xml)
         self.assertIn('mono 16k pipecat {} true true 16000', xml)
 
+    def test_parked_channel_sends_frames(self):
+        # mod_audio_fork plays the agent's audio by replacing sent frames.
+        template = self.env.ref('connect_pipecat.fs_template_dialplan_pipecat_agent')
+        for dialplan in (self.agent._generate_dialplan({}), template.default_content):
+            self.assertLess(dialplan.index('data="send_silence_when_idle=-1"'),
+                            dialplan.index('application="park"'))
+
     def test_dialplan_matches_number_dialed_through_pattern(self):
         exten = self.env['connect.freeswitch.exten'].create({
             'number': '98[45]9', 'model': self.agent._name, 'res_id': self.agent.id,
