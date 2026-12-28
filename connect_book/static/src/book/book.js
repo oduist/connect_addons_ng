@@ -142,6 +142,10 @@ export class BookApp extends Component {
 
     onScroll() {
         const el = this.contentRef.el;
+        if (!el) {
+            // A queued scroll event can arrive after returning to the catalog.
+            return;
+        }
         const top = el.getBoundingClientRect().top + 64;
         let active = this.headings?.[0];
         for (const heading of this.headings || []) {
