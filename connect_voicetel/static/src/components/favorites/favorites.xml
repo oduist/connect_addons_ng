@@ -19,9 +19,9 @@
                         </t>
                         <t t-else="">
                             <t t-set="avatar" t-value="'/connect/static/src/images/default_contact.jpg'"/>
-                            <t t-set="caller_id" t-value="favorite.name"/>
+                            <t t-set="caller_id" t-value="favorite.name and favorite.name !== favorite.phone_number ? favorite.name : shownNumber(favorite)"/>
                         </t>
-                        <tr class="d-flex" t-on-click="() => this._onClickContactCall(favorite.phone_number)" t-attf-title="Call to {{favorite.phone_number}}">
+                        <tr class="d-flex" t-on-click="() => this._onClickContactCall(favorite.phone_number)" t-attf-title="Call to {{shownNumber(favorite)}}">
                             <td class="o_partner_icon">
                                 <div class="partner-icon">
                                     <img class="rounded-circle o_user_avatar" alt="User" t-att-src="avatar"/>
@@ -34,7 +34,7 @@
                                             <t t-out="caller_id"/>
                                         </div>
                                         <div t-if="!favorite.name">
-                                            <span class="icon-phone o_contact_phone"><t t-out="favorite.phone_number"/></span>
+                                            <span class="icon-phone o_contact_phone"><t t-out="shownNumber(favorite)"/></span>
                                         </div>
                                     </div>
                                 </div>

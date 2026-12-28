@@ -101,3 +101,21 @@ class TestRecordingDownload(VoiceTelTestCommon):
         get.assert_not_called()
         self.assertFalse(self.env['connect.recording'].sudo().search(
             [('sid', '=', 'REdownload4')]))
+
+    def test_empty_recording_for_unanswered_leg_is_ignored(self):
+        params = dict(self._params(), RecordingDuration='0')
+        with patch.object(requests, 'get') as get:
+            for status in ('busy', 'failed', 'no-answer', 'canceled'):
+                self.channel.status = status
+                self.env['connect.recording'].on_voicetel_recording_status(params)
+        get.assert_not_called()
+        self.assertFalse(self.env['connect.recording'].search(
+            [('sid', '=', params['RecordingSid'])]))
+
+    def test_short_completed_call_can_have_audio(self):
+        self.channel.status = 'completed'
+        with patch.object(requests, 'get', return_value=_Response()):
+            self.env['connect.recording'].on_voicetel_recording_status(
+                dict(self._params(), RecordingDuration='0'))
+        self.assertTrue(self.env['connect.recording'].search(
+            [('sid', '=', 'REdownload1')]).recording_attachment)

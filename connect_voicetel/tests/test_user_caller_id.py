@@ -8,6 +8,7 @@ bogus caller.
 from unittest.mock import patch
 
 from odoo.tests import tagged
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.addons.connect_voicetel.models.voiceml_response import VoiceResponse
 
 from .common import VoiceTelTestCommon
@@ -19,9 +20,9 @@ class TestUserCallerId(VoiceTelTestCommon):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.env['ir.config_parameter'].sudo().set_param(
+        set_system_param(cls.env,
             'connect.api_url', 'https://odoo.test/')
-        cls.env['ir.config_parameter'].sudo().set_param(
+        set_system_param(cls.env,
             'web.base.url', 'https://odoo.test/')
         Settings = type(cls.env['connect.settings'])
         with patch.object(Settings, 'get_voicetel_client', return_value=None):
@@ -56,6 +57,32 @@ class TestUserCallerId(VoiceTelTestCommon):
         self.assertEqual(self.uri, 'calleriduser@calleridtest.vml.voice.tel')
         self.assertEqual(
             self.domain.wss_url, 'wss://calleridtest.vml.voice.tel:8443')
+
+    def test_originate_seeds_one_call_before_answer(self):
+        caller = self._default_callerid()
+        self.pbx_user.originate_provider = 'voicetel'
+        settings = self.env['connect.settings']
+        sid = 'CA' + '8' * 32
+        destination = '+15550001234'
+        with patch.object(type(settings), 'get_voicetel_client') as get_client:
+            create = get_client.return_value.calls.create
+            create.return_value.sid = sid
+            settings.originate_call(destination, user=self.pbx_user.user)
+        self.assertEqual(create.call_args.args[0].status_callback_event,
+                         ['answered', 'completed'])
+        channels = self.env['connect.channel']
+        leg = channels.search([('sid', '=', sid)])
+        call = leg.call
+        self.assertEqual(call.status, 'initiated')
+        for status in ('in-progress', 'completed'):
+            self.env['connect.call'].on_voicetel_call_status({
+                'CallSid': sid, 'Caller': caller.number, 'Called': 'sip:' + self.uri,
+                'To': 'sip:' + self.uri, 'Direction': 'outbound-api', 'CallStatus': status,
+            })
+        self.assertEqual(channels.search([('sid', '=', sid)]), leg)
+        self.assertEqual(leg.call, call)
+        self.assertEqual(leg.called, destination)
+        self.assertEqual(call.status, 'completed')
 
     def test_extension_is_the_caller_id(self):
         self._default_callerid()

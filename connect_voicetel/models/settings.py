@@ -3,22 +3,26 @@ import logging
 import re
 from urllib.parse import urljoin, urlparse
 
-from odoo import fields, models, api, release
+from odoo import fields, models, api
 from odoo.exceptions import ValidationError
 from voiceml import Client
 from voiceml.exceptions import ApiError, AuthenticationError
 from voiceml.models import CreateCallRequest
 
-from odoo.addons.connect.models.settings import debug
+from odoo.addons.connect.models.settings import PROTECTED_FIELDS, debug
+from odoo.addons.connect.system_parameters import get_system_param
+
+from .voiceml_response import Dial, VoiceResponse
 
 
 logger = logging.getLogger(__name__)
 
 MAX_EXTEN_LEN = 4
 
-VOICETEL_PROTECTED_FIELDS = [
-    "display_voicetel_api_key",
-]
+# The core settings store submitted secrets, mask the display field and remove
+# a secret whose display field was emptied.
+if "display_voicetel_api_key" not in PROTECTED_FIELDS:
+    PROTECTED_FIELDS.append("display_voicetel_api_key")
 
 # Default API host for the VoiceML SDK.
 DEFAULT_VOICETEL_API_HOST = 'voiceml.voicetel.com'
@@ -99,11 +103,10 @@ class Settings(models.Model):
         # is seeded to web.base.url by set_defaults. Read the parameter
         # directly: the settings record is transient and tests set the same
         # parameter through it.
-        params = self.env['ir.config_parameter'].sudo()
-        url = params.get_param('connect.api_url')
+        url = get_system_param(self.env, 'connect.api_url')
         if url:
             return url
-        return params.get_param('web.base.url') or ''
+        return get_system_param(self.env, 'web.base.url') or ''
 
     @api.model
     def _voicetel_api_host(self):
@@ -119,8 +122,10 @@ class Settings(models.Model):
         the API answers with a redirect to a presigned S3 URL, and the API
         key must not be sent there.
         """
-        host = (urlparse(media_url or '').hostname or '').lower()
-        if host != self._voicetel_api_host():
+        parts = urlparse(media_url or '')
+        # Basic auth over plain HTTP would expose the API key.
+        if (parts.scheme != 'https'
+                or (parts.hostname or '').lower() != self._voicetel_api_host()):
             return super().get_media_auth(media_url)
         settings = self.sudo()
         account_sid = settings.get_param('voicetel_account_sid')
@@ -173,6 +178,9 @@ class Settings(models.Model):
             raise ValidationError(
                 'Error authenticating requests to the VoiceML API! Check your API key!'
             )
+        except ApiError as e:
+            raise ValidationError(
+                'VoiceTel sync failed: {}'.format(format_connect_response(e)))
 
     @api.model
     def voicetel_get_phone_settings(self):
@@ -205,14 +213,15 @@ class Settings(models.Model):
 
     def voicetel_external_call_route(self, number, callerId, status_url):
         call_duration_limit = int(self.sudo().get_param('call_duration_limit'))
-        voiceml = """
-        <Response>
-            <Dial callerId="{}" timeLimit="{}"><Number statusCallback='{}' statusCallbackEvent='initiated answered completed'>{}</Number></Dial>
-        </Response>
-        """.format(
-            callerId, call_duration_limit, status_url, number
+        response = VoiceResponse()
+        dial = Dial(callerId=callerId, timeLimit=call_duration_limit)
+        dial.number(
+            number,
+            statusCallback=status_url,
+            statusCallbackEvent='initiated answered completed',
         )
-        return voiceml
+        response.append(dial)
+        return response.to_xml()
 
     @api.model
     def originate_call(self, number, res_model=None, res_id=None, user=None, **kwargs):
@@ -222,6 +231,8 @@ class Settings(models.Model):
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user, **kwargs)
         number = strip_number(number)
+        if not number:
+            raise ValidationError("Enter a phone number to call!")
         if len(number) > MAX_EXTEN_LEN:
             number = "+{}".format(number)
         client = self.get_voicetel_client()
@@ -259,15 +270,11 @@ class Settings(models.Model):
             # callee's connect.user, which the record rules keep private to
             # its owner. Without sudo, calling a colleague's extension fails
             # with an AccessError on connect.user.
-            voiceml = exten.sudo().render()
+            # A call flow answers with a response object, not with text.
+            voiceml = str(exten.sudo().render(
+                request={'Caller': callerId, 'Called': number}))
         else:
-            default_number = self.env[
-                "connect.voicetel.outgoing_callerid"
-            ].search([("is_default", "=", True)], limit=1)
-            if pbx_user.voicetel_outgoing_callerid:
-                callerId = pbx_user.voicetel_outgoing_callerid.number
-            else:
-                callerId = default_number.number
+            callerId = pbx_user._voicetel_outgoing_number()
             if not callerId:
                 raise ValidationError(
                     "Select a default outgoing caller ID first!")
@@ -287,11 +294,15 @@ class Settings(models.Model):
             RecordingChannels="dual",
             RecordingStatusCallback=record_status_url,
             RecordingStatusCallbackEvent=["completed"],
-            StatusCallbackEvent=["initiated", "answered", "completed"],
+            # VoiceML can send "initiated" before this transaction commits,
+            # creating a second channel. Seed that state from the REST result.
+            StatusCallbackEvent=["answered", "completed"],
         ))
-        self.env["connect.channel"].sudo().create(
+        leg = self.env["connect.channel"].sudo().create(
             {
                 "sid": channel.sid,
+                "status": "initiated",
+                "to": to,
                 "technical_direction": "outbound-api",
                 "call_type": 'phone',
                 "caller_user": user.id,
@@ -301,6 +312,7 @@ class Settings(models.Model):
                 "caller": callerId,
             }
         )
+        self.env['connect.call'].sudo().process_call_event(leg)
 
     def get_voicetel_balance(self):
         """Fetch the current VoiceML account balance."""
@@ -308,9 +320,8 @@ class Settings(models.Model):
             client = self.get_voicetel_client()
             try:
                 balance_item = client.balance.fetch()
-                currency = getattr(balance_item, 'currency', 'USD')
-                balance_value = getattr(balance_item, 'balance', '0.00')
-                balance = "${} {}".format(balance_value, currency)
+                balance = "{} {}".format(
+                    balance_item.balance or '0.00', balance_item.currency or 'USD')
             except Exception as balance_error:
                 if (
                     isinstance(balance_error, ApiError)
@@ -334,28 +345,3 @@ class Settings(models.Model):
             error_msg = "Failed to fetch VoiceTel balance: {}".format(str(e))
             self.connect_notify(error_msg, title="Balance Error", warning=True)
             raise ValidationError(error_msg)
-
-    def write(self, vals):
-        if self.env.context.get("skip_protected_fields"):
-            return super(Settings, self).write(vals)
-        res = super(Settings, self).write(vals)
-        changed_fields = {}
-        for field_name in VOICETEL_PROTECTED_FIELDS:
-            if vals.get(field_name):
-                changed_fields.update(
-                    {
-                        field_name.replace("display_", ""): vals.get(
-                            field_name
-                        ),
-                        field_name: "*" * len(vals.get(field_name)),
-                    }
-                )
-        if changed_fields:
-            self.with_context(
-                skip_protected_fields=True
-            ).sudo().write(changed_fields)
-        if release.version_info[0] >= 17:
-            self.env.registry.clear_cache()
-        else:
-            self.clear_caches()
-        return res
