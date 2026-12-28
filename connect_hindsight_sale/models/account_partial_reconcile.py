@@ -34,16 +34,16 @@ class AccountPartialReconcile(models.Model):
                 return False
         return invoice_line, payment_line
 
-    def _memory_sale_paid_amount(self, payment_line):
-        """Money paid by this reconcile. The matched line of a payment also
-        carries its early payment discount or write-off."""
+    def _memory_sale_paid_amount(self, payment_line, amount, currency):
+        """The part of the matched `amount` that is money paid. The matched line
+        of a payment also carries its early payment discount or write-off."""
         self.ensure_one()
         payment = payment_line.payment_id
         settled = abs(payment_line.amount_currency)
         if not payment or payment.currency_id.compare_amounts(payment.amount, settled) >= 0:
-            return self.amount
+            return amount
         # A payment of several invoices shares the deduction between them.
-        return self.company_currency_id.round(self.amount * payment.amount / settled)
+        return currency.round(amount * payment.amount / settled)
 
     def _memory_sale_emit_payment_events(self):
         mixin = self.env["connect.memory.sale.mixin"]
@@ -70,15 +70,23 @@ class AccountPartialReconcile(models.Model):
                 verb = "was paid" if role == "vendor" else "received payment"
             late_str = " (%d days late)" % days_late if days_late else ""
             currency = partial.company_currency_id
-            amount = partial._memory_sale_paid_amount(pair[1])
+            amount = partial._memory_sale_paid_amount(pair[1], partial.amount, currency)
             deducted = currency.round(partial.amount - amount)
+            # The same in the currency of the invoice.
+            invoice_currency = pair[0].currency_id
+            matched = partial.debit_amount_currency if pair[0] == partial.debit_move_id \
+                else partial.credit_amount_currency
+            invoice_amount = partial._memory_sale_paid_amount(pair[1], matched, invoice_currency)
             # Without this the invoice would seem to be paid only in part.
             deducted_str = "; another %s was a discount or write-off" % (
-                mixin._memory_sale_format_amount(deducted, currency)) if deducted else ""
+                mixin._memory_sale_format_both(
+                    deducted, currency, matched - invoice_amount, invoice_currency)
+            ) if deducted else ""
             text = "%s %s (%s) %s %s on %s%s%s." % (
                 mixin._memory_sale_document_label(invoice), invoice.name or "",
                 partner.display_name, verb,
-                mixin._memory_sale_format_amount(amount, currency),
+                mixin._memory_sale_format_both(
+                    amount, currency, invoice_amount, invoice_currency),
                 pay_date, late_str, deducted_str)
             tags = mixin._memory_sale_base_tags(
                 "account", role, partner.commercial_partner_id.id) \
@@ -94,6 +102,8 @@ class AccountPartialReconcile(models.Model):
                 dedup_key="account.partial.reconcile-%s" % partial.id,
                 data={"amount": amount,
                       "company_currency": currency.name,
+                      "invoice_amount": invoice_amount,
+                      "invoice_currency": invoice_currency.name,
                       "payment_date": pay_date.isoformat() if pay_date else None,
                       "days_late": days_late,
                       "invoice_ref": invoice.name,
