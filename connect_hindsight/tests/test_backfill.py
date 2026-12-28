@@ -1,9 +1,12 @@
 from odoo.addons.connect import compat
 from datetime import date, timedelta
+from unittest.mock import patch
 
 from markupsafe import Markup
 
-from odoo.tests import tagged
+from odoo.exceptions import AccessError, ValidationError
+from odoo.tests import new_test_user, tagged
+from odoo.tools import mute_logger
 
 from .common import MemoryCommon
 
@@ -76,3 +79,72 @@ class TestBackfill(MemoryCommon):
         self.assertEqual(job._process_batch(), 0)
         self.assertFalse(job.last_message_id)
         self.assertFalse(self._count())
+
+    def _job(self, **values):
+        return self.env["connect.memory.backfill"].create({
+            "date_from": date.today() - timedelta(days=1), **values})
+
+    def test_unreadable_messages_do_not_end_the_job(self):
+        self._historical_message()
+        last = self.env["mail.message"].search([], order="id desc", limit=1)
+        admin = new_test_user(self.env, login="hs_admin",
+                              groups="base.group_user,connect.group_admin")
+        job = self._job(batch_size=1, last_message_id=last.id - 1)
+        Message = type(self.env["mail.message"])
+        original = Message._search
+
+        def hide_all(records, domain, offset=0, limit=None, order=None, **kwargs):
+            if not records.env.su:
+                return []
+            return original(records, domain, offset, limit, order, **kwargs)
+
+        with patch.object(Message, "_search", hide_all):
+            self.assertEqual(job.with_user(admin)._process_batch(), 1)
+        self.assertEqual(job.state, "running")
+        self.assertEqual(self._count(), 1)
+
+    def test_broken_message_is_skipped(self):
+        self._historical_message()
+        last = self.env["mail.message"].search([], order="id desc", limit=1)
+        job = self._job(last_message_id=last.id - 1)
+
+        def broken(thread, message, target):
+            thread.env.cr.execute("SELECT 1 / 0")
+
+        with patch.object(type(self.customer), "_memory_build_envelope", broken), \
+                mute_logger("odoo.sql_db", "odoo.addons.connect_hindsight.models.memory_mixin"):
+            job._process_batch()
+        self.assertEqual(job.skipped, 1)
+        self.assertEqual(job.state, "done")
+
+    def test_batch_size_must_be_positive(self):
+        for size in (0, -1):
+            with self.assertRaises(ValidationError):
+                self._job(batch_size=size)
+
+    def test_partner_backfill_includes_archived_contacts(self):
+        self._historical_message()
+        self.contact.active = False
+        self.customer.action_memory_backfill()
+        self.assertEqual(self._count(), 1)
+
+    def test_partner_backfill_skips_unreadable_messages(self):
+        self._historical_message()
+        user = new_test_user(self.env, login="hs_reader",
+                             groups="base.group_user,connect.group_user")
+        Message = type(self.env["mail.message"])
+        original = Message._search
+
+        def hide_all(records, domain, offset=0, limit=None, order=None, **kwargs):
+            if not records.env.su:
+                return []
+            return original(records, domain, offset, limit, order, **kwargs)
+
+        with patch.object(Message, "_search", hide_all):
+            self.customer.with_user(user).action_memory_backfill()
+        self.assertFalse(self._count())
+
+    def test_partner_backfill_requires_connect_access(self):
+        user = new_test_user(self.env, login="hs_plain", groups="base.group_user")
+        with self.assertRaises(AccessError):
+            self.customer.with_user(user).action_memory_backfill()

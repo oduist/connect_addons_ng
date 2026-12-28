@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Hindsight
 - **Technical:** `connect_hindsight`
-- **Version:** 19.0.1.0.5
+- **Version:** 19.0.1.0.6
 - **Depends:** `connect`
 - **Python deps:** none
 - **Application:** True
@@ -111,15 +111,17 @@ Reusable helpers shared by the base and every domain module:
 - `_memory_enabled()` — master capture switch (`connect.settings.memory_enabled`),
   single source of truth.
 - `_memory_emit(envelope)` adds an event to the outbox when capture is enabled.
+- `_memory_history_envelopes(message)` builds the events of one historical
+  message for both backfill paths.
 
 ### `mail.thread` (override) — models/mail_thread.py
 
 `message_post` captures real correspondence, never breaking the business op
-(try/except). Capture rules (`_memory_should_capture`): `message_type` in
+(try/except inside a savepoint, with elevated access). Capture rules (`_memory_should_capture`): `message_type` in
 `("email", "comment")`, non-empty body, not an internal note (`mail.mt_note`),
-model not in `EXCLUDED_MODELS = ("mail.channel",)`, and at least one **external**
+model not in `EXCLUDED_MODELS = ("mail.channel", "discuss.channel")`, and at least one **external**
 partner on either end. `_memory_is_external` excludes internal employees (a
-non-share user) and the company's own partners (`_memory_company_partner_ids`,
+non-share user, archived or not) and the company's own partners (`_memory_company_partner_ids`,
 ormcached). `_memory_targets` resolves direction: external author → `in` to the
 author's company; external recipients → `out` to each recipient's company.
 `_memory_build_envelope` builds the `domain="partner", kind="message"` envelope
@@ -132,9 +134,9 @@ Historical replay of all partners' correspondence into the outbox.
 - `connect.hindsight.backfill` — a resumable job (`date_from`/`date_to`,
   `batch_size` default 500, `last_message_id` cursor, `state`
   running/done/cancelled, counters `estimate`/`processed`/`enqueued`/`skipped`).
-  `_process_batch` scans `mail.message` after the cursor, replays via each
-  record's `_memory_should_capture(enforce_enabled=False)` + `_memory_targets` +
-  `_memory_build_envelope`, then `_enqueue` (idempotent). `_cron_run` drains up to
+  `_process_batch` scans `mail.message` after the cursor with elevated access,
+  builds events through `connect.hindsight.mixin._memory_history_envelopes`
+  (unreadable messages are logged and skipped), then `_enqueue` (idempotent). `_cron_run` drains up to
   `batches_per_job=10` batches per running job, committing after each to stay
   resumable. Actions: `action_run_now`, `action_cancel`, `action_resume`.
 - `connect.hindsight.backfill.wizard` (TransientModel) — `date_from` (default −6
@@ -231,3 +233,6 @@ Queue helpers are private. Claims older than 30 minutes are eligible again.
 The partner backfill cursor advances by message ID after each full batch.
 Both backfill paths require enabled capture. The gateway filters by
 engine and uses the requested recall or reflect operation.
+It leaves events pending while Hindsight is unreachable, throttling, out of
+credit or rejecting the key. Timeouts and other errors fail only their own event.
+A pending row without a valid payload is marked failed on fetch. A completed answer is never overwritten by a late or duplicate delivery.

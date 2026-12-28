@@ -1,6 +1,9 @@
+from unittest.mock import patch
+
 from markupsafe import Markup
 
-from odoo.tests import tagged
+from odoo.tests import new_test_user, tagged
+from odoo.tools import mute_logger
 
 from .common import MemoryCommon
 
@@ -87,3 +90,35 @@ class TestCapture(MemoryCommon):
         self.assertFalse(
             self.customer._memory_should_capture(message),
             "switch off -> the gate must refuse capture")
+
+    def test_sql_error_in_capture_keeps_transaction_usable(self):
+        def broken(thread, message):
+            thread.env.cr.execute("SELECT 1 / 0")
+
+        with patch.object(type(self.env["mail.thread"]), "_memory_capture_message", broken), \
+                mute_logger("odoo.sql_db", "odoo.addons.connect_hindsight.models.mail_thread"):
+            message = self._post_inbound()
+        self.assertEqual(message.author_id, self.contact)
+        self.assertTrue(self.customer.search_count([("id", "=", self.customer.id)]))
+
+    def test_capture_does_not_depend_on_author_access(self):
+        seen = []
+
+        def spy(thread, message):
+            seen.append((thread.env.su, message.env.su, thread.env.user))
+
+        with patch.object(type(self.env["mail.thread"]), "_memory_capture_message", spy):
+            self._post_outbound()
+        self.assertEqual(seen, [(True, True, self.agent)])
+
+    def test_capture_leaves_precommit_hooks_alone(self):
+        ran = []
+        self.env.cr.precommit.add(lambda: ran.append(True))
+        self._post_inbound()
+        self.assertTrue(self._rows_for(self.customer))
+        self.assertFalse(ran)
+
+    def test_former_employee_is_not_external(self):
+        user = new_test_user(self.env, login="hs_former", groups="base.group_user")
+        user.active = False
+        self.assertFalse(self.env["mail.thread"]._memory_is_external(user.partner_id))

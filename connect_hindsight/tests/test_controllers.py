@@ -2,7 +2,10 @@ import json
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from odoo.tests import HttpCase, tagged
+from requests import Response
+from requests.exceptions import ConnectionError as EngineDown, HTTPError
+
+from odoo.tests import BaseCase, HttpCase, tagged
 
 from ..deploy import hindsight_gateway as gateway
 
@@ -111,3 +114,63 @@ class TestHindsightEndpoints(HttpCase):
         self.assertEqual(row.state, "sent")
         self.assertEqual(question.state, "done")
         self.assertEqual(question.answer_text, "tomorrow")
+
+
+@tagged("post_install", "-at_install")
+class TestHindsightGateway(BaseCase):
+    """Gateway failure handling, with Odoo and the engine replaced."""
+
+    def setUp(self):
+        super().setUp()
+        self.cfg = SimpleNamespace(odoo_token="t", bank_prefix="partner-", batch=10)
+        self.calls = []
+
+    def _http_error(self, status):
+        response = Response()
+        response.status_code = status
+        return HTTPError(str(status), response=response)
+
+    def _outbox(self, *effects):
+        events = [{"id": number, "payload": {"scope": {"commercial_partner_id": 7}}}
+                  for number in range(1, len(effects) + 1)]
+
+        def odoo_call(cfg, path, params):
+            self.calls.append((path, params))
+            return {"events": events} if path == "outbox/fetch" else {}
+
+        with patch.object(gateway, "odoo_call", odoo_call), \
+                patch.object(gateway, "hs_retain", side_effect=effects):
+            result = gateway.process_outbox(self.cfg)
+        return result, [(p["ids"], p["ok"]) for path, p in self.calls if path == "outbox/ack"]
+
+    def test_unavailable_engine_leaves_events_pending(self):
+        for error in (EngineDown("down"), *map(self._http_error, (401, 402, 429, 503))):
+            self.calls = []
+            result, acks = self._outbox({}, error, {})
+            self.assertEqual(result, (1, 0))
+            self.assertEqual(acks, [([1], True)])
+
+    def test_refused_event_fails_alone(self):
+        for status in (400, 500, 504):
+            self.calls = []
+            result, acks = self._outbox(self._http_error(status), {})
+            self.assertEqual(result, (1, 1))
+            self.assertEqual(acks, [([2], True), ([1], False)])
+
+    def test_undelivered_answer_does_not_stop_other_requests(self):
+        answers = []
+
+        def odoo_call(cfg, path, params):
+            if path == "inbox/fetch":
+                return {"requests": [
+                    {"id": number, "request": {"scope": {"commercial_partner_id": 7}}}
+                    for number in (1, 2)]}
+            answers.append((params["id"], params["ok"]))
+            if params["id"] == 1:
+                raise EngineDown("Odoo is restarting")
+            return {}
+
+        with patch.object(gateway, "odoo_call", odoo_call), \
+                patch.object(gateway, "hs_reflect", return_value={"text": "yes"}):
+            self.assertEqual(gateway.process_inbox(self.cfg), 1)
+        self.assertEqual(answers, [(1, True), (2, True)])

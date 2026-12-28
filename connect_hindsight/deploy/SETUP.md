@@ -1,8 +1,6 @@
 # Oduist Memory setup (Hindsight engine) — manual
 
 A step-by-step "from zero to working" guide for the pair **Odoo `connect_hindsight` + the Hindsight gateway**.
-The current state of the `memory19` environment is already fully configured — see [section D](#d-current-state-of-the-memory19-environment-already-configured).
-This guide is for reproducing it by hand on any other database/machine.
 
 ---
 
@@ -11,7 +9,7 @@ This guide is for reproducing it by hand on any other database/machine.
 Odoo **never calls** the memory engine. Everything works on a pull model:
 
 ```
-message_post / write  ──►  connect.hindsight.outbox (pending)        ── Odoo only writes cheap rows
+message_post / write  ──►  connect.memory.outbox (pending)        ── Odoo only writes cheap rows
                               ▲
    the Hindsight gateway pulls ┘   POST /connect_hindsight/outbox/fetch  (+ /ack)
         │
@@ -20,11 +18,11 @@ message_post / write  ──►  connect.hindsight.outbox (pending)        ─�
 
         │  reflect
         ▼
-   POST /connect_hindsight/inbox/answer  ──►  connect.hindsight.inbox (done)   ── the answer is stored in Odoo
+   POST /connect_hindsight/inbox/answer  ──►  connect.memory.inbox (done)   ── the answer is stored in Odoo
 ```
 
 Three components:
-1. **Odoo** with the `connect_hindsight` module installed (correspondence capture → `connect.hindsight.outbox`).
+1. **Odoo** with the `connect_hindsight` module installed (correspondence capture → `connect.memory.outbox`).
 2. **The gateway** `hindsight_gateway.py` (this directory) — a separate process that polls Odoo and loads events into Hindsight.
 3. **Hindsight** — the external memory engine (key `hsk_...`).
 
@@ -38,7 +36,7 @@ Auth between the gateway and Odoo — the shared token (Connect settings `memory
 
 In Oduflow:
 ```
-pull_and_apply(env_name="memory19", install="connect_hindsight")
+pull_and_apply(env_name="<environment>", install="connect_hindsight")
 ```
 or in the Odoo UI: **Apps** → find `connect_hindsight` → Install.
 
@@ -103,7 +101,7 @@ POLL_INTERVAL=10                           # seconds between cycles
 BATCH=50
 ```
 
-Critical: **`ODOO_TOKEN` must match `memory_service_token`** in Odoo (Connect → Hindsight → Configuration → Settings) — otherwise `/connect_hindsight/outbox/fetch` silently returns empty.
+Critical: **`ODOO_TOKEN` must match `memory_service_token`** in Odoo (Connect → Hindsight → Configuration → Settings) — otherwise every call returns `unauthorized` and the gateway logs `Odoo app error: unauthorized`.
 
 ### B.2. Get the Hindsight key
 
@@ -113,15 +111,11 @@ The `hsk_...` key is issued in the Hindsight dashboard (vectorize.io). It lives 
 
 Dependencies — just `requests`.
 
-**Option 1 — locally (dev, as done now):**
+**Option 1 — locally (dev):**
 ```bash
 python3 -m venv .venv && .venv/bin/pip install requests
 .venv/bin/python hindsight_gateway.py          # poll loop
 .venv/bin/python hindsight_gateway.py --once   # one cycle (for a check)
-```
-On this machine the project's shared venv is used:
-```bash
-/Users/poligon/Workspace/odoo19/.venv/bin/python hindsight_gateway.py
 ```
 
 **Option 2 — Docker Compose (persistent, as in the README):**
@@ -142,7 +136,7 @@ services:
 
 **Option 3 — autostart on macOS (launchd), if you need a daemon that survives a reboot:**
 create `~/Library/LaunchAgents/com.oduist.memory-hindsight.plist` with `ProgramArguments` =
-`[/Users/poligon/Workspace/odoo19/.venv/bin/python, <absolute path>/hindsight_gateway.py]`,
+`[<absolute path>/.venv/bin/python, <absolute path>/hindsight_gateway.py]`,
 `WorkingDirectory` = `connect_hindsight/deploy`, and `launchctl load`.
 
 ---
@@ -156,7 +150,7 @@ create `~/Library/LaunchAgents/com.oduist.memory-hindsight.plist` with `ProgramA
 ```python
 import hashlib
 text = "End-to-end setup connectivity check."
-env['connect.hindsight.outbox'].enqueue({
+env['connect.memory.outbox']._enqueue({
     'event_id': 'evt-setup-test-0001',
     'dedup_key': 'setup-test-0001',
     'content_hash': 'sha256:' + hashlib.sha256(text.encode()).hexdigest(),
@@ -168,7 +162,7 @@ env['connect.hindsight.outbox'].enqueue({
 env.cr.commit()
 ```
 
-3. **After `POLL_INTERVAL` seconds** the `connect.hindsight.outbox` row should go `pending → sent`, and the gateway log should show `retained event ... -> bank partner-2`.
+3. **After `POLL_INTERVAL` seconds** the `connect.memory.outbox` row should go `pending → sent`, and the gateway log should show `retained event ... -> bank partner-2`.
 
 4. **The fact reached Hindsight** — the `fact_count` of the bank `partner-2` grew:
 ```bash
@@ -176,42 +170,24 @@ curl -s "https://api.hindsight.vectorize.io/v1/default/banks" \
   -H "Authorization: Bearer hsk_..."
 ```
 
-Reflect check (inbox): create a `connect.hindsight.inbox` request (state=pending) with `request={'query':'...','scope':{'commercial_partner_id':2}}` — the gateway answers via Hindsight reflect and writes the `answer`.
+Reflect check (inbox): create a `connect.memory.inbox` request (state=pending) with `request={'query':'...','scope':{'commercial_partner_id':2}}` — the gateway answers via Hindsight reflect and writes the `answer`.
 
 ---
 
-## D. Current state of the `memory19` environment (already configured)
-
-| Component | Value |
-|---|---|
-| Odoo | `http://localhost:50004` (container `oduflow-memory19-odoo`, live-mount of this repo) |
-| Original prototype module `memory` | `installed`, version `19.0.1.2.0` |
-| `memory_enabled` | `True` |
-| `memory_service_token` | Set a unique secret in Odoo and the gateway environment. |
-| `memory_default_engine` | `hindsight` |
-| `memory_outbox_retention_days` | `7` |
-| Hindsight | `https://api.hindsight.vectorize.io`, tenant `default`, bank `partner-2` |
-| Gateway | started locally: `/Users/poligon/Workspace/odoo19/.venv/bin/python hindsight_gateway.py` |
-
-End-to-end verified: the created event `id=6` → `state=sent` (09:58:56 UTC),
-`partner-2.fact_count` 7 → 9, `last_document_at` matched `sent_at`.
-
----
-
-## E. If something doesn't work
+## D. If something doesn't work
 
 | Symptom | Cause / fix |
 |---|---|
-| `outbox` piles up in `pending` | the gateway isn't running, or `ODOO_TOKEN ≠ memory_service_token` (fetch silently returns `[]`), or the gateway can't reach Odoo |
+| `outbox` piles up in `pending` | the gateway isn't running, or `ODOO_TOKEN ≠ memory_service_token` (the gateway logs `Odoo app error: unauthorized`), or the gateway can't reach Odoo |
 | Odoo auth errors in the gateway log | compare `ODOO_TOKEN` and `memory_service_token` character by character |
-| `retain failed ... 401/403` | an invalid `HINDSIGHT_KEY` |
+| `engine unavailable ... 401/403` | an invalid `HINDSIGHT_KEY`. Events stay `pending` and load once the key is fixed |
 | `retain failed ... no commercial_partner_id in scope` | an event without `scope.commercial_partner_id` — the gateway doesn't know which bank to put it in |
 | The gateway is running but the log is empty | stdout is block-buffered in a non-tty; run with `python -u` or via a terminal to see logs live |
-| `outbox` is duplicated | auto-capture of `message_post` is enabled in `connect.hindsight.outbox` — that's normal; dedup by `(dedup_key, content_hash)` in `enqueue` + by `document_id` in Hindsight |
+| `outbox` is duplicated | auto-capture of `message_post` is enabled in `connect.memory.outbox` — that's normal; dedup by `(dedup_key, content_hash)` in `_enqueue` + by `document_id` in Hindsight |
 | GET `/v1/.../banks/<id>` → 405 | this endpoint doesn't support GET of a single bank; use GET `/v1/<tenant>/banks` (the list) |
 | The Hindsight / Settings menus aren't visible | Check Connect administrator rights (`connect.group_admin`) |
 
 Running a single cycle for quick diagnostics:
 ```bash
-cd connect_hindsight/deploy && /Users/poligon/Workspace/odoo19/.venv/bin/python hindsight_gateway.py --once
+cd connect_hindsight/deploy && .venv/bin/python hindsight_gateway.py --once
 ```

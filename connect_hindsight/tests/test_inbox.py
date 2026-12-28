@@ -71,3 +71,11 @@ class TestInbox(MemoryCommon):
         batch = {job['id']: job['request'] for job in inbox._claim_batch(limit=100)}
         self.assertEqual(batch[bad.id]['query_type'], 'recall')
         self.assertEqual(batch[good.id]['query'], 'second')
+
+    def test_late_failure_keeps_the_answer(self):
+        inbox = self.env["connect.memory.inbox"]
+        request = inbox._submit(query="q")
+        inbox._store_answer(request.id, {"text": "answer"})
+        self.assertTrue(inbox._store_answer(request.id, {"error": "late"}, ok=False))
+        self.assertEqual(request.state, "done")
+        self.assertEqual(request.answer_text, "answer")
