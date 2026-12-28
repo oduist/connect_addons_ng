@@ -185,11 +185,12 @@ class TestAutoCreateLead(ConnectCrmTestCommon):
 
     def test_withheld_caller_lead_has_no_phone(self):
         self._set_autocreate_flags(auto_create_leads_for_in_calls=True)
-        call = self._create_call(caller='Restricted')
-        self.assertNotIn('default_phone', call.create_lead_button()['context'])
-        self.assertTrue(call._auto_create_lead())
-        self.assertEqual(call.lead.name, 'Restricted')
-        self.assertFalse(call.lead.phone)
+        for caller in ('Restricted', '+266696687'):
+            call = self._create_call(caller=caller)
+            self.assertNotIn('default_phone', call.create_lead_button()['context'])
+            self.assertTrue(call._auto_create_lead())
+            self.assertEqual(call.lead.name, caller)
+            self.assertFalse(call.lead.phone)
 
     def test_lead_goes_to_the_user_recorded_on_the_call(self):
         self._set_autocreate_flags(auto_create_leads_for_in_calls=True)
