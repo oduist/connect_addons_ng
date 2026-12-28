@@ -3,7 +3,8 @@ import json
 from odoo import Command, api, fields, models
 from odoo.exceptions import ValidationError
 
-from ..api.changes import compare, digest, merge, parse_object, redact, snapshot
+from ..api.changes import adopt, compare, digest, merge, parse_object, redact, snapshot
+from .agent import language_code
 from .settings import ADMIN, notice
 
 
@@ -314,7 +315,7 @@ class AgentSync(models.Model):
             languages = self.additional_languages | self.env['res.lang'].search([], order='code')
             for language in languages:
                 locale = language.code
-                key = 'pt-br' if locale == 'pt_BR' else locale.split('_')[0]
+                key = language_code(locale)
                 if key not in presets or key in selected or not language.active:
                     continue
                 preset = presets[key] or {}
@@ -331,8 +332,13 @@ class AgentSync(models.Model):
             values['additional_languages'] = [Command.set(languages.filtered(
                 lambda lang: lang.code in translations).ids)]
         self.with_context(lang='en_US').write(dict(values, advanced_config=False))
+        if 'first_message' in values:
+            # A leftover text in a language without a preset would hide the loaded greeting.
+            presets = self.additional_languages.mapped('code')
+            translations.update({code: False for code, _name in self.env['res.lang'].get_installed()
+                                 if code != 'en_US' and code not in presets})
         if translations:
-            self.update_field_translations('first_message', translations)
+            self.with_context(lang='en_US').update_field_translations('first_message', translations)
         self._save_baseline(self._local_config(), remote)
 
     def action_reload_agent(self):
@@ -368,6 +374,9 @@ class AgentSync(models.Model):
         client = self.env['connect.settings']._elevenlabs_api()
         remote, local, delta, report, conflicts, token = self._proposal(client)
         self.write({'review': report, 'review_kind': 'publish', 'review_token': token if delta and not conflicts else False})
+        if self.agent_uid and not delta and not conflicts and local != self.baseline['local']:
+            # There is nothing to publish. Otherwise the draft would block version actions and imports.
+            self.baseline = adopt(self.baseline, local, remote)
         return notice('Resolve conflicting fields before publishing.' if conflicts else 'Review the Publication tab.',
                       'warning' if conflicts else 'success')
 
@@ -420,7 +429,7 @@ class AgentSync(models.Model):
             raise ValidationError('This agent was not created by this database.')
         client = settings._elevenlabs_api()
         data = self._remote(client)
-        if data.get('phone_numbers') or data.get('whatsapp_accounts') or self.el_virtual_number_uid:
+        if data.get('phone_numbers') or data.get('whatsapp_accounts') or self._sip_number(client).get('assigned_agent'):
             raise ValidationError('Detach phone numbers and messaging channels before deleting the agent.')
         client.request('delete_agent_route', {'agent_id': self.agent_uid})
         settings._elevenlabs_owned('agent', self.agent_uid, remove=True)

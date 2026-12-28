@@ -124,6 +124,21 @@ class TestKnowledge(TransactionCase):
             doc.action_crawl()
         self.remote.request.assert_called_once()
 
+    def test_finished_crawl_allows_another_one(self):
+        doc = self.docs.create({'name': 'Site', 'document_type': 'url', 'url': 'https://example.com'})
+        self.remote.request.return_value = {'id': 'crawl1', 'status': 'queued'}
+        doc.action_crawl()
+        self.remote.request.return_value = {'id': 'crawl1', 'status': 'processing'}
+        doc.action_crawl_status()
+        with self.assertRaises(ValidationError):
+            doc.action_crawl()
+        self.remote.request.return_value = {'id': 'crawl1', 'status': 'failed'}
+        doc.action_crawl_status()
+        self.assertIn('failed', doc.crawl_info)
+        self.remote.request.return_value = {'id': 'crawl2', 'status': 'queued'}
+        doc.action_crawl()
+        self.assertEqual(doc.crawl_id, 'crawl2')
+
     def test_rag_query_and_dependencies(self):
         doc = self.docs.create({'name': 'Notes', 'document_type': 'text', 'text': 'Open at noon'})
         self.remote.request.return_value = {'id': 'notes'}
