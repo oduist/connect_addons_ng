@@ -248,7 +248,7 @@ class TestTicketFromCall(TransactionCase):
         action = call.create_ticket_button()
         self.assertFalse(call.ticket)
         self.assertFalse(action['res_id'])
-        created = self.tickets.with_context(connect_call_id=action['context']['connect_call_id']).create({
+        created = self.tickets.with_context(**action['context']).create({
             'name': 'Right request', 'team_id': self.team.id})
         self.assertEqual(call.ticket, created)
         self.assertFalse(call.ticket_unlinked)
@@ -318,9 +318,25 @@ class TestTicketFromCall(TransactionCase):
 
     def test_ticket_is_saved_after_its_call_was_deleted(self):
         call = self._call()
-        tickets = self.tickets.with_context(connect_call_id=call.id)
+        tickets = self.tickets.with_context(connect_ticket_call_id=call.id)
         call.unlink()
         self.assertTrue(tickets.create({'name': 'Deleted call', 'team_id': self.team.id}))
+
+    def test_ticket_from_another_form_does_not_take_the_call(self):
+        """Contacts opened from a call pass connect_call_id to their tickets."""
+        call = self._call()
+        self.tickets.with_context(connect_call_id=call.id).create({
+            'name': 'Other request', 'team_id': self.team.id})
+        self.assertFalse(call.ticket)
+
+    def test_hidden_call_does_not_block_ticket(self):
+        operator = new_test_user(
+            self.env, login='other_operator', groups='helpdesk.group_helpdesk_manager,connect.group_user')
+        call = self._call()
+        ticket = self.tickets.with_user(operator).with_context(connect_ticket_call_id=call.id).create({
+            'name': 'Own request', 'team_id': self.team.id})
+        self.assertTrue(ticket)
+        self.assertFalse(call.ticket)
 
     def test_multiple_matches_log_no_phone_number(self):
         for name in ('First', 'Second'):
