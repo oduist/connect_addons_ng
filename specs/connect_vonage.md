@@ -238,6 +238,9 @@ affect the next one. Mute changes on screen only after the SDK confirms it.
 Bare numbers over eight digits are treated as E.164, unless they start with 0. Forward and transfer
 buttons stay hidden until they are implemented.
 
+SMS Reply is registered with `registerMessageAction()`. Odoo 20 ignores actions that
+are added to the registry directly.
+
 Phone fields originate for the record that owns the field, after pending
 onchanges. The Asterisk web phone keeps its own click handler. Notification
 subscriptions yield to the Twilio adapter. The Infobip and Telnyx adapters

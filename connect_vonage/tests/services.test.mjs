@@ -34,8 +34,13 @@ test("notifications are shown once with several providers installed", () => {
 })
 
 function smsReply(numbers) {
-    const {items, registry} = registryWith()
-    runInNewContext(read("services/mail/message_actions.js"), {registry, _t: (text) => text})
+    const items = new Map()
+    // Odoo 20 shows only actions registered through this function, so the
+    // module gets no registry: a plain registry.add() fails here.
+    runInNewContext(read("services/mail/message_actions.js"), {
+        registerMessageAction: (id, definition) => items.set(id, definition),
+        _t: (text) => text,
+    })
     const actions = [], notes = []
     const services = {
         orm: {call: async () => numbers},
