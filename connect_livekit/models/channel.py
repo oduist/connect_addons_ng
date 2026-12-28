@@ -92,17 +92,25 @@ class Channel(models.Model):
                 })
                 number = self.env['connect.livekit.number']._get_number_for_room(
                     room_name)
+                others = call.channels.filtered(lambda ch: ch.sid != sid)
+                answered = True
                 if number.destination == 'user' and number.user:
                     params['called_pbx_user_id'] = number.user.id
                     answered = any(
-                        ch.sid != sid and ch.called_pbx_user == number.user
+                        ch.called_pbx_user == number.user
                         and ch.status in ('in-progress', 'completed')
-                        for ch in call.channels)
-                    if not answered:
-                        if etype == 'participant_joined':
-                            params['status'] = 'ringing'
-                        elif etype == 'participant_left':
-                            params['status'] = 'no-answer'
+                        for ch in others)
+                elif number.destination == 'agent' or room_name.startswith('meet-'):
+                    # LiveKit answers the caller when somebody else joins. Two
+                    # phone callers answer each other, so a ringing leg counts.
+                    answered = any(
+                        ch.status in ('ringing', 'in-progress', 'completed')
+                        for ch in others)
+                if not answered:
+                    if etype == 'participant_joined':
+                        params['status'] = 'ringing'
+                    elif etype == 'participant_left':
+                        params['status'] = 'no-answer'
             else:
                 # Outbound legs (out-/ai-out- rooms): keep the same values
                 # originate_call() wrote so the upsert does not blank them.
