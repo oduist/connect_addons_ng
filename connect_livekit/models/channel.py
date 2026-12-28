@@ -127,7 +127,11 @@ class Channel(models.Model):
                         participant.get('disconnectReason'), params['status'])
                     if (params['status'] == 'completed' and attrs.get(
                             'sip.callStatus') in ('dialing', 'ringing')):
-                        params['status'] = 'canceled'
+                        # Canceling deletes the room. After a carrier or network
+                        # error livekit-sip leaves it as if the call had ended.
+                        params['status'] = (
+                            'canceled' if participant.get('disconnectReason')
+                            in ('ROOM_DELETED', 'ROOM_CLOSED') else 'failed')
                     if params['status'] in LIVEKIT_FAILED_STATUSES:
                         # A browser that left first is already completed and
                         # would hide the unanswered callee.
