@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Helpdesk
 - **Technical:** `connect_helpdesk`
-- **Version:** 18.0.1.0.7
+- **Version:** 18.0.1.0.8
 - **Depends:** `connect`, `helpdesk`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -96,7 +96,7 @@ Adds phone-lookup and a back-reference to calls.
 
 | Method | Description |
 |--------|-------------|
-| `get_ticket_by_number(number, country=None)` | Public: find an open ticket by phone, tries `+<digits>`, raw digits, then E.164 in the current company's country. Skips values that are not numbers |
+| `get_ticket_by_number(number, country=None)` | Public: find an open ticket by phone, tries E.164 in the current company's country, then `+<digits>` and raw digits. Skips values that are not numbers |
 | `_search_ticket_by_number(number)` | Private: scoped to active records in non-folded stages |
 | `_get_connect_calls_count()` | Group visible calls by linked record for this user; 0 without access to calls |
 | `_get_phone_normalized()` | Compute |
