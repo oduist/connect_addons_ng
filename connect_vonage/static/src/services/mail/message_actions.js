@@ -1,18 +1,10 @@
 /** @odoo-module */
 
 import {_t} from "@web/core/l10n/translation"
-import {registry} from "@web/core/registry"
+import {registerMessageAction} from "@mail/core/common/message_actions"
 
-export const messageActionsRegistry = registry.category("mail.message/actions")
-
-// Odoo passes the action parameters, where `action` is the menu item.
-function record(params) {
-    return params.message ?? params.props?.message
-}
-
-async function reply(params) {
-    const {orm, notification, action} = (params.owner ?? params).env.services
-    const message = record(params)
+async function reply({message, owner}) {
+    const {orm, notification, action} = owner.env.services
     const numbers = await orm.call("mail.message", "get_message_numbers", [message.id])
 
     if (!numbers) {
@@ -38,13 +30,11 @@ async function reply(params) {
     })
 }
 
-messageActionsRegistry
-    .add("vonage-sms-reply", {
-        condition: (params) => record(params)?.message_type === "sms",
-        icon: "reply",
-        title: _t("SMS Reply"),
-        name: _t("SMS Reply"),
-        onClick: reply,
-        onSelected: reply,
-        sequence: 120,
-    })
+// Odoo 20 ignores actions added to the registry without this function.
+registerMessageAction("vonage-sms-reply", {
+    condition: ({message}) => message.message_type === "sms",
+    icon: "reply",
+    name: _t("SMS Reply"),
+    onSelected: reply,
+    sequence: 120,
+})
