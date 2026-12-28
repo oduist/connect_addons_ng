@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect CRM
 - **Technical:** `connect_crm`
-- **Version:** 18.0.1.0.9
+- **Version:** 18.0.1.0.10
 - **Depends:** `connect`, `crm`, `utm`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -111,12 +111,13 @@ first filled `mobile`.
 
 | Method | Description |
 |--------|-------------|
-| `create_record_from_message()` | `@api.model`: create a lead from an inbound message if no existing lead matches the number |
+| `create_record_from_message()` | `@api.model`: create a lead from an inbound message if no existing lead matches the number. Short codes and names that calls skip are matched exactly against `phone`/`mobile` |
 | `_get_phone_normalized()` | Compute: normalize phone/mobile using partner phone normalization |
 | `_get_connect_calls_count()` | Group visible calls by linked record for this user |
 | `get_lead_by_number()` | Search open leads by phone/mobile (E.164 in the company country, then as received, then +prefix, then stripped). Skips extensions and labels of withheld callers |
+| `_handle_partner_assignment()` | Override: skip leads that already have the contact, so converting a lead keeps the call number in `mobile` |
 | `_merge_dependences()` | Override: move calls to the surviving lead, except routed calls of another company |
-| `_search_lead_by_number()` | Private: search active leads in open (non-won) stages by `phone_normalized`/`mobile_normalized` |
+| `_search_lead_by_number()` | Private: search active leads in open (non-won) stages by `phone_normalized`/`mobile_normalized`, or by the given fields |
 | `create()` | Override: set `source_id` from context `connect_call_id` if provided, and back-link the new lead onto that call |
 
 ---
@@ -189,7 +190,7 @@ Access rules for `connect.group_webhook`:
 | Model | Read | Create | Write | Notes |
 |-------|------|--------|-------|-------|
 | `crm.lead` | ✓ | ✓ | ✓ | Webhook can create/update leads |
-| `mail.alias_domain` | ✓ | — | — | Read-only |
+| `mail.alias.domain` | ✓ | — | — | Read-only |
 | `crm.stage` | ✓ | — | — | Read-only |
 | `crm.team` | ✓ | — | — | Read-only |
 

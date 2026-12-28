@@ -23,6 +23,12 @@ class TestLeadFromMessage(ConnectCrmTestCommon):
         self.assertEqual(lead.name, '+380672424244')
         self.assertIn('from SMS', lead.description or '')
 
+    def test_short_senders_reuse_their_lead(self):
+        for sender in ('1234', 'DHL'):
+            msg = SimpleNamespace(from_number=sender)
+            lead = self.Lead.create_record_from_message(msg)
+            self.assertEqual(self.Lead.create_record_from_message(msg), lead)
+
     def test_summary_posted_to_lead_when_setting_enabled(self):
         self.Settings.set_param('register_summary', True)
         lead = self._create_lead(name='Summary', phone='+380672525255')

@@ -73,8 +73,7 @@ class TestLeadLookup(ConnectCrmTestCommon):
             self._create_lead(name=label, phone=label)
             self.assertFalse(self.Lead.get_lead_by_number(label))
 
-    def test_local_number_is_found_without_formatting(self):
-        self.env.company.country_id = self.env.ref('base.ua')
-        self.Settings.set_param('disable_phone_format', True)
+    def test_local_number_is_found_without_a_country(self):
+        self.env.company.country_id = False
         lead = self._create_lead(name='Raw', phone='0671234599')
         self.assertEqual(self.Lead.get_lead_by_number('0671234599'), lead)
