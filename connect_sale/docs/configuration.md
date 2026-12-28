@@ -20,6 +20,9 @@ resolved its partner:
 If the call is routed to a specific company, only that company's orders are matched.
 You cannot link an order of another company to such a call.
 
+Users can link only orders they can read. They can unlink any order from a call they
+can access.
+
 An order counts as **open** when its state is **Quotation** (`draft`), **Quotation
 Sent** (`sent`), or **Sales Order** (`sale`). Cancelled orders are excluded. The
 most recent match wins.
@@ -41,8 +44,10 @@ On the **Connect call form**:
   linked yet — first retries the matching above and then opens a new **New Sale
   Order** form pre-filled with the caller as customer. A brand-new order created
   this way is back-linked onto the call automatically (the call id travels in the
-  form context and `sale.order.create()` reads it). After **Unlink**, the button
-  skips the matching and opens a new order.
+  form context and `sale.order.create()` reads it). Creating a quotation
+  elsewhere, for example from a contact opened from the call, does not link it by itself.
+  The matching above can still pick it up later. After **Unlink**, the button skips the
+  matching and opens a new order.
 
 The call list gains an optional `Sale Order` column (right of `Partner`).
 
