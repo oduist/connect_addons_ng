@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Helpdesk
 - **Technical:** `connect_helpdesk`
-- **Version:** 20.0.1.0.6
+- **Version:** 20.0.1.0.7
 - **Depends:** `connect`, `helpdesk`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -56,6 +56,7 @@ Links calls to helpdesk tickets.
 | Field | Type | Notes |
 |-------|------|-------|
 | `ticket` | Many2one → `helpdesk.ticket` | ondelete=`set null`, tracked |
+| `ticket_unlinked` | Boolean | Set when the link is removed, cleared by a new link. Stops matching and auto-creation for the call |
 | `ref` | Reference (selection_add) | Adds `helpdesk.ticket` as ref option |
 
 **Additional Methods:**
@@ -66,7 +67,7 @@ Links calls to helpdesk tickets.
 | `register_call()` | Override: after call fully ends, run `_auto_create_ticket()` if configured |
 | `_auto_create_ticket()` | Private: implements auto-creation logic by direction/status/unknown-caller |
 | `_get_ref()` | Override: returns `helpdesk.ticket,<id>` if ticket is set |
-| `create_ticket_button()` | UI action: create/link a ticket from the call form. |
+| `create_ticket_button()` | UI action: create/link a ticket from the call form. Passes the call ID and defaults only for a new ticket |
 | `unlink_ticket()` | UI action: unlink the ticket from this call |
 | `get_widget_fields()` | Override: adds `'ticket'` to widget field list |
 | `_get_registration_targets()` | Adds the linked ticket to the core registration targets, so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
@@ -87,7 +88,7 @@ Adds phone-lookup and a back-reference to calls.
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `connect_calls` | One2many → `connect.call` (field: `ticket`) | All calls linked to this ticket |
+| `connect_calls` | One2many → `connect.call` (field: `ticket`) | All calls linked to this ticket, readable with a Connect role |
 | `connect_calls_count` | Integer | Nonstored count under the viewer’s call record rules |
 | `phone_normalized` | Char, stored indexed | `partner_phone` in E.164 (customer, then company country); only stripped when `disable_phone_format` is on or parsing fails. Used for lookup |
 

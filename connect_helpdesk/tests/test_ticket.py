@@ -158,3 +158,72 @@ class TestTicketFromCall(TransactionCase):
         view = self.env.ref('helpdesk.helpdesk_tickets_view_tree')
         arch = self.tickets.with_user(agent).get_view(view.id, 'list')['arch']
         self.assertNotIn('connect_calls_count', arch)
+
+    def test_unlinked_ticket_stays_unlinked(self):
+        ticket = self.tickets.create({
+            'name': 'Wrong request', 'partner_phone': '+12025550141', 'team_id': self.team.id})
+        channel = self.env['connect.channel'].create({
+            'sid': 'helpdesk-unlinked', 'caller': '+12025550141', 'called': '+12025550142',
+            'technical_direction': 'inbound', 'status': 'in-progress'})
+        calls = self.env['connect.call']
+        calls.process_call_event(channel)
+        call = channel.call
+        self.assertEqual(call.ticket, ticket)
+        call.unlink_ticket()
+        channel.status = 'completed'
+        calls.process_call_event(channel)
+        self.assertFalse(call.ticket)
+        action = call.create_ticket_button()
+        self.assertFalse(call.ticket)
+        self.assertFalse(action['res_id'])
+        created = self.tickets.with_context(connect_call_id=action['context']['connect_call_id']).create({
+            'name': 'Right request', 'team_id': self.team.id})
+        self.assertEqual(call.ticket, created)
+        self.assertFalse(call.ticket_unlinked)
+
+    def test_late_event_does_not_recreate_unlinked_ticket(self):
+        call = self._call()
+        self.assertTrue(call._auto_create_ticket())
+        call.unlink_ticket()
+        self.assertFalse(call._auto_create_ticket())
+        self.assertFalse(call.ticket)
+
+    def test_contact_created_on_existing_ticket_keeps_the_caller(self):
+        caller = self.env['res.partner'].create({'name': 'Caller'})
+        ticket = self.tickets.create({'name': 'Existing', 'team_id': self.team.id})
+        call = self._call(partner=caller.id, ticket=ticket.id)
+        action = call.create_ticket_button()
+        self.assertEqual(action['res_id'], ticket.id)
+        self.env['res.partner'].with_context(**action['context']).create({'name': 'Colleague'})
+        self.assertEqual(call.partner, caller)
+
+    def test_summary_is_saved_when_the_ticket_is_not_readable(self):
+        operator = new_test_user(self.env, login='summary_operator', groups='base.group_user,connect.group_user')
+        ticket = self.tickets.create({'name': 'Private team', 'team_id': self.team.id})
+        call = self._call(ticket=ticket.id, caller_user=operator.id)
+        self.env['ir.access'].create({
+            'operation': 'crud', 'name': 'Hide the ticket', 'model_id': self.env['ir.model']._get_id('helpdesk.ticket'),
+            'domain': "[('id', '!=', %d)]" % ticket.id})
+        self.env['connect.settings'].sudo().set_param('register_summary', True)
+        # A cached customer would hide the missing access.
+        self.env.invalidate_all()
+        with patch.object(type(call), 'register_summary_to_rec', autospec=True) as post:
+            call.with_user(operator).summary = 'Customer asked for a return call.'
+        self.assertIn(ticket, [args[1] for args, _ in post.call_args_list])
+
+    def test_calls_field_is_hidden_without_connect_role(self):
+        agent = new_test_user(self.env, login='helpdesk_reader', groups='helpdesk.group_helpdesk_user')
+        self.assertNotIn('connect_calls', self.tickets.with_user(agent).fields_get(attributes=()))
+
+    def test_ticket_is_saved_after_its_call_was_deleted(self):
+        call = self._call()
+        tickets = self.tickets.with_context(connect_call_id=call.id)
+        call.unlink()
+        self.assertTrue(tickets.create({'name': 'Deleted call', 'team_id': self.team.id}))
+
+    def test_multiple_matches_log_no_phone_number(self):
+        for name in ('First', 'Second'):
+            self.tickets.create({'name': name, 'partner_phone': '+12025550141', 'team_id': self.team.id})
+        with self.assertLogs('odoo.addons.connect_helpdesk.models.ticket', 'WARNING') as logs:
+            self.assertEqual(self.tickets.get_ticket_by_number('+12025550141').name, 'Second')
+        self.assertNotIn('2025550141', ''.join(logs.output))
