@@ -76,11 +76,15 @@ class TestInfobipSettings(InfobipTestCommon):
         self.assertEqual(dial('020 7946 0018', 'GB'), '+442079460018')
         self.assertEqual(dial('0039 (0)6 1234 5678'), '+390612345678')
         self.assertEqual(dial('1.202.555.0123'), '+12025550123')
+        self.assertEqual(dial('\u202a+1 202 555 0123\u202c'), '+12025550123')
+        self.assertEqual(dial('112'), '112')
         self.env['connect.infobip.exten'].create({'number': '0100'})
         self.assertEqual(dial('0100'), '0100')
         self.env['connect.infobip.exten'].create({'number': '10001'})
         self.assertEqual(dial('10001'), '10001')
-        for number in ('020 7946 0018', '', False):
+        for number in ('020 7946 0018', '', False, '*21*12025550123#', '#31#12025550123',
+                       'Reception', '+49 30 1234567 / +49 170 7654321',
+                       '49301234567/491707654321'):
             with self.assertRaises(ValidationError):
                 dial(number)
 
