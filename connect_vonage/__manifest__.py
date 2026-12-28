@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Vonage',
-    'version': '15.0.1.1.5',
+    'version': '15.0.1.1.7',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
@@ -39,6 +39,7 @@
             'connect_vonage/static/src/js/utils.js',
         ],
     },
+    'post_load': 'post_load',
     'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,

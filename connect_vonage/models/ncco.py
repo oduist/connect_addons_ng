@@ -43,7 +43,7 @@ class Ncco(models.Model):
     model = fields.Char()
     method = fields.Char()
     answer_url = fields.Char(compute='_get_vonage_urls', compute_sudo=True)
-    exten = fields.Many2one('connect.vonage.exten', ondelete='set null', readonly=True)
+    exten = fields.Many2one('connect.vonage.exten', ondelete='set null', readonly=True, copy=False)
     exten_number = fields.Char(related='exten.number')
 
     def _get_vonage_urls(self):
@@ -51,10 +51,11 @@ class Ncco(models.Model):
             rec.answer_url = self.env['connect.settings'].get_vonage_webhook_url(
                 'ncco/{}'.format(rec.id))
 
-    @api.constrains('ncco')
+    @api.constrains('ncco', 'code_type')
     def _check_ncco_syntax(self):
         for rec in self:
-            if rec.code_type == 'ncco' and rec.ncco and '{{' not in rec.ncco:
+            if (rec.code_type == 'ncco' and rec.ncco
+                    and '{{' not in rec.ncco and '{%' not in rec.ncco):
                 # Static documents must at least be valid JSON. Templated
                 # ones can only be validated at render time.
                 try:
@@ -63,7 +64,7 @@ class Ncco(models.Model):
                     raise ValidationError(
                         'Invalid NCCO JSON: {}'.format(e))
 
-    def render(self, request=None, params=None):
+    def _render(self, request=None, params=None):
         """Render the NCCO app. Returns a list of NCCO actions."""
         request = dict(request or {})
         params = dict(params or {})
@@ -79,16 +80,16 @@ class Ncco(models.Model):
                 'connect.settings'].get_vonage_webhook_url('recording'),
         })
         if self.code_type == 'ncco':
-            res = self.render_ncco(request=request, params=params)
+            res = self._render_ncco(request=request, params=params)
         elif self.code_type == 'nccopy':
-            res = self.render_python(request=request, params=params)
+            res = self._render_python(request=request, params=params)
         elif self.code_type == 'model_method':
             res = getattr(self.env[self.model], self.method)(
                 request=request, params=params)
         debug(self, 'NCCO render result: %s' % json.dumps(res, indent=2))
         return res
 
-    def render_ncco(self, request=None, params=None):
+    def _render_ncco(self, request=None, params=None):
         environment = jinja2.Environment()
         template = environment.from_string(self.ncco)
         ctx = dict(request or {})
@@ -100,10 +101,12 @@ class Ncco(models.Model):
             logger.error('NCCO render error: %s', e)
             raise ValidationError('Rendered NCCO is not valid JSON: {}'.format(e))
 
-    def render_python(self, request=None, params=None):
+    def _render_python(self, request=None, params=None):
         request = dict(request or {})
         params = dict(params or {})
-        local_vars = {
+        # One namespace, as in a module. With separate locals a function
+        # defined in the script cannot see its imports or the request.
+        namespace = {
             'logger': logger,
             'request': request,
             'params': params,
@@ -119,8 +122,8 @@ class Ncco(models.Model):
             'ncco': [],
         }
         try:
-            exec(self.nccopy, {}, local_vars)
-            result = local_vars.get('ncco') or []
+            exec(self.nccopy, namespace)
+            result = namespace.get('ncco') or []
             if not isinstance(result, list):
                 raise ValidationError('NccoPy must assign a list to "ncco"!')
             return result

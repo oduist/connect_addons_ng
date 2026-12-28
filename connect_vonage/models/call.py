@@ -10,10 +10,10 @@ class Call(models.Model):
     _inherit = 'connect.call'
 
     @api.model
-    def vonage_on_voice_event(self, params):
+    def _vonage_on_voice_event(self, params):
         """Vonage webhook adapter: map params, delegate to core."""
         self = self.sudo()
-        channel = self.env['connect.channel'].vonage_on_voice_event(params)
+        channel = self.env['connect.channel']._vonage_on_voice_event(params)
         if not channel:
             # Not a per-leg status event (e.g. NCCO fetch errors) — ignore.
             return False
@@ -30,7 +30,9 @@ class Call(models.Model):
         call_id = self.process_call_event(channel, error_data)
 
         # Notify the caller about outgoing call errors.
-        if error_data and channel.call:
+        # A retried final event has already been reported.
+        if (error_data and channel.call
+                and not channel.env.context.get('connect_late_event')):
             user = channel.caller_user or channel.call.caller_user
             if channel.call.direction == 'outgoing' and user:
                 self.env['connect.settings'].connect_notify(

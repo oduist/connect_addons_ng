@@ -35,6 +35,11 @@ def migrate(cr, version):
         UPDATE connect_vonage_user_callflow SET method = 'vonage_' || method
         WHERE method IN ('render_client', 'render_voicemail')
     """)
+    # Steps of another provider, such as SIP phones, have no Vonage renderer.
+    cr.execute("""
+        DELETE FROM connect_vonage_user_callflow
+        WHERE method NOT IN ('vonage_render_client', 'vonage_render_voicemail')
+    """)
     if columns(cr, '_connect_callflow_connect_user_rel_legacy'):
         cr.execute("""
             INSERT INTO connect_user_connect_vonage_callflow_rel

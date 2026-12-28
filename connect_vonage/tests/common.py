@@ -95,7 +95,7 @@ class VonageTestCommon(TransactionCase):
         mock_client = MagicMock()
         with patch.object(
             type(self.env['connect.settings']),
-            'vonage_get_client',
+            '_vonage_get_client',
             return_value=mock_client,
         ):
             yield mock_client

@@ -33,12 +33,13 @@ class Number(models.Model):
 
     def write(self, vals):
         if 'destination' in vals:
+            vals = dict(vals)
             for field in ['user', 'callflow', 'ncco']:
                 if field != vals['destination']:
                     vals.update({field: None})
         return super().write(vals)
 
-    def link_to_application(self, client, number_data):
+    def _link_to_application(self, client, number_data):
         """Point the number's voice and messages traffic to our Application."""
         self.ensure_one()
         application_id = self.env['connect.settings'].sudo().get_param(
@@ -61,8 +62,8 @@ class Number(models.Model):
                 self.phone_number, e)
 
     @api.model
-    def sync(self):
-        client = self.env['connect.settings'].vonage_get_client()
+    def _sync(self):
+        client = self.env['connect.settings']._vonage_get_client()
         vonage_numbers = []
         index = None
         while True:
@@ -95,7 +96,7 @@ class Number(models.Model):
                     'country': number.country,
                     'features': ','.join(number.features or []),
                 })
-            rec.link_to_application(client, number)
+            rec._link_to_application(client, number)
         # Remove numbers that exist only in Odoo
         numbers_to_remove = self.search(
             [('phone_number', 'not in', known_numbers),
@@ -111,29 +112,29 @@ class Number(models.Model):
                 message=user_message,
             )
 
-    def render(self, request={}, params={}):
+    def _render(self, request={}, params={}):
         self.ensure_one()
         if self.destination == 'ncco' and self.ncco:
-            return self.ncco.render(request, params)
+            return self.ncco._render(request, params)
         elif self.destination == 'user' and self.user:
-            return self.user.render_vonage(request, params)
+            return self.user._render_vonage(request, params)
         elif self.destination == 'callflow' and self.callflow:
-            return self.callflow.render(request, params)
+            return self.callflow._render(request, params)
         else:
             return [{'action': 'talk',
                      'text': 'Number not configured. Goodbye!'}]
 
     @api.model
-    def route_call(self, request, params={}):
+    def _route_call(self, request, params={}):
         debug(self, 'Route number call: %s' % json.dumps(request, indent=2))
         # The answer webhook arrives before any status event: create the
         # inbound channel now so render() can find the call.
         event = dict(request)
         event.setdefault('status', 'started')
         event.setdefault('direction', 'inbound')
-        self.env['connect.call'].vonage_on_voice_event(event)
+        self.env['connect.call']._vonage_on_voice_event(event)
         number = self.sudo().search(
             [('phone_number', '=', to_e164(request.get('to')))], limit=1)
         if not number:
             return [{'action': 'talk', 'text': 'Number not found. Goodbye!'}]
-        return number.render(request=request, params=params)
+        return number._render(request=request, params=params)
