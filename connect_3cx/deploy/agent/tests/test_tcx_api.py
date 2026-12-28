@@ -1,4 +1,5 @@
 """Token manager and 3CX request plumbing."""
+import asyncio
 import json
 
 import httpx
@@ -106,3 +107,45 @@ def test_ws_url(settings):
     assert tcx.ws_url == "wss://pbx.test/callcontrol/ws"
     settings.pbx_url = "http://pbx.lan:5000"
     assert tcx.ws_url == "ws://pbx.lan:5000/callcontrol/ws"
+
+
+async def test_late_401_keeps_newer_token(settings):
+    """Two requests rejected with the same token cause one refresh."""
+    state = {"tokens": 0, "rejected": 0}
+    both_sent, first_done = asyncio.Event(), asyncio.Event()
+
+    async def handler(request):
+        if request.url.path == "/connect/token":
+            state["tokens"] += 1
+            return httpx.Response(200, json={
+                "access_token": "tok-%d" % state["tokens"]})
+        if request.headers["Authorization"] != "Bearer tok-1":
+            return httpx.Response(200, json={"ok": True})
+        state["rejected"] += 1
+        if state["rejected"] == 2:
+            both_sent.set()
+            await first_done.wait()
+        await both_sent.wait()
+        return httpx.Response(401)
+
+    tcx = make_client(settings, handler)
+
+    async def first():
+        await tcx.get_json("/a")
+        first_done.set()
+
+    await asyncio.gather(first(), tcx.get_json("/b"))
+    assert state["tokens"] == 2
+
+
+async def test_makecall_escapes_device_id(settings):
+    paths = []
+
+    def handler(request):
+        paths.append(request.url.raw_path.decode())
+        return httpx.Response(200, json={"access_token": "tok"})
+
+    tcx = make_client(settings, handler)
+    await tcx.makecall("101", "1", device_id="sip:101@10.0.0.1/a?b")
+    assert paths[-1] == (
+        "/callcontrol/101/devices/sip%3A101%4010.0.0.1%2Fa%3Fb/makecall")

@@ -24,6 +24,15 @@ class TestThreeCXSettings(ThreeCXTestCommon):
             self.settings_rec.write(
                 {'display_threecx_api_key': 'x' * 30 + '!!'})
 
+    def test_pasted_secrets_are_trimmed(self):
+        self.settings_rec.write({
+            'display_threecx_api_key': ' %s\n' % ('k' * 30),
+            'display_threecx_client_secret': 'synthetic-secret ',
+        })
+        self.assertEqual(self.Settings.get_param('threecx_api_key'), 'k' * 30)
+        self.assertEqual(
+            self.Settings.get_param('threecx_client_secret'), 'synthetic-secret')
+
     def test_generate_api_key(self):
         self.settings_rec.threecx_generate_api_key()
         stored = self.Settings.get_param('threecx_api_key')
@@ -53,6 +62,11 @@ class TestThreeCXSettings(ThreeCXTestCommon):
         self.assertEqual(dom.documentElement.tagName, 'Crm')
         self.assertEqual(
             dom.documentElement.getAttribute('Name'), 'Odoo Connect')
+        # The 3CX contact options must not cut the number sent to Odoo.
+        number = dom.getElementsByTagName('Number')[0]
+        self.assertEqual(number.getAttribute('MaxLength'), '')
+        self.assertEqual(
+            dom.documentElement.getAttribute('SupportsTranscription'), 'true')
 
     def test_crm_template_requires_key(self):
         self.Settings.set_param('threecx_api_key', False)

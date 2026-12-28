@@ -3,6 +3,7 @@
 agent-based originate and the journal merge."""
 import json
 import time
+from datetime import datetime, timezone
 from unittest.mock import patch, MagicMock
 
 from odoo.tests import tagged, HttpCase, new_test_user
@@ -148,6 +149,36 @@ class TestThreeCXParticipantAdapter(ThreeCXTestCommon):
         self.assertTrue(channel.sid.startswith('3cxcc-'))
         self.assertFalse(channel.threecx_callid)
 
+    def test_unknown_remove_creates_no_call(self):
+        event = participant_event(kind='remove', callid=61)
+        event['state'] = {}
+        before = self.Channel.search_count([])
+        self.assertFalse(self.Channel._on_threecx_participant_event(event))
+        self.assertEqual(self.Channel.search_count([]), before)
+
+    def test_delayed_event_keeps_call_time(self):
+        channel = self.Channel._on_threecx_participant_event(
+            participant_event(callid=62))
+        self.assertEqual(
+            channel.call.started_at, datetime(2025, 7, 7, 14, 53, 20))
+
+    def test_party_learned_after_first_event(self):
+        channel = self.Channel._on_threecx_participant_event(
+            participant_event(callid=63, party=''))
+        self.assertFalse(channel.partner)
+        self.Channel._on_threecx_participant_event(
+            participant_event(callid=63))
+        self.assertEqual(channel.partner, self.partner)
+        self.assertEqual(channel.call.partner, self.partner)
+        self.assertEqual(channel.call.caller, '+15551234567')
+
+    def test_answered_leg_does_not_ring_again(self):
+        channel = self.Channel._on_threecx_participant_event(
+            participant_event(callid=64, status='Connected'))
+        self.Channel._on_threecx_participant_event(
+            participant_event(callid=64, status='Transferring'))
+        self.assertEqual(channel.status, 'in-progress')
+
     def test_bad_events_rejected(self):
         self.assertFalse(
             self.Channel._on_threecx_participant_event('garbage'))
@@ -184,6 +215,8 @@ class TestThreeCXAgentOriginate(ThreeCXTestCommon):
         self.assertEqual(
             mock.call_args.kwargs['json'],
             {'dn': '101', 'destination': '+15557654321', 'timeout': 30})
+        # The agent waits up to 20 seconds for the PBX.
+        self.assertGreater(mock.call_args.kwargs['timeout'][1], 20)
         channel = self.Channel.search([('sid', '=', '3cxcc-7-3')])
         self.assertTrue(channel)
         self.assertEqual(channel.status, 'queued')
@@ -297,6 +330,40 @@ class TestThreeCXAgentWebhooks(HttpCase):
         self.assertEqual(len(self.env['connect.recording'].search(
             [('sid', '=', '55'), ('source', '=', '3cx')])), 1)
 
+    def test_recording_without_call_id_links_channel(self):
+        """The published XAPI recording has numbers and times only."""
+        for callid, start in ((42, T0), (43, T0 + 600)):
+            self._post_json('/3cx/webhook/events', [
+                participant_event(status='Connected', callid=callid, legid=1,
+                                  ts=start, answered_at=start + 2),
+                participant_event(kind='remove', status='Connected',
+                                  callid=callid, legid=1,
+                                  answered_at=start + 2, ts=start + 32),
+            ])
+
+        def upload(rec_id, seconds, caller='15551234567'):
+            stamp = datetime.fromtimestamp(
+                T0 + seconds, tz=timezone.utc).strftime('%Y-%m-%dT%H:%M:%S')
+            response = self.url_open(
+                '/3cx/webhook/recording/{}.wav?from_dn=10000&to_dn=101'
+                '&caller={}&start_time={}.1234567%2B00:00'.format(
+                    rec_id, caller, stamp),
+                data=b'RIFF-fake-audio',
+                headers={'X-Connect-Api-Key': API_KEY})
+            self.assertEqual(response.status_code, 200)
+            return self.env['connect.recording'].search(
+                [('sid', '=', str(rec_id)), ('source', '=', '3cx')])
+
+        recording = upload(142, 603)
+        self.assertEqual(recording.channel.sid, '3cxcc-43-1')
+        self.assertEqual(recording.partner, self.partner)
+        self.assertEqual(recording.duration, 30)
+        # Recorded on demand in the middle of the first call.
+        self.assertEqual(upload(143, 20).channel.sid, '3cxcc-42-1')
+        # Between the calls, or with somebody else: no guess.
+        self.assertFalse(upload(144, 300).channel)
+        self.assertFalse(upload(145, 603, caller='15559990000').channel)
+
     def test_heartbeat_updates_status(self):
         response = self._post_json('/3cx/webhook/heartbeat', {
             'version': '1.0.0', 'ws_connected': True})
@@ -306,14 +373,23 @@ class TestThreeCXAgentWebhooks(HttpCase):
         self.assertEqual(
             self.Settings.get_param('threecx_agent_version'), '1.0.0')
 
+    def test_heartbeat_rejects_non_object(self):
+        response = self._post_json('/3cx/webhook/heartbeat', ['x'])
+        self.assertEqual(response.status_code, 400)
+
     def test_journal_merges_into_agent_channel(self):
-        now_ms = int(time.time() * 1000)
+        # The event was queued during an outage, and the Call Control API
+        # reports the number without the plus sign of the CRM template.
+        start = time.time() - 3600
+        now_ms = int(start * 1000)
         self._post_json('/3cx/webhook/events', [
             participant_event(status='Connected', callid=51, legid=1,
-                              answered_at=T0 + 2),
+                              party='15551234567', ts=start,
+                              answered_at=start + 2),
             participant_event(kind='remove', status='Connected',
-                              callid=51, legid=1, answered_at=T0 + 2,
-                              ts=T0 + 44),
+                              party='15551234567',
+                              callid=51, legid=1, answered_at=start + 2,
+                              ts=start + 44),
         ])
         channel = self.Channel.search([('sid', '=', '3cxcc-51-1')])
         self.assertTrue(channel)
@@ -336,7 +412,7 @@ class TestThreeCXAgentWebhooks(HttpCase):
         self.assertEqual(data['sid'], '3cxcc-51-1')
         # No duplicate channel was created for the same call.
         channels = self.Channel.search(
-            [('caller_number', '=', '+15551234567'),
+            [('caller_number', 'like', '15551234567'),
              ('called_number', '=', '101')])
         self.assertEqual(len(channels), 1)
         recording = self.env['connect.recording'].search(
