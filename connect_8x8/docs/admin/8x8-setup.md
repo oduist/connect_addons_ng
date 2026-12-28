@@ -179,7 +179,8 @@ receipts update the message status. Inbound messages on your numbers create
 `connect.message` records and are posted to the chatter of the partner (or of
 the record configured under **Connect > 8x8 > Messages > Message
 Configuration**). When several contacts share a number, a reply belongs to
-the contact your last message was sent to.
+the contact your last message was sent to. A message written from the Messages
+list continues on the record linked to the message you opened, or on its contact.
 
 Only users with a Connect role can send messages, and from a record only when
 they can read it. **Retry** on a failed, undelivered or rejected message sends
