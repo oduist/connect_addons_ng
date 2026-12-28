@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Helpdesk
 - **Technical:** `connect_helpdesk`
-- **Version:** 19.0.1.0.10
+- **Version:** 19.0.1.0.11
 - **Depends:** `connect`, `helpdesk`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -55,7 +55,7 @@ Links calls to helpdesk tickets.
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `ticket` | Many2one → `helpdesk.ticket` | ondelete=`set null`, tracked |
+| `ticket` | Many2one → `helpdesk.ticket` | ondelete=`set null`, tracked. A user can link only a ticket they can read, and can unlink any ticket |
 | `ticket_unlinked` | Boolean | Set when the link is removed, cleared by a new link. Stops matching and auto-creation for the call |
 | `ref` | Reference (selection_add) | Adds `helpdesk.ticket` as ref option |
 
@@ -65,7 +65,7 @@ Links calls to helpdesk tickets.
 |--------|-------------|
 | `_get_origin_ticket()` | Ticket a click-to-call started from, when the routing company allows it |
 | `_find_ticket()` | Ticket for automatic matching and the **Ticket** button: the origin ticket first, whatever its stage, then the number match. Empty after an unlink |
-| `_match_call_records()` | Link the ticket from `_find_ticket()`. Match by number only when `_get_contact_number()` supplies a number. The same guard applies to manual matching and `partner_phone` defaults, which also skip names such as `anonymous`. Auto-created tickets can use a display label as the name. |
+| `_match_call_records()` | Link the ticket from `_find_ticket()`. Match by number only when `_get_contact_number()` supplies a number. The same guard applies to manual matching and `partner_phone` defaults, which also skip names such as `anonymous` and the numbers Twilio sends for withheld callers. Auto-created tickets can use a display label as the name. |
 | `register_call()` | Override: after call fully ends, run `_auto_create_ticket()` if configured |
 | `_auto_create_ticket()` | Private: implements auto-creation logic by direction/status/unknown-caller. Skips outgoing calls to local users, and to extensions and service codes of up to four digits without a contact. Assigns incoming calls to `answered_user` first |
 | `_get_ref()` | Override: returns `helpdesk.ticket,<id>` if ticket is set |
@@ -98,7 +98,7 @@ Adds phone-lookup and a back-reference to calls.
 
 | Method | Description |
 |--------|-------------|
-| `get_ticket_by_number(number, country=None)` | Public: find an open ticket by phone, tries E.164 in the current company's country, then `+<digits>` and raw digits. Skips values that are not numbers |
+| `get_ticket_by_number(number, country=None)` | Public: find an open ticket by phone, tries E.164 in the current company's country, then `+<digits>` and raw digits. Skips values that are not numbers and withheld callers |
 | `_search_ticket_by_number(number)` | Private: scoped to active records in non-folded stages |
 | `_get_connect_calls_count()` | Group visible calls by linked record for this user; 0 without access to calls |
 | `_get_phone_normalized()` | Compute |
