@@ -267,10 +267,17 @@ class Domain(models.Model):
                 matching_user = domain_users.filtered(
                     lambda u: u.voicetel_username == credential.username)
                 if matching_user:
-                    matching_user.with_context(skip_voicetel_sync=True).write({
+                    values = {
                         'voicetel_sid': credential.sid,
                         'voicetel_sip_enabled': True,
-                    })
+                    }
+                    if (matching_user.voicetel_sip_enabled
+                            and not matching_user.voicetel_password):
+                        # Enabled while Auto Sync was off, or created by a
+                        # sync that was rolled back in Odoo.
+                        values['voicetel_password'] = matching_user \
+                            .generate_voicetel_password()
+                    matching_user.with_context(skip_voicetel_sync=True).write(values)
                     if matching_user.voicetel_password:
                         client.sip.credential_lists.credentials(
                             cred_list_sid).update(
@@ -489,7 +496,7 @@ class Domain(models.Model):
     def originate_external_call(self, number, request, params=None):
         debug(self, "Outgoing call to %s" % number)
         users = self.env["connect.user"]
-        user = users.get_user_by_uri(request.get("Caller"))
+        user = users._voicetel_request_user(request.get("Caller"))
         callerId = (user or users)._voicetel_outgoing_number()
         if not callerId:
             return "<Response><Say>You must select a default number for caller ID!</Say></Response>"
