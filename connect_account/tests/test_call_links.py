@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 from psycopg2.extensions import TransactionRollbackError
 
-from odoo.exceptions import UserError, ValidationError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import new_test_user, tagged
 from odoo.tools import mute_logger
 
@@ -51,6 +51,31 @@ class TestCallLinks(ConnectAccountTestCommon):
         self.assertEqual(len(tracking), 1)
         self.assertIn(self.invoice.name, tracking.body)
 
+    def test_unreadable_invoice_cannot_be_linked(self):
+        agent = new_test_user(
+            self.env(su=True), login='account_link_agent', groups='base.group_user,connect.group_user')
+        call = self._create_call(answered_user=agent.id)
+        calls = self.Call.with_user(agent)
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            calls.browse(call.id).invoice = self.invoice.id
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            calls.create({'answered_user': agent.id, 'invoice': self.invoice.id})
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            calls.with_context(default_invoice=self.invoice.id).create({'answered_user': agent.id})
+        call.invalidate_recordset()
+        self.assertFalse(call.invoice)
+
+    def test_cleared_contact_drops_its_invoice(self):
+        customer = self._create_partner(name='Right Customer', phone='+380672222222')
+        call = self._create_call(partner=self.partner.id, invoice=self.invoice.id)
+        call.partner = False
+        self.assertFalse(call.invoice)
+        self.assertFalse(call.invoice_unlinked)
+        call.partner = customer
+        invoice = self._post_invoice(partner=customer)
+        call._match_call_records()
+        self.assertEqual(call.invoice, invoice)
+
     def test_corrected_contact_drops_the_old_invoice(self):
         self.Settings.set_param('register_summary', True)
         agent = new_test_user(
@@ -95,7 +120,7 @@ class TestCallLinks(ConnectAccountTestCommon):
 
     def test_invoice_of_any_active_company_can_be_selected(self):
         call = self._create_call(partner=self.partner.id).with_env(self.env)
-        with self.assertRaises(UserError), self.env.cr.savepoint():
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
             call.with_context(
                 allowed_company_ids=self.other_company.ids).invoice = self.invoice.id
         call.with_context(allowed_company_ids=[
