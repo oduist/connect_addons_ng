@@ -5,7 +5,10 @@ import re
 REDACTED = '[redacted]'
 # Keys whose values must never reach the debug log: signed media links
 # and the shared webhook token when 8x8 echoes it back.
-SENSITIVE_KEYS = {'recordingurl', 'url', 'fileurl', 'token', 'authorization'}
+SENSITIVE_KEYS = {
+    'recordingurl', 'url', 'fileurl', 'externalfileurl', 'dlrcallbackurl',
+    'mediaurls', 'token', 'authorization', 'httpauthheader', 'httpauthorization',
+}
 
 
 def redact_eightx8_debug_payload(payload):
@@ -15,7 +18,8 @@ def redact_eightx8_debug_payload(payload):
         for key, value in payload.items():
             normalized_key = ''.join(
                 char for char in str(key).lower() if char.isalnum())
-            if normalized_key in SENSITIVE_KEYS and isinstance(value, str):
+            if normalized_key in SENSITIVE_KEYS and isinstance(
+                    value, (str, list, tuple)):
                 redacted[key] = REDACTED
             else:
                 redacted[key] = redact_eightx8_debug_payload(value)

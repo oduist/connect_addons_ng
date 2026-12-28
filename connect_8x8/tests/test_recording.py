@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 import base64
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+
+import requests
 
 from odoo.tests import tagged
 
@@ -31,7 +33,7 @@ class TestEightX8Recording(EightX8TestCommon):
             self.assertEqual(path, 'recordings/session-rec')
             return {'recordings': recordings, 'statusCode': 0}
 
-        with patch.object(Settings, 'eightx8_voice_request', autospec=True,
+        with patch.object(Settings, '_eightx8_voice_request', autospec=True,
                           side_effect=api), patch.object(
                 Recording, '_eightx8_download', autospec=True,
                 return_value=audio):
@@ -84,13 +86,48 @@ class TestEightX8Recording(EightX8TestCommon):
                 'recordingId': 'rec-4', 'status': 'UPLOAD_COMPLETED',
                 'externalFileUrl': 'https://bucket.example.test/rec-4.mp3'}]}
 
-        with patch.object(Settings, 'eightx8_voice_request', autospec=True,
+        with patch.object(Settings, '_eightx8_voice_request', autospec=True,
                           side_effect=api), patch.object(
                 Recording, '_eightx8_download', autospec=True,
                 return_value=b'x'):
-            self._as_webhook('connect.recording').on_eightx8_recording_status({
+            self._as_webhook('connect.recording')._on_eightx8_recording_status({
                 'sessionId': 'session-rec', 'recordingId': 'rec-4',
                 'durationSeconds': 25, 'status': 'UPLOAD_COMPLETED'})
         self.assertTrue(self.env['connect.recording'].sudo().search(
             [('sid', '=', 'rec-4')]))
         self.assertFalse(call.eightx8_recording_pending)
+
+    def test_recording_listed_later_is_retried(self):
+        call = self._recorded_call()
+        self._fetch(call, [])
+        self.assertTrue(call.eightx8_recording_pending)
+
+    def test_answering_employee_can_open_the_recording(self):
+        employee = self._create_phone_user('eightx8_recorded')
+        self._grant_group(employee.user, 'connect.group_user')
+        call = self._recorded_call()
+        call.answered_user = employee.user
+        self._fetch(call, [{
+            'recordingId': 'rec-5', 'status': 'UPLOAD_COMPLETED',
+            'externalFileUrl': 'https://bucket.example.test/rec-5.mp3'}])
+        recording = self.env['connect.recording'].with_user(employee.user).search(
+            [('sid', '=', 'rec-5')])
+        self.assertEqual(len(recording), 1)
+
+    def test_failed_callback_still_has_a_recording(self):
+        call = self._recorded_call()
+        self._fetch(call, [{
+            'recordingId': 'rec-6', 'status': 'CALLBACK_FAILED',
+            'externalFileUrl': 'https://bucket.example.test/rec-6.mp3'}])
+        self.assertTrue(self.env['connect.recording'].sudo().search(
+            [('sid', '=', 'rec-6')]))
+        self.assertFalse(call.eightx8_recording_pending)
+
+    def test_interrupted_download_returns_no_audio(self):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.iter_content.side_effect = requests.ConnectionError('lost')
+        with patch('odoo.addons.connect_8x8.models.recording.requests.get',
+                   return_value=response):
+            self.assertIsNone(self.env['connect.recording']._eightx8_download(
+                'https://bucket.example.test/rec.mp3'))

@@ -63,7 +63,7 @@ class User(models.Model):
                     'followed by digits only.'.format(rec.name))
 
     @api.model
-    def get_user_by_eightx8_number(self, number):
+    def _get_user_by_eightx8_number(self, number):
         """connect.user whose 8x8 phone matches a call leg number."""
         number = to_e164(number)
         if not number:
@@ -78,10 +78,9 @@ class User(models.Model):
 
     def _eightx8_say_voice(self):
         self.ensure_one()
-        return self.voice or self.env[
-            'connect.settings'].sudo().eightx8_get_system_voice()
+        return self.env['connect.settings'].sudo()._eightx8_user_voice(self.voice)
 
-    def eightx8_render(self, request=None, params=None):
+    def _eightx8_render(self, request=None, params=None):
         """Callflow connecting an incoming call to this user's phone.
 
         8x8 cannot record the caller alone, so the core voicemail settings
@@ -105,13 +104,13 @@ class User(models.Model):
             to_e164(self.eightx8_phone_number),
             call_recording=self.record_calls)
         if self.record_calls:
-            self.env['connect.call'].sudo().eightx8_mark_recording_pending(
+            self.env['connect.call'].sudo()._eightx8_mark_recording_pending(
                 request.get('sessionId'))
         debug(self, pretty_json(flow))
         return flow
 
     @api.model
-    def eightx8_on_call_action(self, record_id, request):
+    def _eightx8_on_call_action(self, record_id, request):
         """Next step after the bridged leg to the user ended."""
         user = self.sudo().browse(record_id)
         flow = Callflow('user:{}:done'.format(record_id))

@@ -62,7 +62,7 @@ class CallFlow(models.Model):
             user for user in self.ring_users
             if user.eightx8_phone_enabled and user.eightx8_phone_number]
 
-    def render(self, request=None, params=None):
+    def _render(self, request=None, params=None):
         self.ensure_one()
         request = dict(request or {})
         params = dict(params or {})
@@ -102,7 +102,7 @@ class CallFlow(models.Model):
                 to_e164(user.eightx8_phone_number),
                 call_recording=self.record_calls)
             if self.record_calls:
-                self.env['connect.call'].sudo().eightx8_mark_recording_pending(
+                self.env['connect.call'].sudo()._eightx8_mark_recording_pending(
                     request.get('sessionId'))
             return flow
         flow.client_action_id = 'callflow:{}:end'.format(self.id)
@@ -124,12 +124,17 @@ class CallFlow(models.Model):
         return str(digits).strip() if digits else ''
 
     @api.model
-    def gather_action(self, flow_id, request, attempt=None):
+    def _gather_action(self, flow_id, request, attempt=None):
         """Continue after the menu prompt: route the choice, replay the
         menu on a wrong input, ring the users when nothing was entered."""
         # The webhook user may not read the destination records the
         # choices point at (connect.user in particular).
-        callflow = self.sudo().browse(flow_id)
+        callflow = self.sudo().browse(flow_id).exists()
+        if not callflow:
+            flow = Callflow('callflow:{}:end'.format(flow_id))
+            flow.say('Sorry, I could not connect your call. Goodbye!')
+            flow.hangup()
+            return flow
         if attempt is None:
             parts = (request.get('clientActionId') or '').split(':')
             attempt = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else 0
@@ -138,11 +143,11 @@ class CallFlow(models.Model):
             choice = callflow.choices.filtered(
                 lambda x: x.choice_digits == digits)
             if choice:
-                return choice[0].exten.render(request=request)
+                return choice[0].exten._render(request=request)
             logger.warning('Gather choice digits %s not found in Call Flow %s',
                            digits, callflow.name)
             if attempt + 1 < MAX_GATHER_ATTEMPTS:
-                return callflow.render(request=request, params={
+                return callflow._render(request=request, params={
                     'invalid_input': True, 'gather_attempt': attempt + 1})
         flow = Callflow()
         if digits and callflow.invalid_input_message:
@@ -153,7 +158,7 @@ class CallFlow(models.Model):
         return flow
 
     @api.model
-    def ring_action(self, flow_id, request, index):
+    def _ring_action(self, flow_id, request, index):
         """The bridged leg to ring user ``index`` ended: hang up when it was
         answered, otherwise ring the next user."""
         callflow = self.sudo().browse(flow_id)
