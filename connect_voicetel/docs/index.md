@@ -19,10 +19,10 @@ Connect providers.
 | Area | Capability |
 |------|------------|
 | **Voice** | Inbound routing (user / call flow / VoiceML app), click-to-call, blind transfer, call recording, voicemail |
-| **Browser phone** | In-browser SIP phone (JsSIP over WSS) registered to the tenant's VoiceML SIP domain: incoming/outgoing calls, hold, mute, DTMF, transfer |
+| **Browser phone** | In-browser SIP phone (JsSIP over WSS) registered to the tenant's VoiceML SIP domain: incoming/outgoing calls, mute, DTMF, blind transfer |
 | **SIP** | SIP domains under `*.vml.voice.tel` and per-user SIP credentials, shared by desk phones, the VoiceML Phone apps and the browser phone |
 | **IVR** | Call flows with `<Gather>` DTMF/speech menus and VoiceML applications (raw markup, Python, or model method) |
-| **Messaging** | SMS/MMS send and receive, delivery status, routing of inbound messages to partners |
+| **Messaging** | SMS sending, SMS/MMS receiving, delivery status, routing of inbound messages to partners |
 | **Caller IDs** | Owned numbers and verified external caller IDs (VoiceML places the verification call) |
 | **Billing** | Optional per-call price fetching, account balance display |
 

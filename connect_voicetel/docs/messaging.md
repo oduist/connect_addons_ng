@@ -29,8 +29,8 @@ An inbound message:
 
 1. is stored as an incoming message, linked to the partner matching the
    sender number;
-2. is threaded under the last message exchanged with that number, when the
-   record it belongs to still exists;
+2. is linked to the same record as the last message your number sent to that
+   sender, when the record still exists;
 3. otherwise creates a record according to **Message Configuration** (per
    number: destination model and default values; the partner by default);
 4. is posted to the chatter of the target record.
