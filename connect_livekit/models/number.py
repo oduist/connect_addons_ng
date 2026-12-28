@@ -34,7 +34,7 @@ class LivekitNumber(models.Model):
     _order = 'phone_number'
     _rec_names_search = ['phone_number', 'friendly_name']
 
-    name = fields.Char(compute='_get_name')
+    name = fields.Char(compute='_get_name', search='_search_name')
     phone_number = fields.Char(required=True)
     friendly_name = fields.Char()
     trunk = fields.Many2one(
@@ -57,6 +57,13 @@ class LivekitNumber(models.Model):
             ('phone_number_uniq', 'UNIQUE(phone_number)',
              'This number is already used!'),
         ]
+
+    @api.model
+    def _search_name(self, operator, value):
+        # The search box and, on Odoo 15, the record selector use this field.
+        negative = operator.startswith('not') or operator == '!='
+        return ['&' if negative else '|',
+                ('phone_number', operator, value), ('friendly_name', operator, value)]
 
     def _get_name(self):
         for rec in self:
