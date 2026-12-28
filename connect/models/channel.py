@@ -117,16 +117,23 @@ class Channel(models.Model):
 
         channel = self.search([('sid', '=', params['sid'])], limit=1, order='id asc')
         if channel:
-            # Update existing channel
+            # Update existing channel. A sparse event leaves out values that
+            # an earlier event already reported, so keep those.
             data = {
-                'called': params.get('called'),
-                'to': params.get('to'),
-                'technical_direction': params.get('technical_direction'),
-                'status': params.get('status'),
-                'duration': int(params.get('duration', 0)),
-                'caller': params.get('caller'),
-                'call_type': params.get('call_type', 'phone'),
+                name: params[name]
+                for name in ('called', 'to', 'technical_direction', 'status',
+                             'duration', 'caller', 'call_type')
+                if params.get(name) is not None
             }
+            if 'duration' in data:
+                data['duration'] = int(data['duration'])
+            # Webhooks can arrive out of order. A late progress event must
+            # not reopen a leg that has already ended.
+            late = (channel.status in CALL_END_STATUSES
+                    and 'status' in data and data['status'] not in CALL_END_STATUSES)
+            if late:
+                data.pop('status')
+                data.pop('duration', None)
             # Click-to-call stores the real destination on the channel it
             # creates, then the first status event for that same leg reports
             # the transport-level target -- the agent's client:/sip: URI --
@@ -138,7 +145,7 @@ class Channel(models.Model):
                     and not channel.called.startswith(('client:', 'sip:'))
                     and isinstance(new_called, str)
                     and new_called.startswith(('client:', 'sip:'))):
-                del data['called']
+                data.pop('called', None)
             # Same asymmetry for the call type. A WhatsApp click-to-call
             # rings the agent over ordinary voice -- the outer leg must not
             # carry a "whatsapp:" identity, or Twilio ends the call before
@@ -148,15 +155,21 @@ class Channel(models.Model):
             # a downgrade back to phone does not.
             if (channel.call_type == 'whatsapp'
                     and data.get('call_type') != 'whatsapp'):
-                del data['call_type']
+                data.pop('call_type', None)
             # Link parent if not yet linked
             if not channel.parent_channel:
                 parent_sid = channel.parent_sid or params.get('parent_sid')
                 if parent_sid:
+                    # Remember a parent that has not been logged yet.
+                    if not channel.parent_sid:
+                        data['parent_sid'] = parent_sid
                     parent_channel = self.search([('sid', '=', parent_sid)], limit=1, order='id asc')
                     if parent_channel:
                         data['parent_channel'] = parent_channel.id
             channel.write(data)
+            if late:
+                # The final event registered this call. Do not post it again.
+                channel = channel.with_context(connect_late_event=True)
             debug(self, 'Channel %s updated.' % channel.id)
         else:
             # Create new channel
@@ -166,7 +179,7 @@ class Channel(models.Model):
                 'to': params.get('to'),
                 'technical_direction': params.get('technical_direction'),
                 'status': params.get('status'),
-                'duration': int(params.get('duration', 0)),
+                'duration': int(params.get('duration') or 0),
                 'caller': params.get('caller'),
                 'call_type': params.get('call_type', 'phone'),
             }
@@ -280,7 +293,8 @@ class Channel(models.Model):
         if not channel_sid:
             raise UserError('Missing active call identifier.')
         request_user = self.env.user
-        channel = self.sudo().search([('sid', '=', channel_sid)], limit=1)
+        # Events update the oldest row when a SID was logged twice.
+        channel = self.sudo().search([('sid', '=', channel_sid)], limit=1, order='id asc')
         if not channel:
             raise UserError('Active call was not found.')
         channel._check_softphone_recording_access(request_user)
