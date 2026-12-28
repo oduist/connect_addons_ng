@@ -4,12 +4,14 @@ import json
 import logging
 
 from markupsafe import Markup
+from psycopg2.extensions import TransactionRollbackError
 
 from odoo import models, api, SUPERUSER_ID
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 
 from vonage_messages import Sms
 
+from odoo.addons.connect.compat import check_access
 from odoo.addons.connect.models.settings import debug
 from .settings import (
     format_connect_response,
@@ -22,183 +24,221 @@ logger = logging.getLogger(__name__)
 
 MEDIA_CONTENT_TYPES = {
     'image': 'image/jpeg',
+    'sticker': 'image/webp',
     'audio': 'audio/mpeg',
     'video': 'video/mp4',
+    'vcard': 'text/vcard',
     'file': 'application/octet-stream',
 }
+
+STATUS_MAP = {
+    'submitted': 'sent',
+    'rejected': 'failed',
+    'undeliverable': 'failed',
+}
+# Receipts can arrive out of order. A status never moves back.
+STATUS_RANK = {'sent': 1, 'delivered': 2, 'failed': 2, 'read': 3}
 
 
 class ConnectMessage(models.Model):
     _inherit = 'connect.message'
 
     @api.model
+    def _owned_message_addresses(self):
+        numbers = self.env['connect.vonage.number'].sudo().search([])
+        callerids = self.env['connect.vonage.outgoing_callerid'].sudo().search([])
+        return (super()._owned_message_addresses()
+                | set(numbers.mapped('phone_number'))
+                | set(callerids.mapped('number')))
+
+    @api.model
+    def _vonage_message_body(self, content_type, content):
+        """Text of a message that carries an object instead of plain text."""
+        if not isinstance(content, dict):
+            return ''
+        if content_type == 'location':
+            parts = [content.get('name'), content.get('address'),
+                     '{}, {}'.format(content.get('lat'), content.get('long'))]
+            return '\n'.join(part for part in parts if part)
+        # caption: media, title: reply, text: button, emoji: reaction.
+        return next((content[key] for key in ('caption', 'title', 'text', 'emoji')
+                     if content.get(key)), '')
+
+    @api.model
     def get_vonage_message_values(self, params):
         """Map a Messages API v1 inbound webhook to connect.message vals."""
         channel = params.get('channel') or 'sms'
         message_type = 'WhatsApp' if channel == 'whatsapp' else channel
+        content_type = params.get('message_type')
+        content = params.get(content_type) if content_type else None
         values = {
             'message_sid': params.get('message_uuid'),
             'from_number': to_e164(params.get('from')),
             'to_number': to_e164(params.get('to')),
-            'body': params.get('text'),
+            'body': (params.get('text')
+                     or self._vonage_message_body(content_type, content)),
             'status': 'received',
             'message_type': message_type,
         }
-        content_type = params.get('message_type')
-        media = params.get(content_type) if content_type else None
-        if isinstance(media, dict) and media.get('url'):
+        if (content_type in MEDIA_CONTENT_TYPES and isinstance(content, dict)
+                and content.get('url')):
             values.update({
                 'num_media': 1,
-                'media_url': media.get('url'),
-                'media_content_type': MEDIA_CONTENT_TYPES.get(
-                    content_type, 'application/octet-stream'),
+                'media_url': content.get('url'),
+                'media_content_type': MEDIA_CONTENT_TYPES[content_type],
             })
-            if not values['body'] and media.get('caption'):
-                values['body'] = media.get('caption')
         return values
 
+    @api.private
     @api.model
     def receive_vonage(self, params):
         message_uuid = params.get('message_uuid')
         if not message_uuid:
             logger.error('Inbound Vonage message has no message_uuid.')
             return False
+        if not params.get('from') or not params.get('to'):
+            logger.error('Inbound Vonage message %s has no sender or recipient.',
+                         message_uuid)
+            return False
         lock_vonage_webhook(self.env.cr, 'message', message_uuid)
         if self.sudo().search_count(
                 [('message_sid', '=', message_uuid)], limit=1):
             return True
-        try:
-            debug(self, 'Receive message: %s' % json.dumps(params, indent=2))
-            values = self.get_vonage_message_values(params)
-            from_number = values['from_number']
-            to_number = values['to_number']
-            partner = self.env['res.partner'].get_partner_by_number(
-                from_number)
-            if partner:
-                values.update({'partner': partner.id})
-            # Determine parent and target for threading
-            original_uuid = (params.get('context') or {}).get('message_uuid')
-            parent_msg = False
-            if original_uuid:
-                parent_msg = self.env['connect.message'].search(
-                    [('message_sid', '=', original_uuid)], limit=1)
-            last_message = False
-            if not parent_msg:
-                last_message = self.env['connect.message'].search(
-                    [('from_number', '=', to_number),
-                     ('to_number', '=', from_number)],
-                    order='create_date desc', limit=1)
-            target_msg = parent_msg or last_message
-            valid_target = False
-            if target_msg and target_msg.res_model and target_msg.res_id:
-                target_rec = self.env[target_msg.res_model].sudo().browse(
-                    target_msg.res_id)
-                if target_rec.exists():
-                    values.update({
-                        'res_model': target_msg.res_model,
-                        'res_id': target_msg.res_id,
-                    })
-                    valid_target = True
-                else:
-                    logger.warning(
-                        'Target record %s(%s) does not exist anymore',
-                        target_msg.res_model, target_msg.res_id)
-                    target_msg = False
-            if parent_msg:
-                values.update({'parent_message': parent_msg.id})
-            message = self.env['connect.message'].sudo().create(values)
-            # Message destination handling
-            if not valid_target:
-                target_msg = message
-                valid_target = True
-                config = self.env['connect.vonage.message_configuration'].sudo().search(
-                    [('number.phone_number', '=', to_number)], limit=1)
-                dest_model = (
-                    config.destination
-                    if config and config.destination else 'res.partner')
-                defaults = {}
-                if config and config.default_values:
-                    try:
-                        defaults = dict(ast.literal_eval(
-                            config.default_values or '{}'))
-                    except Exception as e:
-                        logger.error(
-                            'Invalid default data: %s\n%s',
-                            config.default_values, e)
-                if dest_model in self.env:
-                    try:
-                        new_rec = self.env[dest_model].with_context(
-                            mail_create_nosubscribe=True,
-                        ).sudo().create_record_from_message(
-                            message, default_values=defaults)
-                        target_msg.write({
-                            'res_model': dest_model,
-                            'res_id': new_rec.id,
-                        })
-                    except Exception as e:
-                        logger.warning(
-                            'create_record_from_message failed for %s: %s',
-                            dest_model, e)
-                else:
-                    logger.warning(
-                        'Destination model %s not found', dest_model)
-            # Add message to chatter
-            if (valid_target and target_msg and target_msg.res_model
-                    and target_msg.res_id):
-                obj = self.env[target_msg.res_model].with_user(
-                    SUPERUSER_ID).browse(target_msg.res_id)
-                if obj.exists() and hasattr(obj, 'message_post'):
-                    body = Markup(
-                        "<div class='d-flex flex-row px-1'>"
-                        "<span class='px-1'>{}</span></div>").format(
-                            values.get('body'))
-                    if message.media_url:
-                        body = Markup(
-                            "<div class='d-flex flex-row'>"
-                            "<span class='px-1'>{}</span>"
-                            "<br/>{}</div>").format(
-                                values.get('body'), message.media_widget)
-                    link = Markup(
-                        '<small><a href="/web#id={}&model=connect.message'
-                        '&view_type=form">Message</a></small>'.format(
-                            message.id))
-                    body = Markup(str(body) + str(link))
-                    mt_comment = self.env.ref('mail.mt_comment').id
-                    kwargs = {
-                        'body': body,
-                        'subtype_id': mt_comment,
-                        'message_type': message.message_type,
-                    }
-                    if partner:
-                        kwargs.update({'author_id': partner.id})
-                    chatter = obj.with_context(
-                        mail_create_nosubscribe=True).message_post(**kwargs)
-                    chatter.connect_message = message
-                    self.env['connect.settings'].connect_reload_view(
-                        target_msg.res_model)
-        except Exception as e:
-            logger.exception('Error handling incoming message: %s', e)
+        # Let errors through: Vonage sends the webhook again after a failure.
+        debug(self, 'Receive message: %s' % json.dumps(params, indent=2))
+        values = self.get_vonage_message_values(params)
+        from_number = values['from_number']
+        to_number = values['to_number']
+        partner = self.env['res.partner'].get_partner_by_number(from_number)
+        if partner:
+            values['partner'] = partner.id
+        # Determine parent and target for threading
+        original_uuid = (params.get('context') or {}).get('message_uuid')
+        parent_msg = self.env['connect.message']
+        if original_uuid:
+            parent_msg = parent_msg.search(
+                [('message_sid', '=', original_uuid)], limit=1)
+        target_msg = parent_msg or self.env['connect.message'].search(
+            [('from_number', '=', to_number),
+             ('to_number', '=', from_number)],
+            order='create_date desc', limit=1)
+        if target_msg.res_id and target_msg.res_model in self.env:
+            target_rec = self.env[target_msg.res_model].sudo().browse(
+                target_msg.res_id)
+            if target_rec.exists():
+                values.update({
+                    'res_model': target_msg.res_model,
+                    'res_id': target_msg.res_id,
+                })
+        if parent_msg:
+            values['parent_message'] = parent_msg.id
+        message = self.env['connect.message'].sudo().create(values)
+        if not message.res_id:
+            self._vonage_route_message(message)
+        if message.res_model and message.res_id:
+            try:
+                # A failed post must not lose the received message.
+                with self.env.cr.savepoint():
+                    self._vonage_post_received(message)
+            except TransactionRollbackError:
+                raise
+            except Exception:
+                logger.exception('Cannot post Vonage message %s:', message.id)
         return True
 
+    @api.model
+    def _vonage_route_message(self, message):
+        """Link a new conversation to the configured destination record."""
+        config = self.env['connect.vonage.message_configuration'].sudo().search(
+            [('number.phone_number', '=', message.to_number)], limit=1)
+        dest_model = config.destination or 'res.partner'
+        if dest_model not in self.env:
+            logger.warning('Destination model %s not found', dest_model)
+            return
+        defaults = {}
+        try:
+            defaults = dict(ast.literal_eval(config.default_values or '{}'))
+        except Exception as e:
+            logger.error(
+                'Invalid default data: %s\n%s', config.default_values, e)
+        try:
+            with self.env.cr.savepoint():
+                new_rec = self.env[dest_model].with_context(
+                    mail_create_nosubscribe=True,
+                ).sudo().create_record_from_message(
+                    message, default_values=defaults)
+                links = {'res_model': dest_model, 'res_id': new_rec.id}
+                if dest_model == 'res.partner' and not message.partner:
+                    links['partner'] = new_rec.id
+                message.write(links)
+        except TransactionRollbackError:
+            raise
+        except Exception as e:
+            logger.warning(
+                'create_record_from_message failed for %s: %s', dest_model, e)
+
+    @api.model
+    def _vonage_post_received(self, message):
+        obj = self.env[message.res_model].with_user(
+            SUPERUSER_ID).browse(message.res_id)
+        if not hasattr(obj, 'message_post'):
+            return
+        if message.media_url:
+            body = Markup(
+                "<div class='d-flex flex-row'>"
+                "<span class='px-1'>{}</span>"
+                "<br/>{}</div>").format(
+                    message.body or '', message.media_widget)
+        else:
+            body = Markup(
+                "<div class='d-flex flex-row px-1'>"
+                "<span class='px-1'>{}</span></div>").format(
+                    message.body or '')
+        link = Markup(
+            '<small><a href="/web#id={}&model=connect.message'
+            '&view_type=form">Message</a></small>').format(message.id)
+        kwargs = {
+            'body': body + link,
+            'subtype_id': self.env.ref('mail.mt_comment').id,
+            # Chatter has no type for the other channels, such as mms.
+            'message_type': ('WhatsApp' if message.message_type == 'WhatsApp'
+                             else 'sms'),
+        }
+        if message.partner:
+            kwargs['author_id'] = message.partner.id
+        chatter = obj.with_context(
+            mail_create_nosubscribe=True).message_post(**kwargs)
+        chatter.connect_message = message
+        self.env['connect.settings'].connect_reload_view(message.res_model)
+
+    @api.private
     @api.model
     def vonage_update_message_status(self, params):
         self = self.sudo()
         debug(self, 'Message status: %s' % json.dumps(params, indent=2))
+        message_uuid = params.get('message_uuid')
         message = self.search(
-            [('message_sid', '=', params.get('message_uuid'))], limit=1)
+            [('message_sid', '=', message_uuid)], limit=1) if message_uuid else self
         if not message:
-            logger.warning(
-                'Status for unknown message %s', params.get('message_uuid'))
+            logger.warning('Status for unknown message %s', message_uuid)
             return False
-        status = params.get('status')
-        vals = {'status': status}
-        if status in ('rejected', 'undeliverable'):
-            vals['status'] = 'failed'
+        raw_status = params.get('status')
+        if not raw_status:
+            return False
+        status = STATUS_MAP.get(raw_status, raw_status)
+        if STATUS_RANK.get(status, 1) < STATUS_RANK.get(message.status, 0):
+            return True
+        vals = {'status': status, 'has_error': False,
+                'error_code': False, 'error_message': False}
+        if status == 'failed':
+            # Vonage sends the numeric code in title and the text in detail.
             error = params.get('error') or {}
+            title = str(error.get('title') or '')
             vals.update({
                 'has_error': True,
-                'error_code': str(error.get('type') or status),
-                'error_message': error.get('title') or error.get('detail'),
+                'error_code': (title if title.isdigit()
+                               else str(error.get('type') or raw_status)),
+                'error_message': error.get('detail') or title or raw_status,
             })
         message.write(vals)
         return True
@@ -210,6 +250,18 @@ class ConnectMessage(models.Model):
                 recipient, body, res_id=res_id, res_model=res_model,
                 outgoing_callerid=outgoing_callerid, **kwargs)
         sender_user = self.env.user
+        if not self.env.su and not sender_user.has_group('connect.group_user'):
+            raise AccessError('Only Connect users can send Vonage messages.')
+        if res_model and res_id:
+            # The note is posted as superuser, so check the sender first.
+            check_access(self.env[res_model].browse(res_id).exists(), 'read')
+        # The ledger keeps E.164: replies are matched on the exact number.
+        digits = to_vonage_number(recipient) or ''
+        if digits.startswith('0'):
+            recipient = self.env['connect.settings']._vonage_dial_number(
+                digits, self.env['res.partner'])
+        else:
+            recipient = to_e164(digits)
         if outgoing_callerid:
             sender = outgoing_callerid
         else:
@@ -242,35 +294,40 @@ class ConnectMessage(models.Model):
             'status': 'sent',
         }
         message = self.env['connect.message'].sudo().create(message_data)
-        # Add message to chatter
         if res_model and res_id:
-            mt_note = self.env.ref('mail.mt_note').id
-            obj = self.env[res_model].with_user(SUPERUSER_ID).browse(res_id)
-            if hasattr(obj, 'message_post'):
-                link = Markup(
-                    '<small><a href="/web#id={}&model=connect.message'
-                    '&view_type=form">Message</a></small>'.format(message.id))
-                chat_body = Markup('{}<br/>{}').format(body, link)
-                kwargs = {
-                    'body': chat_body,
-                    'subtype_id': mt_note,
-                    'message_type': message.message_type,
-                }
-                kwargs.update({'author_id': sender_user.partner_id.id})
-                chatter = obj.with_context(
-                    mail_create_nosubscribe=True).message_post(**kwargs)
-                mail_notification_values = [{
-                    'author_id': chatter.author_id.id,
-                    'mail_message_id': chatter.id,
-                    'res_partner_id': chatter.author_id.id,
-                    'sms_number': sender,
-                    'notification_type': message.message_type,
-                    'is_read': True,
-                    'notification_status': 'ready',
-                }]
-                self.env['mail.notification'].sudo().create(
-                    mail_notification_values)
-                self.env['connect.settings'].connect_reload_view(res_model)
+            try:
+                # Vonage has accepted the SMS. A failed note must not discard
+                # it, and a replayed request would send it again.
+                with self.env.cr.savepoint():
+                    self._vonage_post_sent(message)
+            except Exception:
+                logger.exception('Cannot post Vonage message %s:', message.id)
+        return message
+
+    @api.model
+    def _vonage_post_sent(self, message):
+        obj = self.env[message.res_model].with_user(
+            SUPERUSER_ID).browse(message.res_id).exists()
+        if not obj or not hasattr(obj, 'message_post'):
+            return
+        link = Markup(
+            '<small><a href="/web#id={}&model=connect.message'
+            '&view_type=form">Message</a></small>').format(message.id)
+        chatter = obj.with_context(mail_create_nosubscribe=True).message_post(
+            body=Markup('{}<br/>{}').format(message.body or '', link),
+            subtype_id=self.env.ref('mail.mt_note').id,
+            message_type=message.message_type,
+            author_id=message.sender_user.partner_id.id)
+        self.env['mail.notification'].sudo().create([{
+            'author_id': chatter.author_id.id,
+            'mail_message_id': chatter.id,
+            'res_partner_id': chatter.author_id.id,
+            'sms_number': message.from_number,
+            'notification_type': message.message_type,
+            'is_read': True,
+            'notification_status': 'ready',
+        }])
+        self.env['connect.settings'].connect_reload_view(message.res_model)
 
     def action_retry(self):
         if (not any(rec.status == 'failed' for rec in self)
@@ -288,7 +345,7 @@ class ConnectMessage(models.Model):
                     res_model=rec.res_model or None,
                     outgoing_callerid=rec.from_number or None,
                 )
-            except ValidationError:
+            except UserError:
                 raise
             except Exception as e:
                 logger.exception(

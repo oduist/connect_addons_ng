@@ -35,11 +35,19 @@ call recordings with AI transcription.
    - imports your **numbers** and links them to the application;
    - seeds **outgoing caller IDs** from the imported numbers.
 
+   Synchronizing again keeps the names you gave the caller IDs and the ones
+   you added with the type **CallerID**. If the default caller ID was removed
+   from your Vonage account, another imported number becomes the default.
+
 !!! warning "Application private key"
     Vonage returns the application private key **only when the
     application is created**. The sync stores it automatically. If you
     want to reuse an existing application instead, fill in its ID and
     paste its private key manually before syncing.
+
+Clear a secret field and save to remove the stored value. Synchronization
+keeps the name, privacy, VBC and Verify settings of an application you reuse,
+and replaces its voice, messages and RTC settings.
 
 To re-point webhooks after a domain change, fix `connect.api_url` and
 run the sync again.
@@ -54,7 +62,17 @@ Each Connect user needs an alphanumeric **Username**. The web phone
 (systray icon) logs into the Vonage Client SDK with a JWT minted by
 Odoo; enable/disable it per user with **Web Phone Enabled** on the
 user's Vonage tab. Calls to the user ring the browser via the
-application (`app`) endpoint.
+application (`app`) endpoint for 1 to 120 seconds. With automatic
+synchronization on, adding a username to an existing user also creates the
+Vonage user.
+
+The web phone reconnects after a network outage. It needs microphone
+access to place or answer calls. Enter external numbers with the country
+code. Forwarding and transfer are not available in the Vonage web phone.
+
+For click-to-call, a number without a country code uses the country of the
+contact, then of your company. If neither has a country, enter the number
+with its country code.
 
 When several messaging providers are installed, choose **Vonage** as the
 user's messaging provider for new SMS. Reopen any drafts after a change.
