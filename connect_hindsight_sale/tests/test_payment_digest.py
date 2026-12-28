@@ -133,19 +133,46 @@ class TestPaymentDigest(TestSaleCommon):
         self.assertEqual(data["late_count"], 1)
         self.assertEqual(data["max_days_late"], 30)
 
-    def _settle_with_entry(self, invoice, journal):
-        """Settle the whole invoice with a manual entry of the journal."""
+    def test_late_payment_without_entry_after_a_punctual_one(self):
+        """A reconciled first payment must not hide one still in process."""
+        invoice = self._pay_invoice(
+            pay=False,
+            invoice_date=date.today() - timedelta(days=40),
+            invoice_date_due=date.today() - timedelta(days=30))
+        self._settle_with_entry(
+            invoice, self.company_data["default_journal_bank"],
+            amount=400.0, date=date.today() - timedelta(days=35))
+        self.company_data["default_journal_bank"] \
+            .inbound_payment_method_line_ids.payment_account_id = False
+        # Without the Accounting app Odoo sets an outstanding account anyway.
+        with patch.object(self.env.registry["account.move"], "_get_invoice_in_payment_state",
+                          autospec=True, return_value="in_payment"):
+            self.env["account.payment.register"].with_context(
+                active_model="account.move", active_ids=invoice.ids
+            ).create({})._create_payments()
+            # Compute the payment states while the patch is active.
+            self.env.flush_all()
+        self.assertEqual(invoice.matched_payment_ids.state, "paid")
+        self.assertFalse(invoice.matched_payment_ids.move_id)
+        data = self._digest_data(self.partner)
+        self.assertEqual(data["late_count"], 1)
+        self.assertEqual(data["max_days_late"], 30)
+
+    def _settle_with_entry(self, invoice, journal, amount=None, **values):
+        """Settle the invoice, or a part, with a manual entry of the journal."""
+        amount = amount or invoice.amount_total
         receivable = invoice.line_ids.filtered(
             lambda line: line.account_id.account_type == "asset_receivable")
         entry = self.env["account.move"].create({
             "move_type": "entry",
             "journal_id": journal.id,
+            **values,
             "line_ids": [
                 Command.create({"account_id": receivable.account_id.id,
                                 "partner_id": self.partner.id,
-                                "credit": invoice.amount_total}),
+                                "credit": amount}),
                 Command.create({"account_id": self.company_data["default_account_expense"].id,
-                                "debit": invoice.amount_total}),
+                                "debit": amount}),
             ],
         })
         entry.action_post()
