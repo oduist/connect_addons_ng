@@ -247,6 +247,14 @@ test("a formatted favorite is dialed without separators", async () => {
     assert.equal(builder.data.dialed_number, "12025550144")
 })
 
+test("a number copied with invisible direction marks is dialed", async () => {
+    const {phone, builder} = setup()
+    phone.phoneInput().value = "\u202a+1 202 555 0144\u202c"
+    phone._onClickMakeCall()
+    await flush()
+    assert.equal(builder.data.dialed_number, "12025550144")
+})
+
 test("a double click places one REST call", async () => {
     const requests = []
     const {phone} = setup({orm: (...args) => new Promise((resolve) => requests.push({args, resolve}))})

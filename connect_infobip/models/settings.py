@@ -290,6 +290,9 @@ class Settings(models.Model):
     @api.model
     def _infobip_dial_number(self, number, country=None):
         """Extension as dialed, or a phone number in E.164 form."""
+        if isinstance(number, str):
+            # Invisible direction marks come along with numbers copied from other apps.
+            number = re.sub(r'[\u200e\u200f\u202a-\u202e\u2066-\u2069]', '', number)
         if isinstance(number, str) and re.match(r'\s*00(?!\s*39)', number):
             # The zero of 0044 (0)20 is dialed only inside the country. Italy
             # keeps it.
@@ -300,22 +303,23 @@ class Settings(models.Model):
                 'connect.infobip.exten'].sudo().search_count([('number', '=', dialed)]):
             return dialed
         digits = strip_number(dialed)
-        if not digits:
+        # Without its * and # a service code is somebody's phone number.
+        if not digits or '*' in dialed or dialed.startswith('#'):
             raise ValidationError('Enter a phone number to call.')
-        if len(digits) <= MAX_EXTEN_LEN:
-            return digits
-        if dialed.startswith('00'):
-            return '+{}'.format(digits)
-        if dialed.startswith(('0', '+')):
+        if dialed.startswith(('0', '+')) and not dialed.startswith('00') \
+                and len(digits) > MAX_EXTEN_LEN:
             # A national number needs a country. This also drops the zero
             # of +44 (0)20.
             formatted = format_number(self, number, country)
-            if formatted.startswith('+'):
-                return '+{}'.format(strip_number(formatted))
-            raise ValidationError(
-                'Add the country code to the phone number, or set the '
-                'country of the contact or of your company.')
-        return '+{}'.format(digits)
+            if not formatted.startswith('+'):
+                raise ValidationError(
+                    'Add the country code to the phone number, or set the '
+                    'country of the contact or of your company.')
+            digits = strip_number(formatted)
+        if not re.match(r'^[0-9]{1,15}$', digits):
+            # A name, or two numbers in one field.
+            raise ValidationError('Enter a phone number to call.')
+        return digits if len(digits) <= MAX_EXTEN_LEN else '+{}'.format(digits)
 
     @api.model
     def _infobip_leg_logged(self, sid):

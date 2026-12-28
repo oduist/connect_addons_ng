@@ -176,6 +176,29 @@ class TestInfobipMessageReceive(InfobipTestCommon):
         self.assertEqual(note.author_id, message.partner)
         self.assertIn('&lt;b&gt;2&lt;/b&gt;', note.body)
 
+    def test_link_in_the_chatter_stays_intact(self):
+        self.env['connect.message']._infobip_receive(
+            self._inbound_event(text='Pay at https://example.com/pay?id=5'))
+        message = self.env['connect.message'].search([('message_sid', '=', 'in-1')])
+        note = self.env['mail.message'].search([('connect_message', '=', message.id)])
+        self.assertIn('href="https://example.com/pay?id=5"', note.body)
+
+    def test_reply_belongs_to_the_contact_written_to(self):
+        first, second = self.env['res.partner'].create([
+            {'name': 'First', 'phone': '+15550002222'},
+            {'name': 'Second', 'phone': '+15550002222'}])
+        Message = self.env['connect.message']
+        for contact in (first, second):
+            self.assertEqual(
+                Message._infobip_find_partner('+15550002222', contact), contact)
+        sent = Message.sudo().create({
+            'message_type': 'sms', 'from_number': '+15550001111',
+            'to_number': '+15550002222', 'status': 'sent',
+            'partner': second.id, 'res_model': 'res.partner', 'res_id': second.id})
+        Message._infobip_receive(self._inbound_event())
+        reply = Message.search([('message_sid', '=', 'in-1')])
+        self.assertEqual((reply.partner, reply.res_id), (sent.partner, second.id))
+
     def test_failed_routing_keeps_the_message(self):
         def fail(records, *args, **kwargs):
             records.env.cr.execute('SELECT 1/0')

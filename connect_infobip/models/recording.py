@@ -114,10 +114,20 @@ class Recording(models.Model):
         if not Settings.sudo().get_param('infobip_api_key'):
             return
         pending = self.sudo().search(
-            [('infobip_download_pending', '=', True)], order='id', limit=limit)
+            [('infobip_download_pending', '=', True)],
+            order='infobip_download_attempts, id', limit=limit)
         transcript_calls = Settings.sudo().get_param('transcript_calls')
         for rec in pending:
+            attempts = rec.infobip_download_attempts + 1
             try:
+                if attempts > MAX_DOWNLOAD_ATTEMPTS:
+                    # Every attempt ended with the worker, not with an error.
+                    raise ValidationError('The download never finished.')
+                # A file that exceeds a worker limit rolls back this
+                # transaction. Keep the attempt, or the same file is first in
+                # every run.
+                rec.infobip_download_attempts = attempts
+                self.env.cr.commit()
                 data = Settings._infobip_api_request_raw(
                     'GET', '/calls/1/recordings/files/{}'.format(
                         rec.infobip_file_id))
@@ -140,10 +150,8 @@ class Recording(models.Model):
                 self.env.cr.rollback()
                 continue
             except Exception as e:
-                attempts = rec.infobip_download_attempts + 1
-                vals = {'infobip_download_attempts': attempts}
                 if attempts >= MAX_DOWNLOAD_ATTEMPTS:
-                    vals['infobip_download_pending'] = False
+                    rec.infobip_download_pending = False
                     logger.error(
                         'Giving up on Infobip recording %s after %s '
                         'attempts: %s', rec.id, attempts, e)
@@ -151,7 +159,6 @@ class Recording(models.Model):
                     logger.warning(
                         'Infobip recording %s download failed (attempt '
                         '%s): %s', rec.id, attempts, e)
-                rec.write(vals)
             # The cron owns its transaction; per-record commits keep one
             # failure from rolling back the batch (core cron pattern).
             self.env.cr.commit()
