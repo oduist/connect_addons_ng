@@ -86,6 +86,52 @@ class TestDograhOriginate(DograhTestCommon):
         self.assertIn('origination_caller_id_number=+37168888888',
                       fs_api.call_args[0][-1])
 
+    def test_originate_logs_the_dialed_number(self):
+        self.route.write({'strip': 1, 'prefix': '00'})
+        _, _, fs_api = self._originate(from_number='+37168888888')
+        cmd = fs_api.call_args[0][-1]
+        self.assertIn('sofia/gateway/testgw/0037120000001', cmd)
+        self.assertIn('odoo_destination_number=+37120000001', cmd)
+        self.assertIn('odoo_caller_id_number=+37168888888', cmd)
+
+    def test_originate_replaces_extension_callerid(self):
+        self.env['connect.freeswitch.outgoing_callerid'].create({
+            'friendly_name': 'Main', 'number': '+37167777777', 'is_default': True})
+        for number in ('9001', '91[0-9]{2}', 'sales'):
+            self._create_extension(self._create_agent(), number)
+        for from_number in ('9001', '9101', 'sales'):
+            with self.subTest(from_number=from_number):
+                result, status, _ = self._originate(from_number=from_number)
+                self.assertIsNone(status)
+                self.assertEqual(result['from_number'], '+37167777777')
+
+    def test_originate_keeps_callerid_matching_a_pattern(self):
+        self.env['connect.freeswitch.outgoing_callerid'].create({
+            'friendly_name': 'Sales', 'number': '+37168888888'})
+        self._create_extension(self._create_agent(), r'\+?[0-9]+')
+        result, status, _ = self._originate(from_number='+37168888888')
+        self.assertIsNone(status)
+        self.assertEqual(result['from_number'], '+37168888888')
+
+    def test_originate_strips_dots(self):
+        result, status, fs_api = self._originate(
+            to_number='+371.20.000.001', from_number='+371.68.888.888')
+        self.assertIsNone(status)
+        self.assertIn('sofia/gateway/testgw/+37120000001', fs_api.call_args[0][-1])
+        self.assertEqual(result['from_number'], '+37168888888')
+
+    def test_originate_does_not_log_the_number(self):
+        with self.assertLogs('odoo.addons.connect_dograh.models.settings', 'INFO') as logs:
+            self._originate()
+        self.assertNotIn('20000001', ''.join(logs.output))
+        self.assertNotIn(WS_URL, ''.join(logs.output))
+
+    def test_originate_skips_archived_gateway(self):
+        self.gateway.active = False
+        _, status, fs_api = self._originate()
+        self.assertEqual(status, 404)
+        fs_api.assert_not_called()
+
     def test_originate_invalid_number(self):
         result, status, _ = self._originate(to_number='+371;rm -rf')
         self.assertEqual(status, 400)
