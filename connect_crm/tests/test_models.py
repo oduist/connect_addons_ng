@@ -78,6 +78,10 @@ class TestModels(ConnectCrmTestCommon):
         self.assertEqual(lead.phone_normalized, '+380671234567')
         self.assertEqual(lead.mobile_normalized, '+14155550123')
 
+    def test_new_customer_keeps_the_mobile(self):
+        lead = self._create_lead(contact_name='New customer', mobile='+14155550124')
+        self.assertEqual(lead._prepare_customer_values('New customer')['mobile'], '+14155550124')
+
     def test_phone_normalized_cleared_when_empty(self):
         lead = self._create_lead(phone='+380671234567')
         lead.phone = False
