@@ -35,10 +35,54 @@ BIRD_CALL_END_STATUS_MAP = {
     'busy': 'busy',
     'canceled': 'canceled',
 }
+# Bird still reports a busy number and a caller who hung up as "failed". Only
+# the SIP code tells them apart.
+BIRD_SIP_END_STATUS_MAP = {
+    486: 'busy',
+    487: 'canceled',
+}
 
 
 class Channel(models.Model):
     _inherit = 'connect.channel'
+
+    @api.model
+    def _get_bird_session_root(self, session_id):
+        return self.env['connect.call'].sudo().search(
+            [('bird_call_id', '=', session_id)], order='id', limit=1
+        ).channels.filtered(lambda leg: not leg.parent_channel).sorted('id')[:1]
+
+    @api.model
+    def _bird_leads_session(self, technical_direction, root):
+        """An incoming call starts with its inbound leg, but the events of
+        the leg to the agent can arrive first."""
+        return (technical_direction == 'inbound'
+                and root.technical_direction == 'outbound-dial')
+
+    def _link_bird_session(self, session_id):
+        """Complete the links that depend on the other legs of the call."""
+        self.ensure_one()
+        root = session_id and self._get_bird_session_root(session_id)
+        if (root and not self.call and not self.parent_channel
+                and self._bird_leads_session(self.technical_direction, root)):
+            call = root.call
+            call.channels.write({'parent_channel': self.id, 'parent_sid': self.sid})
+            self.call = call
+            call.write({
+                'direction': call._determine_direction(self),
+                'caller': self.caller_number,
+                'called': self.called_number,
+                'partner': self.partner.id,
+                'caller_pbx_user': self.caller_pbx_user.id,
+                'caller_user': self.caller_user.id,
+            })
+        for leg in self.call.channels | self:
+            # The leg to an agent can show our own number as the caller, which
+            # may belong to our own company. The first leg knows the contact.
+            parent = leg.parent_channel
+            if (parent and leg.partner != parent.partner
+                    and (leg.called_pbx_user or parent.technical_direction == 'inbound')):
+                leg.partner = parent.partner
 
     @api.model
     def _map_bird_params(self, data, event_type, existing=None):
@@ -52,7 +96,10 @@ class Channel(models.Model):
         action = event_type.split('.')[-1].replace('_', '-')
         status = str(data.get('status') or '').replace('_', '-')
         if action == 'ended':
-            status = BIRD_CALL_END_STATUS_MAP.get(status, 'failed')
+            status = BIRD_CALL_END_STATUS_MAP.get(status) or (
+                status == 'failed'
+                and BIRD_SIP_END_STATUS_MAP.get(data.get('sip_response_code'))
+                or 'failed')
         elif status:
             status = BIRD_CALL_STATUS_MAP.get(status, status)
         else:
@@ -90,11 +137,9 @@ class Channel(models.Model):
                       or data.get('origin_call_id'))
         if not parent_sid and data.get('session_id'):
             # Legs of one call only share the session. The first one leads.
-            root = self.env['connect.call'].sudo().search(
-                [('bird_call_id', '=', data['session_id'])],
-                order='id', limit=1).channels.filtered(
-                    lambda leg: not leg.parent_channel).sorted('id')[:1]
-            if root and root.sid != call_id:
+            root = self._get_bird_session_root(data['session_id'])
+            if (root and root.sid != call_id
+                    and not self._bird_leads_session(technical_direction, root)):
                 parent_sid = root.sid
         if parent_sid:
             params['parent_sid'] = parent_sid

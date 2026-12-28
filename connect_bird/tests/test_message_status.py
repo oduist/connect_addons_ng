@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
+from unittest.mock import patch
+
 from odoo.tests import tagged
+from odoo.tools import mute_logger
 
 from .common import BirdTestCommon, BirdApiMock, patch_bird_request
 
@@ -158,6 +161,40 @@ class TestBirdMessageStatus(BirdTestCommon):
             self.assertEqual(message.status, status)
         self.assertFalse(message.has_error)
         self.assertFalse(message.error_message)
+
+    def test_poll_database_error_keeps_other_results(self):
+        first = self._make_message('sms_conflict')
+        second = self._make_message('sms_updated')
+        Message = type(self.env['connect.message'])
+        original = Message._apply_bird_message_object
+
+        def apply(records, message, res):
+            if message == first:
+                records.env.cr.execute('SELECT 1 / 0')
+            return original(records, message, res)
+
+        with patch_bird_request(BirdApiMock(default={'status': 'delivered'})), \
+                patch.object(Message, '_apply_bird_message_object', autospec=True,
+                             side_effect=apply), \
+                mute_logger('odoo.sql_db'), \
+                self.assertLogs('odoo.addons.connect_bird.models.message', 'ERROR'):
+            self.env['connect.message']._cron_poll_bird_status()
+        self.assertEqual(first.status, 'sent')
+        self.assertEqual(second.status, 'delivered')
+
+    def test_read_receipt_of_received_message_is_ignored(self):
+        ledger = self.env['connect.message']
+        data = {
+            'whatsapp_id': 'wam_inbound', 'direction': 'inbound',
+            'from': {'phone_number': '+31687654321'},
+            'to': {'phone_number': self.number.number},
+        }
+        ledger._update_bird_status(data, 'whatsapp.read')
+        self.assertFalse(ledger.search([('bird_message_id', '=', 'wam_inbound')]))
+        ledger._receive_bird(dict(data, text={'body': 'Hello'}), 'whatsapp.received')
+        message = ledger.search([('bird_message_id', '=', 'wam_inbound')])
+        self.assertEqual(message.body, 'Hello')
+        self.assertEqual(message.direction, 'incoming')
 
     def test_poll_failure_without_details(self):
         message = self._make_message('sms_bare')

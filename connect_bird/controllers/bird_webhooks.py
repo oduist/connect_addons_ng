@@ -140,6 +140,9 @@ class BirdWebhooksController(http.Controller):
         key = (data.get('session_id') or data.get('call_id') or data.get('sms_id')
                or data.get('whatsapp_id') or data.get('message_id')
                or data.get('id'))
+        if event_type in ('sms.received', 'whatsapp.received'):
+            # Two first messages of a new sender must not create two contacts.
+            key = env['connect.message']._bird_address(data.get('from')) or key
         with self._event_lock(key):
             try:
                 # A failed event must not leave half of its changes behind.

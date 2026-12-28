@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import base64
+import logging
 from unittest.mock import patch
 
 from odoo.tests import tagged
@@ -151,3 +152,15 @@ class TestBirdRecording(BirdTestCommon):
         self.assertEqual(self.env['connect.recording'].search(
             [('call', '=', self.call.id)]).mapped('sid'), ['rec-a'])
         self.assertFalse(self.call.bird_recording_pending)
+
+    def test_signed_url_is_not_logged(self):
+        self.assertFalse(logging.getLogger('httpx').isEnabledFor(logging.INFO))
+
+    def test_cron_commits_after_each_call(self):
+        mock = BirdApiMock(default=listing(('rec-commit', 'available')))
+        with patch_bird_request(mock), self._patch_download(), patch(
+                'odoo.addons.connect_bird.models.recording.config',
+                {'test_enable': False}), patch.object(self.env.cr, 'commit') as commit:
+            self.env['connect.recording']._cron_fetch_bird_recordings()
+        self.assertEqual(commit.call_count, len(mock.calls))
+        self.assertTrue(commit.called)
