@@ -427,7 +427,13 @@ class Channel(models.Model):
             # Shown by the web phone as the calling party.
             'From': (self.caller_number or self.caller or '').replace('+', ''),
         }
-        if self.partner:
+        caller_user = self.caller_pbx_user
+        if caller_user:
+            # A colleague calls. The contact of this leg is the called party.
+            custom_data['CallerName'] = caller_user.name or ''
+            if caller_user.user:
+                custom_data['Partner'] = str(caller_user.user.partner_id.id)
+        elif self.partner:
             custom_data['Partner'] = str(self.partner.id)
             # An address can have no name, and customData accepts only strings.
             custom_data['CallerName'] = self.partner.display_name or ''
@@ -513,15 +519,15 @@ class Channel(models.Model):
         else:
             from_ = number.phone_number
         try:
+            # The administrator can type separators or a national number.
+            dest = self.env['connect.settings']._infobip_dial_number(
+                number.external_number, self.env.company.country_id.code)
             self._infobip_create_dialog(
-                endpoint={
-                    'type': 'PHONE',
-                    'phoneNumber': number.external_number,
-                },
+                endpoint={'type': 'PHONE', 'phoneNumber': dest},
                 from_=from_,
                 custom_data={},
                 connect_timeout=45,
-                called=number.external_number,
+                called=dest,
             )
         except TransactionRollbackError:
             raise
