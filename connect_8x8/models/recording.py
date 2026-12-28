@@ -7,6 +7,7 @@ import requests
 from psycopg2.extensions import TransactionRollbackError
 
 from odoo import fields, models, api
+from odoo.tools import config
 
 from odoo.addons.connect.models.settings import debug
 
@@ -138,7 +139,7 @@ class Recording(models.Model):
             ('eightx8_session_id', '!=', False),
             ('eightx8_session_status', '!=', False),
             ('create_date', '>', fields.Datetime.now() - timedelta(days=30)),
-        ], limit=limit)
+        ], order='eightx8_recording_attempts, id', limit=limit)
         for call in calls:
             try:
                 # One failed recording must not undo the others.
@@ -155,6 +156,10 @@ class Recording(models.Model):
             else:
                 call.write({
                     'eightx8_recording_attempts': call.eightx8_recording_attempts + 1})
+            # Keep finished downloads when a later one fails or the cron runs
+            # out of time. The test cursor forbids commit.
+            if not config['test_enable']:
+                self.env.cr.commit()
         return True
 
     @api.model

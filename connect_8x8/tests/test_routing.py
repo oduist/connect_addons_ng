@@ -369,6 +369,78 @@ class TestEightX8Routing(EightX8TestCommon):
             Call._on_eightx8_session_summary(payload)
         self.assertEqual(statuses, ['no-answer'])
 
+    def test_summary_after_the_status_events_registers_nothing_new(self):
+        Call = self._as_webhook('connect.call')
+        caller = self._vca_event(destination='+15550001235')['payload']
+        bridged = {
+            'callId': 'call-2', 'sessionId': 'session-1', 'callDirection': 'OUTBOUND',
+            'source': '+15550001235', 'destination': '+15550100002'}
+        statuses = []
+        with patch.object(
+                type(self.env['connect.call']), 'register_call', autospec=True,
+                side_effect=lambda _self, channel, params: statuses.append(
+                    channel.call.status)):
+            Call._on_eightx8_call_status(caller)
+            Call._on_eightx8_call_status(dict(bridged, callStatus='CALL_INITIATED'))
+            Call._on_eightx8_call_status(dict(bridged, callStatus='CALL_DISCONNECTED'))
+            Call._on_eightx8_call_status(dict(caller, callStatus='CALL_DISCONNECTED'))
+            Call._on_eightx8_session_summary({
+                'sessionId': 'session-1', 'sessionStatus': 'BUSY',
+                'details': {
+                    'callA': dict(caller, callStatus='COMPLETED', callDuration=3,
+                                  initiatedTimestamp='2026-10-20T10:00:00Z'),
+                    'callB': dict(bridged, callStatus='BUSY', callDuration=0,
+                                  initiatedTimestamp='2026-10-20T10:00:03Z')}})
+        self.assertEqual(statuses, ['no-answer'])
+        call = self.env['connect.call'].search([('eightx8_session_id', '=', 'session-1')])
+        self.assertEqual(call.channels.filtered('parent_channel').status, 'busy')
+
+    def test_own_number_is_not_the_contact_of_the_call(self):
+        self.env['res.partner'].create({'name': 'Own company', 'phone': '+15550001235'})
+        Call = self._as_webhook('connect.call')
+        Call._on_eightx8_call_status(
+            self._vca_event(source='+15550007771', destination='+15550001235')['payload'])
+        Call._on_eightx8_call_status({
+            'callId': 'call-2', 'sessionId': 'session-1',
+            'callStatus': 'CALL_INITIATED', 'callDirection': 'OUTBOUND',
+            'source': '+15550001235', 'destination': '+15550100002'})
+        leg = self.env['connect.channel'].search([('sid', '=', 'call-2')])
+        self.assertEqual(leg.called_pbx_user, self.support)
+        self.assertFalse(leg.partner)
+        self.assertFalse(leg.call.partner)
+
+    def test_archived_user_is_not_called(self):
+        self.support.with_context(no_clear_cache=True).write({'active': False})
+        flow = self._as_webhook('connect.call')._eightx8_on_call_action(
+            self._vca_event(destination='+15550001235')['payload'])
+        self.assertEqual(self._actions(flow), ['say', 'hangup'])
+
+    def test_copies_do_not_take_the_extension(self):
+        exten = self.env['connect.8x8.exten'].create({
+            'number': '191', 'dst': 'connect.8x8.callflow,{}'.format(self.callflow.id)})
+        self.assertEqual(self.callflow.exten, exten)
+        self.assertFalse(self.callflow.copy().exten)
+        script = self.env['connect.8x8.script'].create({'name': 'Copied'})
+        self.env['connect.8x8.exten'].create({
+            'number': '192', 'dst': 'connect.8x8.script,{}'.format(script.id)})
+        self.assertTrue(script.exten)
+        self.assertFalse(script.copy().exten)
+
+    def test_full_number_extension_works_without_the_plus(self):
+        self.env['connect.8x8.exten'].create({
+            'number': '15550001299', 'dst': 'connect.user,{}'.format(self.support.id)})
+        flow = self._as_webhook('connect.call')._eightx8_on_call_action(
+            self._vca_event(destination='+15550001299')['payload'])
+        self.assertEqual(self._actions(flow), ['makeCall'])
+
+    def test_menu_without_ring_users_ends_politely(self):
+        self.callflow.ring_users = False
+        flow = self._as_webhook('connect.call')._eightx8_on_call_action(
+            self._vca_event(
+                callStatus='ACTION_COMPLETED', eventData={'dtmf': None},
+                clientActionId='callflow:{}:gather:0'.format(self.callflow.id))['payload'])
+        self.assertIn('could not connect', flow.actions[0]['params']['text'])
+
     def test_script_preview_does_not_run_the_code(self):
         script = self.env['connect.8x8.script'].create({
             'name': 'Side effect', 'code_type': 'python',

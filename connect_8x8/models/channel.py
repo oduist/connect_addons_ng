@@ -112,6 +112,14 @@ class Channel(models.Model):
                 return True
         return False
 
+    def _eightx8_set_bridged_partner(self):
+        """The leg to a user's phone shows our own number as the caller, which
+        can belong to our own company. The contact is on the first leg."""
+        parent = self.parent_channel
+        if parent and self.partner != parent.partner and (
+                self.called_pbx_user or parent.technical_direction == 'inbound'):
+            self.partner = parent.partner
+
     @api.model
     def _eightx8_called(self, existing, destination):
         """The click-to-call leg stores the real destination; its webhooks
@@ -133,6 +141,7 @@ class Channel(models.Model):
         if not generic:
             return self.browse()
         channel = self.process_channel_event(generic)
+        channel._eightx8_set_bridged_partner()
         session_id = payload.get('sessionId')
         if session_id and channel.eightx8_session_id != session_id:
             channel.write({'eightx8_session_id': session_id})
@@ -248,6 +257,7 @@ class Channel(models.Model):
             if user:
                 data['called_pbx_user_id'] = user.id
         channel = self.process_channel_event(data)
+        channel._eightx8_set_bridged_partner()
         if session_id and channel.eightx8_session_id != session_id:
             channel.write({'eightx8_session_id': session_id})
         return channel

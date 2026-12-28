@@ -89,7 +89,8 @@ class Script(models.Model):
     python_code = fields.Text('Python Code', groups='connect.group_admin')
     model = fields.Char(groups='connect.group_admin')
     method = fields.Char(groups='connect.group_admin')
-    exten = fields.Many2one('connect.8x8.exten', ondelete='set null', readonly=True)
+    exten = fields.Many2one(
+        'connect.8x8.exten', ondelete='set null', readonly=True, copy=False)
     exten_number = fields.Char(related='exten.number')
 
     @api.constrains('python_code', 'callflow_json', 'code_type')
