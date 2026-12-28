@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect VoiceTel
 - **Technical:** `connect_voicetel`
-- **Version:** 19.0.1.0.5
+- **Version:** 19.0.1.0.6
 - **Depends:** `connect`
 - **Python deps:** `voiceml` (the VoiceTel VoiceML SDK, PyPI `voiceml`)
 - **Application:** False
@@ -141,7 +141,8 @@ SIP-enabled users and deletes those of disabled users), `route_call(request, par
 (exten → `exten.render()`, `+E164` → `originate_external_call()`),
 `originate_external_call()`. A 409 / 21631 "domain taken" answer is handled
 like "already exists" and never re-creates. The label of a created domain is
-fixed. `unlink()` is refused while SIP-enabled users are assigned.
+fixed. `unlink()` is refused while SIP-enabled users are assigned and clears the
+credential SIDs left on the other users of the domain.
 
 ### voiceml.py — `connect.voicetel.voiceml`
 
