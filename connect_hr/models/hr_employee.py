@@ -9,7 +9,7 @@ from odoo.addons.connect.models.res_partner import format_number, strip_number
 logger = logging.getLogger(__name__)
 
 CALL_FIELDS = ('connect_calls', 'connect_calls_count')
-NUMBER_SEPARATORS = re.compile(r'[\s().\-]')
+NUMBER_SEPARATORS = re.compile(r'[\s().\-/]')
 NATIONAL_NUMBER = re.compile(r'0(?!0)')
 
 
@@ -59,12 +59,10 @@ class HrEmployee(models.Model):
 
     @api.model
     def _connect_normalize_phone(self, number, country):
-        """Return one comparable form of a number, even if phone formatting is off."""
+        """Return one comparable form of a number, even if it cannot be converted."""
         if not number:
             return False
-        if not self.env['connect.settings'].sudo().get_param('disable_phone_format'):
-            number = format_number(self, number, country)
-        number = NUMBER_SEPARATORS.sub('', number)
+        number = NUMBER_SEPARATORS.sub('', format_number(self, number, country))
         # A national number that was not converted keeps its leading zero.
         # Without it, it would look like a number of another country.
         return number if NATIONAL_NUMBER.match(number) else '+{}'.format(strip_number(number))
