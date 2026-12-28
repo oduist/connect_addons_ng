@@ -31,8 +31,11 @@
                                     </div>
                                     <field name="dograh_account_id"/>
                                     <field name="dograh_service_token"
-                                           groups="connect.group_admin"
-                                           widget="CopyClipboardChar" password="1"/>
+                                           groups="connect.group_admin" password="1"/>
+                                    <!-- CopyClipboardChar ignores the password attribute. -->
+                                    <field name="dograh_service_token" string="Copy"
+                                           groups="connect.group_admin" nolabel="1" colspan="2"
+                                           widget="CopyClipboardButton"/>
                                 </group>
                             </group>
                         </page>
