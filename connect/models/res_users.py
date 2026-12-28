@@ -51,28 +51,5 @@ class ResUser(models.Model):
     @api.model
     def connect_notify(self, message, title='PBX', notify_uid=None,
                              sticky=False, warning=False):
-        if not notify_uid:
-            notify_uid = self.env.uid
-
-        if release.version_info[0] < 15:
-            self.env['bus.bus'].sendone(
-                'connect_actions_{}'.format(notify_uid),
-                {
-                    'action': 'notify',
-                    'message': message,
-                    'title': title,
-                    'sticky': sticky,
-                    'warning': warning
-                })
-        else:
-            self.env['bus.bus']._sendone(
-                'connect_actions_{}'.format(notify_uid),
-                'connect_notify',
-                {
-                    'message': message,
-                    'title': title,
-                    'sticky': sticky,
-                    'warning': warning
-                })
-
-        return True
+        return self.env['connect.settings'].connect_notify(
+            message, title=title, notify_uid=notify_uid, sticky=sticky, warning=warning)
