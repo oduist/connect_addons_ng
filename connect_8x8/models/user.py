@@ -62,6 +62,7 @@ class User(models.Model):
                     'The 8x8 phone number of {} must be in E.164 form: a + '
                     'followed by digits only.'.format(rec.name))
 
+    @api.private
     @api.model
     def get_user_by_eightx8_number(self, number):
         """connect.user whose 8x8 phone matches a call leg number."""
@@ -78,9 +79,9 @@ class User(models.Model):
 
     def _eightx8_say_voice(self):
         self.ensure_one()
-        return self.voice or self.env[
-            'connect.settings'].sudo().eightx8_get_system_voice()
+        return self.env['connect.settings'].sudo()._eightx8_user_voice(self.voice)
 
+    @api.private
     def eightx8_render(self, request=None, params=None):
         """Callflow connecting an incoming call to this user's phone.
 
@@ -110,6 +111,7 @@ class User(models.Model):
         debug(self, pretty_json(flow))
         return flow
 
+    @api.private
     @api.model
     def eightx8_on_call_action(self, record_id, request):
         """Next step after the bridged leg to the user ended."""

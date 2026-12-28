@@ -10,7 +10,6 @@ Fail-closed: requests are rejected when no token is configured, unless
 verification is explicitly disabled (eightx8_verify_requests). ADR-170.
 """
 import base64
-import binascii
 import secrets
 
 from odoo.http import request, Response
@@ -31,7 +30,8 @@ def check_eightx8_webhook_auth():
         try:
             decoded = base64.b64decode(auth[6:].strip()).decode('utf-8')
             candidates.append(decoded.split(':', 1)[-1])
-        except (binascii.Error, UnicodeDecodeError):
+        except ValueError:
+            # Invalid base64, non-ASCII input or undecodable bytes.
             pass
     elif auth.lower().startswith('bearer '):
         candidates.append(auth[7:].strip())
