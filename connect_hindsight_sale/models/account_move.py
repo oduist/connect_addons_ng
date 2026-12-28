@@ -7,10 +7,15 @@ class AccountMove(models.Model):
     def _post(self, soft=True):
         res = super()._post(soft=soft)
         if self.env["connect.hindsight.mixin"]._memory_enabled():
-            with self.env["connect.hindsight.sale.mixin"]._memory_sale_guard("invoice post"):
+            mixin = self.env["connect.hindsight.sale.mixin"]
+            with mixin._memory_sale_guard("invoice post"):
                 # Sudo: the author may not read everything an event describes.
                 res.sudo().filtered(
                     lambda move: move.state == "posted")._memory_sale_capture_posted()
+            with mixin._memory_sale_guard("payment of posted entry"):
+                # Odoo can match entries while they are drafts. Their payments
+                # count from now on. Sudo: as above.
+                res.sudo()._memory_sale_partials()._memory_sale_emit_payment_events()
         return res
 
     def _memory_sale_capture_posted(self):
@@ -50,17 +55,27 @@ class AccountMove(models.Model):
             envelope["content_hash"] = mixin._memory_sale_repost_hash(dedup_key, text)
             self.env["connect.hindsight.mixin"]._memory_emit(envelope)
 
+    def _memory_sale_partials(self):
+        lines = self.line_ids
+        return lines.matched_debit_ids | lines.matched_credit_ids
+
     def _memory_sale_digest_invoices(self):
         """Invoices the customer paid. Refunds and reversed invoices say
-        nothing about payment behavior."""
+        nothing about payment behavior, nor do invoices that were settled
+        without a payment: written off, credited in part or zero."""
         return self.filtered(
             lambda move: move.move_type == "out_invoice"
-            and move.payment_state != "reversed")
+            and move.payment_state != "reversed"
+            and move._memory_sale_paid_dates())
 
     def _memory_sale_paid_dates(self):
         self.ensure_one()
-        dates = self._get_reconciled_payments().mapped("date")
-        dates += self._get_reconciled_statement_lines().mapped("date")
+        payments = self.browse()
+        for partial in self._memory_sale_partials():
+            pair = partial._memory_sale_payment_lines()
+            if pair:
+                payments |= pair[1].move_id
+        dates = payments.mapped("date")
         if not dates:
             # Payment methods without an outstanding account post no entry,
             # so there is nothing reconciled before the bank statement.

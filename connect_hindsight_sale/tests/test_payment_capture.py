@@ -120,6 +120,29 @@ class TestPaymentCapture(TestSaleCommon):
         events = self._payment_events(self.partner)
         self.assertEqual([event["data"]["amount"] for event in events], [11.0])
 
+    def test_payment_of_draft_invoice_waits_for_posting(self):
+        invoice = self.env["account.move"].create({
+            "move_type": "out_invoice",
+            "partner_id": self.partner.id,
+            "invoice_date": date.today(),
+            "invoice_line_ids": [Command.create({
+                "product_id": self.product_a.id,
+                "price_unit": 1000.0,
+                "quantity": 1.0,
+            })],
+        })
+        self._reconcile_with_entry(
+            invoice, self.company_data["default_journal_bank"], 11.0)
+        self.assertFalse(self._payment_events(self.partner), "the invoice is a draft")
+        invoice.action_post()
+        events = self._payment_events(self.partner)
+        self.assertEqual([event["data"]["amount"] for event in events], [11.0])
+        self.assertEqual(events[0]["data"]["invoice_ref"], invoice.name)
+        # Reset to Draft keeps the payment matched. It is still one payment.
+        invoice.button_draft()
+        invoice.action_post()
+        self.assertEqual(len(self._payment_events(self.partner)), 1)
+
     def test_sql_error_in_capture_keeps_the_payment(self):
         def broken_enqueue(outbox, envelope):
             outbox.env.cr.execute("SELECT * FROM memory_sale_missing_table")
