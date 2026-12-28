@@ -247,6 +247,15 @@ class TestChannel(ConnectTestCommon):
         channels.process_channel_event({'sid': 'late-progress', 'duration': 5})
         self.assertEqual((ch.status, ch.duration), ('busy', 5))
 
+    def test_late_ringing_does_not_undo_an_answer(self):
+        ch = self._create_channel('late-ringing', status='in-progress', duration=4)
+        channels = self.env['connect.channel']
+        for status in ('queued', 'initiated', 'ringing'):
+            channels.process_channel_event({'sid': 'late-ringing', 'status': status, 'duration': 0})
+            self.assertEqual((ch.status, ch.duration), ('in-progress', 4))
+        channels.process_channel_event({'sid': 'late-ringing', 'status': 'completed', 'duration': 9})
+        self.assertEqual((ch.status, ch.duration), ('completed', 9))
+
     def test_late_progress_does_not_register_the_call_again(self):
         channels = self.env['connect.channel']
         calls = self.env['connect.call']

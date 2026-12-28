@@ -317,6 +317,7 @@ class Settings(models.Model):
             'Several messaging modules are installed. Select a messaging '
             'provider on the Connect user (Connect > Users).')
 
+    @api.private
     @api.model
     def get_media_auth(self, media_url):
         """Credentials for fetching provider media, or None for anonymous.

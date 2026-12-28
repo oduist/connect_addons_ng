@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect
 - **Technical:** `connect`
-- **Version:** 19.0.4.6.10
+- **Version:** 19.0.4.6.11
 - **Depends:** `base`, `mail`, `contacts`, `sms`, `resource`
 - **Python deps:** `phonenumbers`, `jinja2`, `httpx` (HTTP client used by settings), `openai` (for transcription - not Twilio-specific)
 - **Application:** True
@@ -71,7 +71,7 @@ for easy access from other models.
 |--------|-------------|
 | `get_param()` | Singleton parameter access |
 | `set_param()` | Singleton parameter write |
-| `get_media_auth(media_url)` | Credentials for the media proxy to fetch provider audio; `None` in core, overridden per provider ([ADR-169](decisions/169-recording-media-proxy-auth.md)) |
+| `get_media_auth(media_url)` | Private, also in the provider overrides. Credentials for the media proxy to fetch provider audio; `None` in core, overridden per provider ([ADR-169](decisions/169-recording-media-proxy-auth.md)) |
 | `open_settings_form(view_xmlid="connect.connect_settings_form", name="General Settings")` | UI action opening the settings singleton through the given form view. Parametrized so each provider module's Settings menu opens the same record through its own standalone view (e.g. `connect_twilio.twilio_settings_form`). |
 | `_register_hook()` | Wraps the composed `originate_call()` once per registry (base_automation technique, `functools.wraps` keeps the api decorations) so every provider calls `_remember_originate_origin()` first (ADR-065) |
 | `_remember_originate_origin(number, res_model, res_id, user)` | Store `{model, res_id, number digits, at}` on the user's `connect.user.originate_origin` when `res_model` is a mail.thread record; failures are logged, never raised |
@@ -222,7 +222,7 @@ Order: `id desc`
 | Method | Description |
 |--------|-------------|
 | `_get_channel_numbers()` | Generic regex-based number parsing. Handles phone numbers, `whatsapp:` prefix stripping, and SIP/client URIs with or without a URI scheme via `connect.user.get_user_by_uri`. |
-| `process_channel_event(params)` | Private, not callable over RPC. Create or update a channel from a normalized provider event, link its parent and resolve PBX users. When duplicate SIDs exist, updates, parent links and softphone controls use the oldest row. An update keeps stored values that a sparse event omits, remembers a late `parent_sid`, and ignores the status and duration of a progress event that arrives after the leg has ended. Neither such an event nor a repeated final status registers the call again. On **update** it protects two values the originator knows better than the webhook does — see below. |
+| `process_channel_event(params)` | Private, not callable over RPC. Create or update a channel from a normalized provider event, link its parent and resolve PBX users. When duplicate SIDs exist, updates, parent links and softphone controls use the oldest row. An update keeps stored values that a sparse event omits, remembers a late `parent_sid`, and ignores the status and duration of a progress event that arrives after the leg has ended, or of a pre-answer event that arrives after the leg was answered. Neither such an event nor a repeated final status registers the call again. On **update** it protects two values the originator knows better than the webhook does — see below. |
 | `_get_duration_human()` | Human-readable duration |
 | `get_softphone_recording_state(payload)` | Provider-dispatched RPC returning runtime recording support/state for the active softphone call. |
 | `start_softphone_recording(payload)` | Provider-dispatched RPC to start recording the active softphone call. |
