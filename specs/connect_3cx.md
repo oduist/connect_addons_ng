@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect 3CX
 - **Technical:** `connect_3cx`
-- **Version:** 19.0.1.0.7
+- **Version:** 19.0.1.0.8
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -298,7 +298,8 @@ via the action service (the 3CX provider returns `act_url`). Core
 `connect.call.redial()` returns the provider result for the same
 reason. Co-installation keeps the last-loaded patch (ADR-032-style
 caveat) — acceptable because every patch routes through the core
-dispatcher.
+dispatcher. A user with the Asterisk web phone is passed on to the Asterisk
+patch, which calls from the browser.
 
 ## Security
 
