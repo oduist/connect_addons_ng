@@ -10,6 +10,8 @@ from odoo import Command
 from odoo.exceptions import ValidationError
 from odoo.tests import TransactionCase, tagged
 
+from ..models.recording import _CRON
+
 
 @tagged('post_install', '-at_install')
 class TestSpeech(TransactionCase):
@@ -73,6 +75,20 @@ class TestSpeech(TransactionCase):
             self.assertFalse(rec.transcription_error)
             self.assertIn('OK', rec.summary)
             convert.assert_called_once()
+
+    def test_worker_commits_the_transcript_before_the_summary(self):
+        rec = self.recording
+        worker = rec.with_context(_elevenlabs_worker=_CRON, cron_id=1)
+        with patch.object(type(self.settings), 'get_elevenlabs_client') as sdk, \
+                patch.object(self.env.cr, 'commit') as commit, \
+                patch.object(type(rec), '_scribe_summary', autospec=True,
+                             side_effect=TransactionRollbackError()):
+            states = []
+            commit.side_effect = lambda: states.append((rec.elevenlabs_stt_state, rec.transcript))
+            sdk.return_value.speech_to_text.convert.return_value = SimpleNamespace(text='Paid transcript')
+            with self.assertRaises(TransactionRollbackError):
+                worker.transcribe_recording('test', 'summary')
+        self.assertEqual(states, [('sending', False), ('done', 'Paid transcript')])
 
     def test_uncertain_transcription_stops_until_reconciled(self):
         rec = self.recording

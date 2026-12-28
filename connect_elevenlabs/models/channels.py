@@ -130,6 +130,8 @@ class AgentChannels(models.Model):
             body['user_id'] = uid
         if self.session_environment:
             body['environment'] = self.session_environment
+        if not self._history_disabled():
+            self.env['connect.settings']._elevenlabs_lock_receipts()
         result = client.request('create_agent_conversation_route', body=body)
         uid = result['conversation_id']
         # Session ownership is server-side, including for zero-retention chat.

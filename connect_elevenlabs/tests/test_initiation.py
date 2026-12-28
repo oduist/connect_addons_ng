@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import TransactionCase, new_test_user, tagged
 
 
 @tagged("post_install", "-at_install")
@@ -101,6 +101,26 @@ class TestInitiationPayload(TransactionCase):
         self.assertEqual((dyn['call_id'], dyn['caller_number']), (str(call.id), ''))
         self.assertEqual((dyn['partner_id'], dyn['existing_partner']), ('', 'No'))
         self.assertFalse(call.partner)
+
+    def test_outgoing_call_identifies_the_called_contact(self):
+        contacts = self.env['res.partner']
+        contacts.create({'name': 'Own number', 'phone': '+15551110444'})
+        customer = contacts.create({'name': 'Called Customer', 'phone': '+15551110445'})
+        employee = new_test_user(self.env, login='el_outgoing_employee', groups='base.group_user')
+        agent = self.env['connect.elevenlabs_agent'].sudo().create({
+            'name': 'Outgoing agent', 'agent_uid': 'agent_outgoing_contact'})
+        for called, partner, linked in (
+                (customer.phone, customer, customer),
+                ('+15551110446', employee.partner_id, contacts)):
+            call = self.env['connect.call'].sudo().create({
+                'caller': '+15551110444', 'called': called, 'direction': 'outgoing', 'status': 'in-progress',
+                'caller_user': employee.id, 'elevenlabs_agent': agent.id})
+            call.partner = False
+            sid = 'CAoutgoing%s' % call.id
+            self.env['connect.channel'].sudo().create({'call': call.id, 'sid': sid})
+            dyn = self._payload(agent_uid=agent.agent_uid, call_ref=str(call.id), parent_sid=sid)['dynamic_variables']
+            self.assertEqual(dyn['partner_id'], str(partner.id))
+            self.assertEqual(call.partner, linked)
 
     def test_sip_call_finds_the_previous_conversation_by_the_dialled_number(self):
         partner = self.env['res.partner'].create({'name': 'Repeat Caller', 'phone': '+15551110888'})
