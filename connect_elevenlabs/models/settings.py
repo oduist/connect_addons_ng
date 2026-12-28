@@ -142,6 +142,15 @@ class ElevenLabsSettings(models.Model):
         rec.write(dict(values, elevenlabs_permissions='\n'.join(status)))
         return notice('Connection verified. Review the read permissions below.')
 
+    def _elevenlabs_lock_receipts(self):
+        """Call this before a request that adds or removes an owned resource.
+
+        A heartbeat or another administrator can update the same row meanwhile. Odoo then
+        replays the action, which must happen before ElevenLabs accepts it, not after.
+        """
+        self.env.cr.execute('SELECT id FROM connect_settings WHERE id = %s FOR NO KEY UPDATE',
+                            (self._elevenlabs_settings().id,))
+
     def _elevenlabs_owned(self, kind, uid, add=False, remove=False):
         """Only server-created IDs in this database may be deleted remotely."""
         rec = self._elevenlabs_settings()
@@ -217,6 +226,8 @@ class ElevenLabsSettings(models.Model):
         rec = self._elevenlabs_settings()
         rec._check_elevenlabs_url()
         client = self._elevenlabs_api()
+        # The signing secret is returned only once.
+        self._elevenlabs_lock_receipts()
         url = rec.elevenlabs_post_call_url
         existing = client.request('get_workspace_webhooks_route')['webhooks']
         # Earlier versions could leave several endpoints for this URL. Check the one in use first.
