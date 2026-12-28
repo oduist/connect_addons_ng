@@ -65,8 +65,18 @@ class TestTelnyxAccountMonitor(TelnyxTestCommon):
             self.assertNotIn('2609fbee', str(result))
             present.add('live')
             self.assertEqual(settings.action_telnyx_check_pay_connectors()['params']['type'], 'warning')
+            present.remove('test')
+            live = settings.action_telnyx_check_pay_connectors()['params']
+            self.assertEqual(live['type'], 'warning')
+            self.assertTrue(live['sticky'])
+            self.assertIn('Live connector found', live['message'])
             present.clear()
-            self.assertIn('No test connector', settings.action_telnyx_check_pay_connectors()['params']['message'])
+            empty = settings.action_telnyx_check_pay_connectors()['params']
+            self.assertEqual(empty['type'], 'info')
+            self.assertFalse(empty['sticky'])
+            self.assertIn('No test or live payment connectors', empty['message'])
+            self.assertIn('Calls, messaging and account sync work without them', empty['message'])
+            self.assertIn('Connect does not collect payments', empty['message'])
             self.env['ir.config_parameter'].sudo().set_param(BINDING, 'other-installation')
             with self.assertRaises(UserError):
                 settings.action_telnyx_check_pay_connectors()
