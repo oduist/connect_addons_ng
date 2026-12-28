@@ -16,6 +16,15 @@ LIVEKIT_STATUS_BY_EVENT = {
 }
 
 
+# Why an outbound SIP leg ended without a conversation.
+LIVEKIT_FAILED_STATUS_BY_REASON = {
+    'USER_UNAVAILABLE': 'no-answer',
+    'USER_REJECTED': 'busy',
+    'SIP_TRUNK_FAILURE': 'failed',
+}
+LIVEKIT_FAILED_STATUSES = tuple(LIVEKIT_FAILED_STATUS_BY_REASON.values())
+
+
 class Channel(models.Model):
     _inherit = 'connect.channel'
 
@@ -38,6 +47,13 @@ class Channel(models.Model):
         if not sid:
             debug(self, 'LiveKit participant event without sid, skipped.')
             return False
+        # The recorder is not a party of the call. The agent joins an outbound
+        # AI room before the callee and would become the root leg, turning
+        # the call into an incoming one without numbers.
+        kind = participant.get('kind')
+        if kind == 'EGRESS' or (
+                kind == 'AGENT' and room_name.startswith('ai-out-')):
+            return False
         # A terminal event is final for this participant SID. Replaying a
         # departure would register the same call in chatter twice.
         existing = self.sudo().search([('sid', '=', sid)], limit=1, order='id')
@@ -45,7 +61,9 @@ class Channel(models.Model):
             return False
         is_sip = bool(attrs.get('sip.callID')) or (
             participant.get('kind') == 'SIP')
-        inbound = room_name.startswith('did-')
+        # A SIP participant of a meeting always dialed in through a DID.
+        inbound = room_name.startswith('did-') or (
+            is_sip and room_name.startswith('meet-'))
         call = self.env['connect.call'].sudo().search(
             [('livekit_room_name', '=', room_name)], limit=1)
         if (call and call.status in CALL_END_STATUSES
@@ -94,6 +112,9 @@ class Channel(models.Model):
                     'called': phone,
                     'to': phone,
                 })
+                if etype == 'participant_left':
+                    params['status'] = LIVEKIT_FAILED_STATUS_BY_REASON.get(
+                        participant.get('disconnectReason'), params['status'])
         else:
             # Browser/web participant: identity is user-<connect_user_id>
             # or guest-<random> (meet page).
@@ -107,6 +128,10 @@ class Channel(models.Model):
                     call.called if room_name.startswith(('out-', 'ai-out-')) else ''),
                 'to': room_name,
             })
+            if etype == 'participant_left' and room_name.startswith('out-'):
+                # A completed browser leg would hide an unanswered callee.
+                params['status'] = (
+                    call._livekit_failed_status() or params['status'])
             if identity.startswith('user-'):
                 try:
                     pbx_user_id = int(identity[5:])

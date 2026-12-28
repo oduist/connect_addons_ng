@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 import logging
+from contextlib import contextmanager
+
 from markupsafe import escape
 
 from odoo import api, fields, models
@@ -7,11 +9,15 @@ from odoo import api, fields, models
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 from odoo.addons.connect.models.settings import debug
 
+from .channel import LIVEKIT_FAILED_STATUSES
+
 logger = logging.getLogger(__name__)
 
 # Room-name prefixes tracked in the ledger (ADR-148). Other rooms on the
 # same LiveKit server are ignored.
 LIVEKIT_ROOM_PREFIXES = ('meet-', 'did-', 'out-', 'ai-out-')
+# Advisory lock namespace for room names.
+LIVEKIT_ROOM_LOCK = 148
 
 
 class Call(models.Model):
@@ -26,6 +32,49 @@ class Call(models.Model):
         return bool(room_name) and room_name.startswith(LIVEKIT_ROOM_PREFIXES)
 
     @api.model
+    def _livekit_event_room(self, event):
+        return ((event.get('room') or {}).get('name')
+                or (event.get('egressInfo') or {}).get('roomName') or '')
+
+    @api.model
+    def _livekit_lock_room(self, room_name):
+        """Hold back the webhooks of a room until this transaction ends."""
+        self.env.cr.execute('SELECT pg_advisory_xact_lock(%s, hashtext(%s))',
+                            (LIVEKIT_ROOM_LOCK, room_name))
+
+    @contextmanager
+    def _livekit_webhook_lock(self, room_name):
+        """Serialize the webhooks of a room with each other and with the
+        transaction that dials. Otherwise both sides create the call.
+
+        A waiting statement keeps its old snapshot, so take a session lock
+        and refresh the snapshot after acquiring it. Commit before unlocking
+        to let the next owner see the result.
+        """
+        cr = self.env.cr
+        key = (LIVEKIT_ROOM_LOCK, room_name)
+        cr.execute('SELECT pg_advisory_lock(%s, hashtext(%s))', key)
+        try:
+            cr.commit()
+            self.env.cache.invalidate()
+            yield
+            cr.commit()
+        except BaseException:
+            # SQL errors leave the transaction unusable, even for the unlock.
+            cr.rollback()
+            raise
+        finally:
+            cr.execute('SELECT pg_advisory_unlock(%s, hashtext(%s))', key)
+
+    def _livekit_failed_status(self):
+        """Status of an outbound callee that never answered, if any."""
+        for leg in self.channels:
+            if (leg.technical_direction == 'outbound-api'
+                    and leg.status in LIVEKIT_FAILED_STATUSES):
+                return leg.status
+        return False
+
+    @api.model
     def _on_livekit_webhook(self, event):
         """Dispatch one LiveKit webhook event (parsed JSON body).
 
@@ -34,9 +83,7 @@ class Call(models.Model):
         room_started, upload before egress_ended).
         """
         etype = event.get('event')
-        room_name = (
-            (event.get('room') or {}).get('name')
-            or (event.get('egressInfo') or {}).get('roomName') or '')
+        room_name = self._livekit_event_room(event)
         if not self._livekit_is_tracked_room(room_name):
             debug(self, 'LiveKit {} for foreign room "{}" ignored.'.format(
                 etype, room_name))
@@ -95,6 +142,9 @@ class Call(models.Model):
             return
         action = 'ring' if event.get('event') == 'participant_joined' \
             else 'hangup'
+        if action == 'ring' and channel.status != 'ringing':
+            # A repeated join event of a call that is already answered.
+            return
         self.env['bus.bus']._sendone(
             pbx_user.user.partner_id, 'connect_livekit.call', {
                 'action': action,
@@ -182,8 +232,20 @@ class Call(models.Model):
         if room_name.startswith('meet-'):
             room = self.env['connect.livekit.room'].sudo().search(
                 [('room_name', '=', room_name)], limit=1)
+            room_sid = (event.get('room') or {}).get('sid')
+            if room.sid and room_sid and room.sid != room_sid:
+                # A delayed event of the previous session. The room was
+                # started again and must stay open.
+                return
             if room:
-                room.write({'state': 'finished', 'egress_sid': False})
+                vals = {'state': 'finished', 'egress_sid': False}
+                if room.state != 'finished' and self.env[
+                        'connect.livekit.number'].sudo().search_count(
+                            [('room', '=', room.id)]):
+                    # A dial-in room stays open for the next caller. Its
+                    # guest link must work too, unless an admin closed it.
+                    vals.update({'state': 'draft', 'sid': False})
+                room.write(vals)
         call = self.sudo().search(
             [('livekit_room_name', '=', room_name)], limit=1)
         if not call:
@@ -208,5 +270,6 @@ class Call(models.Model):
                 missed.write({'status': 'no-answer'})
             else:
                 missed = self.env['connect.channel'].sudo()
-            (open_channels - missed).write({'status': 'completed'})
+            (open_channels - missed).write({
+                'status': call._livekit_failed_status() or 'completed'})
             self.process_call_event(open_channels[0])

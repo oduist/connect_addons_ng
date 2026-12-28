@@ -149,3 +149,68 @@ class TestLivekitLedger(LivekitTestCommon):
         self.assertEqual(call.livekit_agent, agent)
         self.assertIn('Greeting exchange', call.summary or '')
         self.assertFalse(rec.transcription_pending)
+
+    def test_unanswered_outbound_call_is_not_completed(self):
+        call = self.env['connect.call'].create({
+            'caller': '+15550000001', 'called': '+15551239999',
+            'direction': 'outgoing', 'livekit_room_name': 'out-busy'})
+        self.env['connect.channel'].create({
+            'sid': 'SIP_busy', 'call': call.id, 'status': 'in-progress',
+            'technical_direction': 'outbound-api'})
+        browser = {'room': {'name': 'out-busy'}, 'participant': {
+            'sid': 'PA_out', 'identity': 'user-{}'.format(self.connect_user.id)}}
+        self._dispatch(dict(browser, event='participant_joined'))
+        leave = _participant_event('participant_left', 'out-busy', 'SIP_busy')
+        leave['participant']['disconnectReason'] = 'USER_REJECTED'
+        self._dispatch(leave)
+        self._dispatch(dict(browser, event='participant_left'))
+        self.assertEqual(call.status, 'busy')
+
+    def test_outbound_ai_call_ignores_agent_and_recorder_legs(self):
+        for kind in ('AGENT', 'EGRESS'):
+            self._dispatch({
+                'event': 'participant_joined', 'room': {'name': 'ai-out-x'},
+                'participant': {'sid': 'PA_' + kind, 'kind': kind,
+                                'identity': kind.lower()}})
+        self._dispatch(_participant_event(
+            'participant_joined', 'ai-out-x', 'SIP_ai'))
+        call = self.env['connect.call'].search(
+            [('livekit_room_name', '=', 'ai-out-x')])
+        self.assertEqual(call.channels.sid, 'SIP_ai')
+        self.assertEqual(call.direction, 'outgoing')
+        self.assertEqual(call.called, '+15551239999')
+
+    def test_meeting_dial_in_is_incoming(self):
+        self._dispatch(_participant_event(
+            'participant_joined', 'meet-dial', 'SIP_meet'))
+        call = self.env['connect.call'].search(
+            [('livekit_room_name', '=', 'meet-dial')])
+        self.assertEqual(call.direction, 'incoming')
+        self.assertEqual(call.caller, '+15551239999')
+
+    def test_repeated_join_does_not_ring_an_answered_call(self):
+        room = self._user_room()
+        join = _participant_event('participant_joined', room, 'SIP_ring')
+        self._dispatch(join)
+        self._dispatch({
+            'event': 'participant_joined', 'room': {'name': room},
+            'participant': {'sid': 'PA_ring',
+                            'identity': 'user-{}'.format(self.connect_user.id)}})
+        with patch.object(
+                type(self.env['bus.bus']), '_sendone', autospec=True) as send:
+            self._dispatch(join)
+        self.assertFalse([c for c in send.call_args_list
+                          if c.args[2] == 'connect_livekit.call'])
+
+    def test_egress_end_frees_room_and_keeps_final_status(self):
+        room = self.env['connect.livekit.room'].create(
+            {'name': 'R', 'state': 'active', 'egress_sid': 'EG_1'})
+        event = {'event': 'egress_ended', 'egressInfo': {
+            'egressId': 'EG_1', 'roomName': room.room_name,
+            'status': 'EGRESS_COMPLETE'}}
+        self._dispatch(event)
+        self.assertFalse(room.egress_sid)
+        event['egressInfo']['status'] = 'EGRESS_ACTIVE'
+        self._dispatch(dict(event, event='egress_updated'))
+        rec = self.env['connect.recording'].search([('sid', '=', 'EG_1')])
+        self.assertEqual(rec.status, 'complete')

@@ -25,6 +25,10 @@ from . import transcript as transcript_mod
 logger = logging.getLogger(__name__)
 
 AGENT_NAME = "connect-livekit-agent"
+# Rooms created by the Odoo "Call with Agent" wizard.
+OUTBOUND_ROOM_PREFIX = "ai-out-"
+ANSWER_TIMEOUT = 120.0
+ANSWER_POLL_INTERVAL = 0.2
 
 
 def _job_metadata(ctx: JobContext) -> dict:
@@ -60,6 +64,39 @@ async def _speak(session, config: dict, text: str):
         await session.say(text)
 
 
+async def _wait_for_answer(ctx: JobContext) -> bool:
+    """Wait until the dialed SIP participant answers.
+
+    livekit-sip joins the room and publishes audio before it dials, so only
+    the call status attribute tells ringing from a conversation.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + ANSWER_TIMEOUT
+    dialed = False
+    while loop.time() < deadline and ctx.room.isconnected():
+        statuses = [
+            participant.attributes.get("sip.callStatus")
+            for participant in list(ctx.room.remote_participants.values())
+            if (participant.attributes or {}).get("sip.callID")]
+        if any(not status or status == "active" for status in statuses):
+            return True
+        if statuses:
+            dialed = True
+        elif dialed:
+            return False
+        await asyncio.sleep(ANSWER_POLL_INTERVAL)
+    return False
+
+
+async def _close_room(ctx: JobContext):
+    try:
+        await ctx.api.room.delete_room(
+            api.DeleteRoomRequest(room=ctx.room.name))
+    except Exception as exc:
+        # Normally the room is already gone after the caller hung up.
+        logger.info("Room %s was not deleted: %s", ctx.room.name, exc)
+
+
 async def _start_recording(ctx: JobContext):
     try:
         await ctx.api.egress.start_room_composite_egress(
@@ -84,65 +121,78 @@ async def entrypoint(ctx: JobContext, settings: AgentSettings | None = None):
     odoo = OdooClient(settings.odoo_url, settings.agent_token)
 
     await ctx.connect()
-    await odoo.post_heartbeat()
-    metadata = _job_metadata(ctx)
-    agent_id = metadata.get("agent_id")
-    if not agent_id:
-        logger.error("Dispatch without agent_id; leaving room.")
-        return
-
-    config = await odoo.get_agent_config(int(agent_id))
-    tool_token = config.get("tool_token") or ""
-
-    # The SIP participant may connect slightly after the agent; resolve
-    # the channel sid lazily so tools always see the current value.
-    channel_sid_holder = {"sid": _find_sip_channel_sid(ctx)}
-
-    def get_channel_sid() -> str:
-        if not channel_sid_holder["sid"]:
-            channel_sid_holder["sid"] = _find_sip_channel_sid(ctx)
-        return channel_sid_holder["sid"]
-
-    tools = build_tools(
-        odoo, int(agent_id), tool_token,
-        config.get("tools") or [], get_channel_sid)
-
-    instructions = config.get("instructions") or ""
-    dynamic = metadata.get("dynamic_variables") or {}
-    if dynamic:
-        instructions += "\n\nKnown caller details: " + json.dumps(dynamic)
-
-    session = build_session(config, settings)
-    agent = Agent(instructions=instructions, tools=tools)
-
-    time_limit = int(config.get("time_limit_secs") or 1800)
-    delivered = {"done": False}
-    room_name = ctx.room.name
-    started_at = time.monotonic()
-
-    async def deliver_transcript():
-        if delivered["done"]:
-            return
-        delivered["done"] = True
-        try:
-            history = getattr(session, "history", None)
-            payload = transcript_mod.build_payload(
-                room_name=room_name,
-                channel_sid=get_channel_sid(),
-                history=history,
-                duration_secs=time.monotonic() - started_at,
-            )
-            await odoo.post_transcript(int(agent_id), tool_token, payload)
-        except Exception as exc:
-            logger.exception("Transcript delivery failed: %s", exc)
-
-    ctx.add_shutdown_callback(deliver_transcript)
-
-    # A caller hanging up closes the session before the timeout. On timeout
-    # delete the room so the carrier leg cannot continue without the agent.
-    closed = asyncio.Event()
-    session.on("close", lambda *_: closed.set())
+    deliver_transcript = None
     try:
+        await odoo.post_heartbeat()
+        metadata = _job_metadata(ctx)
+        agent_id = metadata.get("agent_id")
+        if not agent_id:
+            logger.error("Dispatch without agent_id; closing room.")
+            return
+
+        config = await odoo.get_agent_config(int(agent_id))
+        tool_token = config.get("tool_token") or ""
+
+        # The SIP participant may connect slightly after the agent; resolve
+        # the channel sid lazily so tools always see the current value.
+        channel_sid_holder = {"sid": _find_sip_channel_sid(ctx)}
+
+        def get_channel_sid() -> str:
+            if not channel_sid_holder["sid"]:
+                channel_sid_holder["sid"] = _find_sip_channel_sid(ctx)
+            return channel_sid_holder["sid"]
+
+        tools = build_tools(
+            odoo, int(agent_id), tool_token,
+            config.get("tools") or [], get_channel_sid)
+
+        instructions = config.get("instructions") or ""
+        dynamic = metadata.get("dynamic_variables") or {}
+        if dynamic:
+            instructions += "\n\nKnown caller details: " + json.dumps(dynamic)
+
+        session = build_session(config, settings)
+        agent = Agent(instructions=instructions, tools=tools)
+
+        room_name = ctx.room.name
+        # Outbound calls dispatch the agent before the callee is dialed.
+        if (room_name.startswith(OUTBOUND_ROOM_PREFIX)
+                and not await _wait_for_answer(ctx)):
+            logger.info("Call in %s was not answered.", room_name)
+            return
+        # Remember it now: the participant is gone once the caller hangs up.
+        get_channel_sid()
+
+        time_limit = int(config.get("time_limit_secs") or 1800)
+        delivery = {"done": False}
+        delivery_lock = asyncio.Lock()
+        started_at = time.monotonic()
+
+        async def deliver_transcript():
+            # Runs at the end of the call and again as a shutdown callback,
+            # which retries a failed or cancelled first attempt.
+            async with delivery_lock:
+                if delivery["done"]:
+                    return
+                try:
+                    if "payload" not in delivery:
+                        delivery["payload"] = transcript_mod.build_payload(
+                            room_name=room_name,
+                            channel_sid=get_channel_sid(),
+                            history=getattr(session, "history", None),
+                            duration_secs=time.monotonic() - started_at,
+                        )
+                    await odoo.post_transcript(
+                        int(agent_id), tool_token, delivery["payload"])
+                    delivery["done"] = True
+                except Exception as exc:
+                    logger.exception("Transcript delivery failed: %s", exc)
+
+        ctx.add_shutdown_callback(deliver_transcript)
+
+        # A caller hanging up closes the session before the timeout.
+        closed = asyncio.Event()
+        session.on("close", lambda *_: closed.set())
         if config.get("record_calls"):
             await _start_recording(ctx)
         await session.start(agent=agent, room=ctx.room)
@@ -157,10 +207,14 @@ async def entrypoint(ctx: JobContext, settings: AgentSettings | None = None):
                 await asyncio.wait_for(
                     _speak(session, config, "Thank you for calling. Goodbye!"),
                     timeout=5)
-            finally:
-                await ctx.api.room.delete_room(api.DeleteRoomRequest(room=room_name))
+            except Exception as exc:
+                logger.warning("Goodbye was not completed: %r", exc)
     finally:
-        await deliver_transcript()
+        # The carrier leg must not continue without the agent, whether the
+        # call ended normally, timed out or the agent failed to start.
+        await _close_room(ctx)
+        if deliver_transcript:
+            await deliver_transcript()
         await ctx.room.disconnect()
 
 
