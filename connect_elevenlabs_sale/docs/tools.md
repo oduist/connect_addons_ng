@@ -31,7 +31,7 @@ a call uses the public site's company.
 |---|---|---|
 | `get_products` | `get_products` | Omit `category_id` or send 0 for all published saleable variants except combos. A positive public category ID includes its subcategories. |
 | `create_sale_order` | `create_order` | Supply a variant `product_id` and a positive `product_quantity` (default 1). The response contains the new draft's `order_name`. |
-| `get_sale_order_info` | `get_order` | Supply the exact `order_name` to see the status, items, quantities, delivery date, weight when available, salesperson and published extension. |
+| `get_sale_order_info` | `get_order` | Supply the exact `order_name` to see the status, items, quantities, delivery date, weight with its unit when available, salesperson and published extension. |
 | `get_sale_orders` | `get_orders` | Returns references for the verified customer in the agent's company. |
 
 The catalog includes variant and template IDs, variant name, public
@@ -42,6 +42,8 @@ lookup reserves no stock. Odoo calculates the quotation price from the
 customer's pricelist, currency and quantity. The quotation uses the
 customer's language and default invoice and delivery addresses. Delivery
 dates use the customer's time zone, then the company's, and otherwise UTC.
+Order items exclude shipping charges, discounts, down payments and products
+with zero quantity, such as optional ones the customer has not chosen.
 
 With **Oduist Connect Sale** installed, a new quotation is linked to the call
 unless the call already has an order.
