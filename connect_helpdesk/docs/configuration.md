@@ -103,7 +103,9 @@ On the **Connect call** form (**Connect ▸ Calls**):
   no ticket yet, it first tries the ticket the call was started from, then an
   existing open ticket by number; if none is found it opens a new ticket form
   pre-filled with the call's partner and number, and links it to the call on
-  save. After **Unlink** the button always opens a new ticket form.
+  save. After **Unlink** the button always opens a new ticket form. Tickets
+  created from other forms opened from the call, such as the contact, do not
+  take the call.
 - **Helpdesk** notebook page — shows the linked `ticket` and an **Unlink**
   button to detach it. Select a ticket there to link the call again.
   You can link only a ticket you can read, but unlink any.

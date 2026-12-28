@@ -39,6 +39,8 @@ class TestSupportDraft(TransactionCase):
         self.assertEqual(action['context']['default_priority'], '3')
         self.assertNotIn('<img', action['context']['default_description'])
         self.assertNotIn('private note', str(action))
+        action = settings._catalog_local_action('get_ticket', dict(response, description='First\nSecond'))
+        self.assertEqual(action['context']['default_description'], '<p>First<br/>Second</p>')
         self.assertNotIn('default_partner_id', action['context'])
         ticket = tickets.create({'name': 'Test without customer'})
         with self.assertRaises(ValidationError):
