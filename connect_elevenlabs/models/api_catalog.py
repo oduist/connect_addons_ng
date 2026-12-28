@@ -59,6 +59,14 @@ def download(data, media, extension):
     return {'data': base64.b64encode(data).decode('ascii'), 'type': media, 'extension': extension}
 
 
+def audio_type(data):
+    if data[:4] == b'RIFF' and data[8:12] == b'WAVE':
+        return 'audio/wav', 'wav'
+    if data[:3] == b'ID3' or data[:2] in (b'\xff\xfb', b'\xff\xf3', b'\xff\xf2'):
+        return 'audio/mpeg', 'mp3'
+    return MEDIA['application/octet-stream']
+
+
 def next_page(result, spec, query):
     params = spec.get('query_params', {})
     if result.get('has_more') is False:
@@ -91,10 +99,10 @@ def format_result(result, spec, query):
                 mime, extension = ('audio/wav' if fmt == 'wav' else 'application/octet-stream'), fmt
         elif media == 'audio/*':
             # Voice samples keep the format they were uploaded in.
-            if result[:4] == b'RIFF' and result[8:12] == b'WAVE':
-                mime, extension = 'audio/wav', 'wav'
-            elif result[:3] == b'ID3' or result[:2] in (b'\xff\xfb', b'\xff\xf3', b'\xff\xf2'):
-                mime, extension = 'audio/mpeg', 'mp3'
+            mime, extension = audio_type(result)
+        elif media == 'application/zip' and result[:2] != b'PK':
+            # A history download of a single item is the audio file itself.
+            mime, extension = audio_type(result)
         return {'download': download(result, mime, extension)}
     output = {}
     if isinstance(result, dict):
@@ -166,11 +174,14 @@ class Catalog(models.Model):
         area = operations()[operation]['area']
         if area in ('reception', 'reseller', 'training', 'dubbing'):
             settings = self._elevenlabs_settings()
-            workspace = settings.elevenlabs_workspace or digest(settings._elevenlabs_key())
+            key = digest(settings._elevenlabs_key())
             parent = path.get('agent_id') if area == 'reception' else (
                 path.get('project_id') if kind in ('language', 'chapter') else None)
-            scope = [workspace, self.env.company.id, self._catalog_headers(operation), parent]
-            kind = f'{kind}:{digest(scope)}'
+            scope = [self.env.company.id, self._catalog_headers(operation), parent]
+            current, early = (f'{kind}:{digest([workspace, *scope])}'
+                              for workspace in (settings.elevenlabs_workspace or key, key))
+            # Receipts issued before the first connection test are bound to the key.
+            kind = early if not changes.get('add') and self._elevenlabs_owned(early, uid) else current
         return self._elevenlabs_owned(kind, uid, **changes)
 
     def _catalog_local_action(self, operation, result):
@@ -239,7 +250,7 @@ class Catalog(models.Model):
                     url = urlsplit(endpoint)
                 except ValueError:
                     raise ValidationError('Enter an HTTPS MCP endpoint.') from None
-                if url.scheme != 'https' or not url.hostname or url.username or url.query or url.fragment:
+                if url.scheme != 'https' or not url.hostname or url.username is not None or url.query or url.fragment:
                     raise ValidationError('Use an HTTPS MCP endpoint without inline credentials.')
             elif not isinstance(endpoint, dict) or not endpoint.get('secret_id'):
                 raise ValidationError('Use an HTTPS URL or a secret reference.')

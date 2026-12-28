@@ -23,6 +23,15 @@ REPLACED_MAPS = {
     'procedures': ('procedures',),
 }
 
+# Settings that ElevenLabs switches on unless they are disabled explicitly.
+DEFAULT_ON = {
+    'background_voice_detection', 'bursting_enabled', 'crossfade_loop', 'enable_parallel_tool_calls',
+    'enable_phoneme_tags', 'ignore_default_personality', 'markdown_link_allow_http', 'markdown_link_include_www',
+    'mic_muting_enabled', 'mobile_fullscreen', 'record_voice', 'shareable_page_show_terms', 'show_conversation_id',
+    'show_resize_button', 'strip_audio_tags', 'supports_text_only', 'text_input_enabled', 'transcript_enabled',
+    'transcript_speech_sync_enabled',
+}
+
 
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'),
@@ -234,14 +243,15 @@ def compare(baseline, local, remote):
             if isinstance(_get(local, path), dict) and changed and not isinstance(live, dict):
                 conflicts.append(label)
             continue
-        if path not in current:
+        # A language preset inherits a setting it leaves out. It is sent whole, without nulls.
+        if path not in current and path[:2] != REPLACED_MAPS['language_presets']:
             if (path[:2] == ('conversation_config', 'tts') and _get(local, path[:2]) is None
                     and _get(local, ('conversation_config', 'conversation', 'text_only'))):
                 # A text-only draft without a voice has no synthesis settings to manage.
                 continue
             # The API resets these fields with a value. They do not accept null.
             if isinstance(old, bool):
-                desired = False
+                desired = path[-1] in DEFAULT_ON or path[-2:] == ('file_input', 'enabled')
             elif path[-1] == 'backup_llm_config':
                 desired = {'preference': 'default'}
             elif isinstance(old, list) and not path[-1].endswith('_events'):

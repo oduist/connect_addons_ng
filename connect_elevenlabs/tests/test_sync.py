@@ -434,6 +434,25 @@ class TestAgentSync(TransactionCase):
             'conversation_config': {'agent': {'prompt': {'backup_llm_config': {'preference': 'default'}}}},
             'platform_settings': {'overrides': {'webhook': False}}})
 
+    def test_removed_switch_returns_to_the_provider_default(self):
+        def privacy(**values):
+            return {'platform_settings': {'privacy': values}}
+        for before, expected in ((privacy(record_voice=True), {}),
+                                 (privacy(record_voice=False), privacy(record_voice=True)),
+                                 (privacy(delete_audio=True), privacy(delete_audio=False))):
+            patch_, _report, conflicts = compare(snapshot(before, before), privacy(), before)
+            self.assertEqual((patch_, conflicts), (expected, []))
+
+    def test_setting_removed_from_a_language_preset_is_inherited_again(self):
+        def presets(**overrides):
+            return {'conversation_config': {'language_presets': {'fr': {
+                'overrides': {'agent': {'first_message': 'Bonjour'}, **overrides}}}}}
+        after = presets(conversation={})
+        for value in (True, False, ['value']):
+            before = presets(conversation={'setting': value})
+            patch_, _report, conflicts = compare(snapshot(before, before), after, before)
+            self.assertEqual((patch_, conflicts), (after, []))
+
     def test_clearing_the_voice_of_a_speaking_agent_is_rejected(self):
         agent = self._import()
         agent.voice = False
@@ -484,6 +503,18 @@ class TestAgentSync(TransactionCase):
         self.assertEqual(self.writes, [{'conversation_config': {'agent': {'first_message': 'Bonjour'}}}])
         agent.with_context(lang='en_US').first_message = 'Hello'
         self.assertEqual(agent.first_message, 'Hello')
+
+    def test_translation_dialog_keeps_the_edited_main_greeting(self):
+        self.env['res.lang']._activate_lang('fr_FR')
+        agent = self._import()
+        agent.update_field_translations('first_message', {'fr_FR': 'Ancien'})
+        french = agent.with_context(lang='fr_FR')
+        french.update_field_translations('first_message', {'en_US': 'Main'})
+        self.assertEqual(agent.with_context(lang='en_US').first_message, 'Main')
+        french.update_field_translations('first_message', {'en_US': 'Main 2', 'fr_FR': 'Nouveau'})
+        self.assertEqual(agent.with_context(lang='en_US').first_message, 'Main 2')
+        french.update_field_translations('first_message', {'fr_FR': 'Bonjour'})
+        self.assertEqual(agent.with_context(lang='en_US').first_message, 'Bonjour')
 
     def test_presets_use_provider_language_codes(self):
         norwegian = self.env['res.lang']._activate_lang('nb_NO')
