@@ -81,7 +81,12 @@ size (`client_max_body_size` in nginx, 1 MB by default), raise the limit for
    DID and the outbound side with the first caller ID.
 2. **Numbers** — add each DID, pick the trunk, and route it to a **User**,
    an **AI Agent** or a **Room**. Odoo creates the matching LiveKit
-   dispatch rule.
+   dispatch rule. The carrier must send the called number with the leading
+   `+`, exactly as you enter it here. LiveKit silently drops calls to the same
+   number without the `+`. In a **Room**, LiveKit tells phone participants
+   apart only by their caller ID. A second caller with the same number
+   disconnects the first one, and so do two callers with hidden numbers.
+   Colleagues who call from one office number should use the meeting link.
 3. **Configuration > Outgoing CallerIDs** — add the numbers the carrier
    lets you present; mark one **Default**.
 4. Open each user in **Connect > Users**. Enable the web phone on the
