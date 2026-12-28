@@ -15,6 +15,7 @@ from odoo.addons.connect.compat import check_access
 from odoo.addons.connect.models.settings import debug
 from .settings import (
     MAX_EXTEN_LEN,
+    debug_json,
     format_connect_response,
     lock_vonage_event,
     lock_vonage_webhook,
@@ -107,7 +108,7 @@ class ConnectMessage(models.Model):
                 [('message_sid', '=', message_uuid)], limit=1):
             return True
         # Let errors through: Vonage sends the webhook again after a failure.
-        debug(self, 'Receive message: %s' % json.dumps(params, indent=2))
+        debug(self, 'Receive message: %s' % debug_json(params))
         values = self.get_vonage_message_values(params)
         from_number = values['from_number']
         to_number = values['to_number']
@@ -290,7 +291,12 @@ class ConnectMessage(models.Model):
             logger.exception('Vonage message send error:')
             raise ValidationError(format_connect_response(e))
         lock_vonage_event(self.env.cr, response.message_uuid)
-        partner = self.env['res.partner'].get_partner_by_number(recipient)
+        Partner = self.env['res.partner']
+        found = Partner._find_partners_by_number(recipient)
+        # Several contacts can share the number. Keep the one written to.
+        partner = (found.filtered(
+            lambda rec: res_model == 'res.partner' and rec.id == res_id)
+            or Partner._select_partner_by_number(found, recipient))
         message_data = {
             'message_type': 'sms',
             'message_sid': response.message_uuid,

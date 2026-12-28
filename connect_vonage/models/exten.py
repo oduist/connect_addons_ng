@@ -15,7 +15,10 @@ class Exten(models.Model):
     _description = 'Vonage Extension'
     _order = 'number'
 
-    name = fields.Char(compute='_get_name', copy=False)
+    # Employees may open a call flow that points at a colleague, but may not
+    # read the colleague's connect.user.
+    name = fields.Char(
+        compute='_get_name', compute_sudo=True, search='_search_name', copy=False)
     number = fields.Char('Extension Number', required=True, copy=False)
     model = fields.Char('AppModel')
     model_friendly = fields.Char('Model', compute='_get_model_friendly', store=True, copy=False)
@@ -53,6 +56,21 @@ class Exten(models.Model):
         field_name = self._dst_exten_field(dst)
         if field_name:
             dst[field_name] = exten
+
+    @api.model
+    def _search_name(self, operator, value):
+        # The search box and the extension selector use this field. It shows
+        # the number and the destination, so match both.
+        negative = operator == '!=' or operator.startswith('not ')
+        if negative:
+            operator = '=' if operator == '!=' else operator[4:]
+        domain = [('number', operator, value)]
+        for model in self._fields['dst'].get_values(self.env):
+            found = self.env[model].sudo().with_context(active_test=False).search(
+                [('name', operator, value)])
+            domain = ['|'] + domain + [
+                '&', ('model', '=', model), ('res_id', 'in', found.ids)]
+        return ['!'] + domain if negative else domain
 
     @api.depends('number', 'dst')
     def _get_name(self):
