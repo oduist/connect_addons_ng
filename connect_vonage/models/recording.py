@@ -146,6 +146,10 @@ class Recording(models.Model):
         ], order='vonage_download_attempts, id', limit=limit)
         for rec in pending:
             rec.vonage_download_attempts += 1
+            # A file that exceeds a worker limit rolls back this transaction.
+            # Keep the attempt, or the same file is first in every run.
+            if not config['test_enable']:
+                self.env.cr.commit()
             try:
                 rec._download_vonage_recording()
             except Exception:

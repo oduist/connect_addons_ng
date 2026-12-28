@@ -135,7 +135,12 @@ class TestVonageMessage(VonageTestCommon):
             message_type='image', text=False,
             image={'url': 'https://api.example.com/img.jpg',
                    'caption': 'Look at this'})
-        self.env['connect.message'].receive_vonage(params)
+        Partner = type(self.env['res.partner'])
+        with patch.object(Partner, 'message_post', autospec=True,
+                          side_effect=Partner.message_post) as post:
+            self.env['connect.message'].receive_vonage(params)
+        # Emails to followers are built from the posted body.
+        self.assertIn('https://api.example.com/img.jpg', post.call_args.kwargs['body'])
         message = self.env['connect.message'].search(
             [('message_sid', '=', 'msg-in-2')])
         self.assertEqual(message.message_type, 'WhatsApp')
