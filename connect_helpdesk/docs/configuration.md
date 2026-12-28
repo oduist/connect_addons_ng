@@ -10,7 +10,8 @@ only).
 When a call ends, the module can create a helpdesk ticket for it. Auto-creation
 runs in `register_call()` — i.e. **after the call fully ends** — so the
 answered/missed classification is reliable. The rules are evaluated per
-direction; a call that already has a ticket is skipped.
+direction; a call that already has a ticket, or whose ticket somebody unlinked,
+is skipped.
 
 ### Incoming calls
 
@@ -71,13 +72,14 @@ Independently of auto-creation, when a call starts the module tries to attach an
   `partner_phone`. Local numbers use the country of the customer, then of the
   ticket company. With `disable_phone_format` on, only punctuation and leading
   zeros are removed.
+- After somebody unlinks a ticket, later events of that call do not link one again.
 - A caller ID without a number, such as `anonymous`, matches no ticket.
 - Only **active** tickets in a **non-folded** stage (or no stage) are
   considered. If several match, the most recent (highest id) is used and a
   warning is logged.
 
-Numbers shorter than the minimum extension length are ignored, so internal
-extensions are not matched to tickets.
+Numbers of up to four digits are ignored, so internal extensions are not
+matched to tickets.
 
 ## Call summaries to the ticket
 
@@ -94,9 +96,10 @@ On the **Connect call** form (**Connect ▸ Calls**):
 - **Ticket** button — creates or opens the ticket for this call. If the call has
   no ticket yet, it first tries to match an existing open ticket by number; if
   none is found it opens a new ticket form pre-filled with the call's partner
-  and number, and links it to the call on save.
+  and number, and links it to the call on save. After **Unlink** the button
+  always opens a new ticket form.
 - **Helpdesk** notebook page — shows the linked `ticket` and an **Unlink**
-  button to detach it.
+  button to detach it. Select a ticket there to link the call again.
 - The call list gains a **Ticket** column (shown by default).
 
 On the **Helpdesk ticket** form the module adds a **Calls** stat button that

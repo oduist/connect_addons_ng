@@ -11,7 +11,8 @@ logger = logging.getLogger(__name__)
 class Ticket(models.Model):
     _inherit = 'helpdesk.ticket'
 
-    connect_calls = fields.One2many('connect.call', 'ticket')
+    # Helpdesk users without a Connect role must still be able to read whole tickets.
+    connect_calls = fields.One2many('connect.call', 'ticket', groups='connect.group_user')
     connect_calls_count = fields.Integer(
         compute='_get_connect_calls_count', string='Calls',
     )
@@ -51,8 +52,8 @@ class Ticket(models.Model):
         if self.env.context.get('connect_call_id') and recs:
             call = self.env['connect.call'].browse(
                 self.env.context['connect_call_id'],
-            )
-            if not call.ticket:
+            ).exists()
+            if call and not call.ticket:
                 call.ticket = recs[0]
         return recs
 
@@ -87,8 +88,8 @@ class Ticket(models.Model):
         found = self.search(domain, order='id desc')
         if len(found) > 1:
             logger.warning(
-                '[CONNECT_HELPDESK] MULTIPLE OPEN TICKETS FOUND BY NUMBER %s, '
-                'SELECTING THE 1ST', number,
+                '[CONNECT_HELPDESK] MULTIPLE OPEN TICKETS FOUND BY NUMBER: %s, '
+                'SELECTING THE 1ST', found.ids,
             )
         debug(self, 'Number {} belongs to tickets: {}'.format(
             number, found.mapped('id'),
