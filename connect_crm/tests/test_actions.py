@@ -72,6 +72,16 @@ class TestCallActions(ConnectCrmTestCommon):
         self.assertEqual(action['res_id'], lead.id)
         self.assertEqual(action['context'], {})
 
+    def test_only_the_lead_button_links_a_new_lead(self):
+        """Contacts opened from a call pass connect_call_id to their opportunities."""
+        source = self.Source.create({'name': 'Call campaign', 'phone': '+380440000056'})
+        call = self._create_call(caller='+380671919195', source=source.id)
+        other = self.Lead.with_context(connect_call_id=call.id).create({'name': 'Other deal'})
+        self.assertFalse(call.lead)
+        self.assertFalse(other.source_id)
+        lead = self.Lead.with_context(**call.create_lead_button()['context']).create({'name': 'This call'})
+        self.assertEqual(call.lead, lead)
+
     def test_lead_is_saved_after_its_call_was_deleted(self):
         call = self._create_call(caller='+380671919194')
         context = call.create_lead_button()['context']
