@@ -351,25 +351,45 @@ class Settings(models.Model):
             self.env.registry.clear_cache()
         else:
             self.clear_caches()
-        return super(Settings, self).create(vals_list)
+        vals_list = [self._drop_masked_secrets(vals) for vals in vals_list]
+        records = super(Settings, self).create(vals_list)
+        for record, vals in zip(records, vals_list):
+            record._store_protected_fields(vals)
+        return records
+
+    @api.model
+    def _drop_masked_secrets(self, vals):
+        """Copy vals without placeholders, which must never replace a secret."""
+        return {
+            name: value for name, value in vals.items()
+            if not (name in PROTECTED_FIELDS and value and not value.strip("*"))
+        }
+
+    def _store_protected_fields(self, vals):
+        """Move submitted secrets to their real fields and mask the display.
+
+        An emptied display field removes the stored secret.
+        """
+        changed_fields = {}
+        for field_name in PROTECTED_FIELDS:
+            if field_name in vals:
+                value = vals[field_name] or False
+                changed_fields[field_name.replace("display_", "", 1)] = value
+                changed_fields[field_name] = "*" * len(value) if value else False
+        if changed_fields:
+            # The caller was authorized on the display fields. Only the
+            # matching secrets need elevated access.
+            self.with_context(skip_protected_fields=True).sudo().write(changed_fields)
 
     def write(self, vals):
         if self.env.context.get("skip_protected_fields"):
             return super(Settings, self).write(vals)
+        vals = self._drop_masked_secrets(vals)
         if vals.get("display_openai_api_key") and not self.sudo().openai_api_key:
-            vals.update({"transcript_calls": True})
+            # The first key turns transcription on unless the same save says otherwise.
+            vals.setdefault("transcript_calls", True)
         res = super(Settings, self).write(vals)
-        changed_fields = {}
-        for field_name in PROTECTED_FIELDS:
-            if vals.get(field_name):
-                changed_fields.update(
-                    {
-                        field_name.replace("display_", ""): vals.get(field_name),
-                        field_name: "*" * len(vals.get(field_name)),
-                    }
-                )
-        if changed_fields:
-            self.with_context(skip_protected_fields=True).sudo().write(changed_fields)
+        self._store_protected_fields(vals)
         if release.version_info[0] >= 17:
             self.env.registry.clear_cache()
         else:
@@ -395,11 +415,14 @@ class Settings(models.Model):
 
     def check_api_url(self):
         message = None
-        if re.match(r"^http://", self.get_param("api_url")):
+        api_url = self.get_param("api_url") or ""
+        if not api_url:
+            message = "API URL is not set! Set the connect.api_url system parameter first!"
+        if re.match(r"^http://", api_url):
             message = "Invalid api url! Please use HTTPS instead of HTTP to ensure a secure connection!"
         if re.match(
             r"(http|https)://(localhost|127\.0\.0\.\d)(:\d+)?",
-            self.get_param("api_url"),
+            api_url,
         ):
             message = "Invalid api url! Localhost is not allowed! Please use a valid and secure domain!"
         if message:
@@ -413,7 +436,9 @@ class Settings(models.Model):
 
     @api.onchange("transcript_calls")
     def _require_openai_key(self):
-        if not self.sudo().get_param("openai_api_key"):
+        if not self.transcript_calls or self.transcript_provider != "openai":
+            return
+        if not (self.display_openai_api_key or self.sudo().get_param("openai_api_key")):
             raise ValidationError("You must set OpenAI key first!")
 
     def action_open_system_parameters(self):

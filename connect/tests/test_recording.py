@@ -1,8 +1,9 @@
 from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
 
-from odoo.tests import tagged
+from odoo.tests import new_test_user, tagged
 from odoo.exceptions import ValidationError
+from odoo.tools import mute_logger
 
 from .common import ConnectTestCommon
 
@@ -355,6 +356,76 @@ class TestRecording(ConnectTestCommon):
                 })
                 self.assertTrue(rec.id)
                 self.assertTrue(rec.transcription_pending)
+
+    def test_cron_continues_after_an_aborted_transaction(self):
+        """A database error on one recording must not block the queue."""
+        Recording = self.env['connect.recording']
+        Recording.search([('transcription_pending', '=', True)]).transcription_pending = False
+        recs = Recording.with_context(skip_transcription=True).create([
+            {'media_url': 'https://example.com/one.mp3', 'transcription_pending': True},
+            {'media_url': 'https://example.com/two.mp3', 'transcription_pending': True},
+        ])
+        savepoint = self.env.cr.savepoint()
+        self.addCleanup(savepoint.close, rollback=False)
+        seen = []
+
+        def transcribe(rec, fail_silently=False):
+            seen.append(rec.id)
+            if rec == recs[0]:
+                rec.env.cr.execute('SELECT 1 / 0')
+
+        with patch(
+            'odoo.addons.connect.models.recording.Recording.get_transcript',
+            autospec=True, side_effect=transcribe,
+        ), patch.object(self.env.cr, 'commit'), patch.object(
+            self.env.cr, 'rollback', side_effect=savepoint.rollback,
+        ) as rollback, mute_logger(
+            'odoo.addons.connect.models.recording', 'odoo.sql_db',
+        ):
+            Recording._cron_transcribe_recordings()
+
+        rollback.assert_called_once_with()
+        self.assertEqual(seen, recs.ids)
+        self.assertFalse(any(recs.mapped('transcription_pending')))
+
+    def test_cron_keeps_results_written_before_an_error(self):
+        """A failed audio cleanup must not discard a paid transcript."""
+        Recording = self.env['connect.recording']
+        Recording.search([('transcription_pending', '=', True)]).transcription_pending = False
+        rec = Recording.with_context(skip_transcription=True).create({
+            'media_url': 'https://example.com/kept.mp3', 'transcription_pending': True})
+
+        def transcribe(rec, fail_silently=False):
+            rec.transcript = 'Paid transcript'
+            raise ValidationError('Cleanup failed')
+
+        with patch(
+            'odoo.addons.connect.models.recording.Recording.get_transcript',
+            autospec=True, side_effect=transcribe,
+        ), patch.object(self.env.cr, 'commit') as commit, patch.object(
+            self.env.cr, 'rollback',
+        ) as rollback, mute_logger('odoo.addons.connect.models.recording'):
+            Recording._cron_transcribe_recordings()
+
+        rollback.assert_not_called()
+        commit.assert_called_once_with()
+        self.assertEqual(rec.transcript, 'Paid transcript')
+        self.assertFalse(rec.transcription_pending)
+
+    def test_languages_without_spaces_are_summarizable(self):
+        check = self.env['connect.recording']._is_summarizable
+        self.assertTrue(check('00:00:00 ' + '\u6211\u60f3\u8be2\u95ee\u8ba2\u5355' * 3))
+        self.assertFalse(check('00:00:00 \u4f60\u597d'))
+
+    def test_users_when_the_call_is_not_readable(self):
+        """An inaccessible call must not break the recording list."""
+        user = new_test_user(
+            self.env, login='recording_only', groups='base.group_user,connect.group_user')
+        self.recording.called_user = user
+        recording = self.recording.with_user(user)
+        recording.invalidate_recordset()
+        self.assertFalse(self.call.with_user(user).has_access('read'))
+        self.assertEqual(recording.users, user)
 
     def test_cron_skips_already_transcribed_pending_recording(self):
         """The cron clears stale work without retranscribing it."""

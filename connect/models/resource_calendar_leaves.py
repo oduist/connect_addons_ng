@@ -15,9 +15,13 @@ class ResourceCalendarLeaves(models.Model):
         Schedules only consider global leaves (global_leave_ids, i.e.
         resource_id=False), so resource-specific leaves (e.g. employee
         time off from hr_holidays) never change any schedule and must not
-        trigger a slot rebuild.
+        trigger a slot rebuild. A global leave without a calendar applies to
+        every calendar.
         """
-        return self.filtered(lambda l: not l.resource_id).calendar_id
+        leaves = self.filtered(lambda l: not l.resource_id)
+        if any(not leave.calendar_id for leave in leaves):
+            return self.env['connect.schedule'].sudo().search([]).calendar_id
+        return leaves.calendar_id
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -37,4 +41,42 @@ class ResourceCalendarLeaves(models.Model):
         calendars = self._schedule_affected_calendars()
         res = super().unlink()
         self.env['connect.schedule'].sudo().regenerate_slots_for_calendars(calendars)
+        return res
+
+
+class ResourceCalendar(models.Model):
+    _inherit = 'resource.calendar'
+
+    def write(self, vals):
+        # Rebuild once per save instead of once per edited attendance line.
+        res = super(ResourceCalendar, self.with_context(
+            connect_skip_attendance_slots=True)).write(vals)
+        if set(vals) - {'name'}:
+            self.env['connect.schedule'].sudo().regenerate_slots_for_calendars(self)
+        return res
+
+
+class ResourceCalendarAttendance(models.Model):
+    _inherit = 'resource.calendar.attendance'
+
+    def _connect_regenerate_slots(self, calendars):
+        if not self.env.context.get('connect_skip_attendance_slots'):
+            self.env['connect.schedule'].sudo().regenerate_slots_for_calendars(calendars)
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        records = super().create(vals_list)
+        records._connect_regenerate_slots(records.calendar_id)
+        return records
+
+    def write(self, vals):
+        calendars_before = self.calendar_id
+        res = super().write(vals)
+        self._connect_regenerate_slots(calendars_before | self.calendar_id)
+        return res
+
+    def unlink(self):
+        calendars = self.calendar_id
+        res = super().unlink()
+        self._connect_regenerate_slots(calendars)
         return res

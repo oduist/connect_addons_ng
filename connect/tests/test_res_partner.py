@@ -1,4 +1,5 @@
-from odoo.tests import tagged
+from odoo.exceptions import UserError
+from odoo.tests import new_test_user, tagged
 
 from .common import ConnectTestCommon
 
@@ -91,6 +92,55 @@ class TestResPartner(ConnectTestCommon):
         })
         call.invalidate_recordset()
         self.assertEqual(call.partner.id, partner.id)
+
+    def test_create_partner_does_not_link_a_hidden_call(self):
+        user = new_test_user(
+            self.env, login='contact_creator',
+            groups='base.group_user,base.group_partner_manager,connect.group_user')
+        call = self._create_call()
+        self.env['res.partner'].with_user(user).with_context(
+            connect_call_id=call.id).create({'name': 'Unrelated'})
+        self.assertFalse(call.partner)
+
+    def test_create_partner_keeps_an_assigned_contact(self):
+        call = self._create_call(partner=self.partner.id)
+        partners = self.env['res.partner'].with_context(connect_call_id=call.id)
+        partners.create({'name': 'Delivery address'})
+        self.assertEqual(call.partner, self.partner)
+        call.partner = False
+        company = partners.create({'name': 'New company', 'is_company': True})
+        self.assertEqual(call.partner, company)
+        contact = partners.create({'name': 'New contact', 'parent_id': company.id})
+        self.assertEqual(call.partner, contact)
+
+    def test_connect_user_when_users_share_a_contact(self):
+        first = self._create_connect_user('shared_one')
+        second = self._create_connect_user('shared_two')
+        second.user.partner_id = first.user.partner_id
+        self.assertIn(first.user.partner_id.connect_user, first | second)
+
+    def test_messages_from_an_ambiguous_number_reuse_one_contact(self):
+        partners = self.env['res.partner']
+        number = '+15550007777'
+        for name in ('One', 'Two'):
+            company = partners.create({'name': name, 'is_company': True})
+            partners.create({'name': name + ' contact', 'parent_id': company.id, 'phone': number})
+        message = self.env['connect.message'].create({
+            'from_number': number, 'to_number': '+15551111111', 'status': 'received'})
+        created = partners.create_record_from_message(message)
+        self.assertFalse(created.parent_id)
+        self.assertEqual(partners.create_record_from_message(message), created)
+
+    def test_normalize_phone_keeps_text_and_empty_values(self):
+        for value in ('', 'anonymous', 'n/a'):
+            with self.subTest(value=value):
+                self.assertEqual(self.env['res.partner']._normalize_phone(value), value)
+
+    def test_phone_format_keeps_native_options(self):
+        self.partner.phone = '+41313808316'
+        self.assertEqual(self.partner._phone_format('phone'), '+41313808316')
+        with self.assertRaises(UserError):
+            self.partner._phone_format(number='invalid', raise_exception=True)
 
     def test_create_record_from_message(self):
         """Test create_record_from_message creates new partner."""
