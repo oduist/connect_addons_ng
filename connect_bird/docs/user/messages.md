@@ -14,7 +14,7 @@ channel and uses Bird even when you normally send with another provider.
    enter `{"1": "Sam"}`. Required values cannot stay empty.
 4. Check the template preview and click **Send**.
 
-You need permission to post to the contact. For a single free-form SMS,
+You need the Connect User role and permission to post to the contact. For a single free-form SMS,
 use Odoo's SMS composer with Bird as your messaging provider. **From**
 lists only Bird numbers that support SMS. Reopen the draft after changing
 provider and check the recipient and sender before sending. If your Bird
