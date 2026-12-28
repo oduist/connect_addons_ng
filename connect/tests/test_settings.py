@@ -1,3 +1,4 @@
+from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
 from .common import ConnectTestCommon
@@ -86,6 +87,42 @@ class TestSettings(ConnectTestCommon):
         self.settings.write({'display_openai_api_key': 'sk-test-123'})
         self.assertEqual(self.settings.openai_api_key, 'sk-test-123')
         self.assertEqual(self.settings.display_openai_api_key, '***********')
+
+    def test_clearing_display_removes_secret(self):
+        self.settings.write({'display_openai_api_key': 'sk-test-123'})
+        self.settings.write({'display_openai_api_key': False})
+        self.assertFalse(self.settings.openai_api_key)
+        self.assertFalse(self.settings.display_openai_api_key)
+
+    def test_placeholder_does_not_replace_secret(self):
+        self.settings.write({'display_openai_api_key': 'sk-test-123'})
+        self.settings.write({'display_openai_api_key': '***********'})
+        self.assertEqual(self.settings.openai_api_key, 'sk-test-123')
+
+    def test_create_masks_secret(self):
+        record = self.env['connect.settings'].create({'display_openai_api_key': 'sk-new'})
+        self.assertEqual(record.openai_api_key, 'sk-new')
+        self.assertEqual(record.display_openai_api_key, '******')
+
+    def test_first_key_keeps_explicit_transcription_choice(self):
+        self.settings.write({'openai_api_key': False, 'transcript_calls': False})
+        vals = {'display_openai_api_key': 'sk-test-123', 'transcript_calls': False}
+        self.settings.write(vals)
+        self.assertFalse(self.settings.transcript_calls)
+
+    def test_transcription_toggle_requires_key_only_when_enabled(self):
+        self.settings.write({'openai_api_key': False, 'display_openai_api_key': False})
+        self.settings.transcript_provider = 'openai'
+        self.settings.transcript_calls = False
+        self.settings._require_openai_key()
+        self.settings.transcript_calls = True
+        with self.assertRaises(ValidationError):
+            self.settings._require_openai_key()
+
+    def test_check_api_url_missing(self):
+        self.env['ir.config_parameter'].sudo().set_param('connect.api_url', False)
+        self.settings.invalidate_recordset(['api_url'])
+        self.assertIn('not set', self.settings.check_api_url())
 
     def test_connect_notify(self):
         """Test connect_notify sends bus notification."""
