@@ -12,7 +12,7 @@ from odoo.exceptions import ValidationError
 
 from ..api.changes import digest
 from ..api.client import MAX_BYTES
-from .settings import ADMIN
+from .settings import ADMIN, scheduled
 
 
 class ElevenlabsFile(models.Model):
@@ -116,10 +116,10 @@ class ElevenlabsFile(models.Model):
                 rec.write({'state': 'failed', 'problem': str(exc)})
                 continue
             rec.write({'state': 'sending', 'submitted': fields.Datetime.now()})
-            if self.env.context.get('cron_id'):
+            if scheduled(self.env):
                 self.env.cr.commit()
             rec._synthesize(settings, options)
-            if self.env.context.get('cron_id'):
+            if scheduled(self.env):
                 if release.version_info[0] >= 19:
                     if not self.env['ir.cron']._commit_progress(1):
                         break

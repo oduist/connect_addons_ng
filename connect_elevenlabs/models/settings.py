@@ -25,6 +25,11 @@ def notice(message, level='success'):
     }}
 
 
+def scheduled(env):
+    """Tell whether a scheduled action owns the transaction. Odoo 16 passes lastcall but no cron_id."""
+    return 'lastcall' in env.context
+
+
 class ElevenLabsSettings(models.Model):
     _inherit = 'connect.settings'
 

@@ -67,6 +67,17 @@ class TestOutbound(TransactionCase):
         with self.assertRaises(ValidationError):
             self.campaign.action_reconcile()
 
+    def test_scheduled_action_commits_the_claim_before_submission(self):
+        self.campaign.action_preview()
+        self.campaign.action_queue()
+        self.client.request.side_effect = ProviderError('get_phone_number_route', 503)
+        # Odoo 16 runs scheduled actions with lastcall in the context.
+        with patch.object(type(self.env.cr), 'commit') as commit:
+            commit.side_effect = lambda: self.assertEqual(
+                self.campaign.state, 'failed' if self.client.request.called else 'sending')
+            self.campaign.with_context(lastcall=False)._cron_dispatch(limit=1)
+        self.assertEqual(commit.call_count, 2)
+
     def test_failed_reconciliation_stays_unknown(self):
         self.campaign.action_preview()
         self.campaign.action_queue()

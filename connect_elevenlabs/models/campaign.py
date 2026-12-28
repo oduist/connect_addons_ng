@@ -12,7 +12,7 @@ from odoo.exceptions import ValidationError
 from ..api.changes import digest, parse_object
 from ..api.client import ProviderError, prepare
 from .conversation import display
-from .settings import ADMIN, notice
+from .settings import ADMIN, notice, scheduled
 
 CHANNELS = [('phone', 'Phone'), ('wa_voice', 'WhatsApp call'), ('wa_message', 'WhatsApp message')]
 DRAFT_FIELDS = {'name', 'agent', 'partner_ids', 'sender_id', 'mode', 'channel', 'provider',
@@ -380,13 +380,13 @@ class Campaign(models.Model):
             rec.write({'state': 'sending', 'sent_at': now})
             # A worker crash after submission must leave a durable claim.
             # Only the scheduled job owns the transaction boundary.
-            if self.env.context.get('cron_id'):
+            if scheduled(self.env):
                 if release.version_info[0] >= 19:
                     self.env['ir.cron']._commit_progress()
                 else:
                     self.env.cr.commit()
             rec._dispatch(repeated=repeated)
-            if self.env.context.get('cron_id'):
+            if scheduled(self.env):
                 if release.version_info[0] >= 19:
                     if not self.env['ir.cron']._commit_progress(1):
                         break

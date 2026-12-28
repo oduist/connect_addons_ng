@@ -8,7 +8,7 @@ from odoo import api, fields, models, release
 from odoo.exceptions import ValidationError
 from odoo.tools import plaintext2html
 
-from .settings import ADMIN
+from .settings import ADMIN, scheduled
 
 # Only calls made from our cron override carry this in-process marker.
 _CRON = object()
@@ -172,7 +172,7 @@ class Recording(models.Model):
                     'elevenlabs_stt_used': options['model_id'], 'transcription_pending': False,
                 })
                 # A crash while the request is in flight must leave a durable claim.
-                if self.env.context.get('_elevenlabs_worker') is _CRON and self.env.context.get('cron_id'):
+                if self.env.context.get('_elevenlabs_worker') is _CRON and scheduled(self.env):
                     self.env.cr.commit()
                 submitted = True
                 response = client.speech_to_text.convert(

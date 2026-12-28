@@ -148,7 +148,10 @@ class TestHistory(HttpCase):
     def test_deliveries_are_claimed_one_at_a_time(self):
         for number in range(3):
             self.events._accept({'data': dict(self.detail, conversation_id='conv_%s' % number)})
-        self.events._cron_process(limit=2)
+        with patch.object(type(self.env.cr), 'commit') as commit:
+            # Odoo 16 runs scheduled actions with lastcall in the context.
+            self.events.with_context(lastcall=False)._cron_process(limit=2)
+        self.assertEqual(commit.call_count, 2)
         events = self.events.search([('conversation_uid', 'like', 'conv_')], order='id')
         self.assertEqual(events.mapped('state'), ['done', 'done', 'pending'])
 

@@ -11,6 +11,7 @@ from odoo.exceptions import AccessError, ValidationError
 from ..api.changes import digest
 from ..api.client import ProviderError
 from ..api.history import history_payload
+from .settings import scheduled
 
 EVENTS = {
     'post_call_transcription': 'Transcript',
@@ -202,7 +203,7 @@ class Delivery(models.Model):
             if not row:
                 break
             self.sudo().browse(row[0])._try_process()
-            if self.env.context.get('cron_id'):
+            if scheduled(self.env):
                 if release.version_info[0] >= 19:
                     if not self.env['ir.cron']._commit_progress(1):
                         break
