@@ -172,7 +172,7 @@
                                               t-on-input="(ev) => this.change(field.key, ev.target.value)" spellcheck="false"/>
                                     <input t-else="" t-att-type="field.secret ? 'password' : 'text'" t-att-id="field.key"
                                            t-att-value="state.values[field.key] || ''" t-att-placeholder="field.example"
-                                           class="form-control" t-att-readonly="field.const !== undefined"
+                                           class="form-control" t-att-readonly="field.preset"
                                            autocomplete="off" t-on-input="(ev) => this.change(field.key, ev.target.value)"/>
                                 </div>
                             </section>

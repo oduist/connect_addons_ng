@@ -25,7 +25,7 @@
                         <field name="test_ids_text" string="Test IDs"/>
                         <field name="state"/>
                         <field name="cost"/>
-                        <field name="details" class="font-monospace"/>
+                        <field name="details" class="text-monospace"/>
                     </group>
                 </sheet>
             </form>
@@ -90,9 +90,9 @@
                         </group>
                     </group>
                     <group>
-                        <field name="release_review" class="font-monospace"/>
+                        <field name="release_review" class="text-monospace"/>
                         <button name="action_branches" type="object" string="Load branches and versions"/>
-                        <field name="branch_inventory" class="font-monospace"/>
+                        <field name="branch_inventory" class="text-monospace"/>
                     </group>
                 </page>
             </page>

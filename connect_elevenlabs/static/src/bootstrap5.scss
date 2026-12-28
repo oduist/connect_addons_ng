@@ -1,0 +1,44 @@
+// Odoo 15 ships Bootstrap 4. These are the Bootstrap 5 names used by our
+// templates, so that they stay the same on every series.
+.o_el_catalog, .o_el_session {
+    @each $name, $size in (2: .5rem, 3: 1rem) {
+        .gap-#{$name} { gap: $size !important; }
+    }
+    .ms-1 { margin-left: .25rem !important; }
+    .ms-auto { margin-left: auto !important; }
+    .me-auto { margin-right: auto !important; }
+    .d-grid { display: grid !important; }
+    .text-start { text-align: left !important; }
+    .fw-semibold { font-weight: 600 !important; }
+    .fw-bold { font-weight: 700 !important; }
+    .fs-4 { font-size: 1.3rem !important; }
+    .font-monospace { font-family: monospace; }
+    .form-label { margin-bottom: .5rem; }
+    .form-select {
+        display: block;
+        width: 100%;
+        padding: .35rem .5rem;
+        border: 1px solid #ced4da;
+        border-radius: .25rem;
+        background-color: #fff;
+        color: inherit;
+    }
+    // The secondary color of Odoo 15 is white, so an outlined button would be invisible.
+    .btn-outline-secondary {
+        color: #495057;
+        border-color: #adb5bd;
+        &:hover { color: #212529; background-color: #e9ecef; }
+    }
+}
+.o_el_session .form-check-input {
+    position: static;
+    margin-left: 0;
+}
+.o_el_buttons { gap: .5rem; }
+.o_el_json {
+    max-height: 45vh;
+    overflow: auto;
+    font-family: monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

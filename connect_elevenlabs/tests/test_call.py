@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from odoo.addons.connect import compat
 from odoo.tests import TransactionCase, tagged
 
 
@@ -126,6 +127,18 @@ class TestElevenlabsCall(TransactionCase):
         recording = self.env['connect.recording'].search([('call', '=', call.id)])
         self.assertEqual(len(recording), 1)
         self.assertIn('Hello there', recording.elevenlabs_transcript)
+
+    def test_transcript_does_not_hide_the_carrier_recording(self):
+        existing = self._ledger_call()
+        audio = self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'call': existing.id, 'media_url': 'https://carrier.example/recording.mp3'})
+        call = self.env['connect.call'].sudo().create_from_elevenlabs_inbound(
+            self._post_call_payload('conv_audio', dynamic_variables={
+                'sip_connect_call_ref': str(existing.id)}))
+        compat.invalidate_recordset(call, ['recording', 'recording_widget'])
+        self.assertEqual(call.recording, audio)
+        self.assertTrue(call.recording_widget)
+        self.assertIn('Hello there', call.elevenlabs_transcript)
 
     def test_redelivery_does_not_duplicate(self):
         existing = self._ledger_call()

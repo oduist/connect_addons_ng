@@ -16,12 +16,9 @@ class TestCatalog(TransactionCase):
         super().setUp()
         # Receipt writers use an independent cursor. Keep their changes
         # inside the case's savepoint, including when a request fails.
-        self.env.flush_all()
-        if hasattr(self, 'registry_enter_test_mode'):
-            self.registry_enter_test_mode()
-        else:
-            self.registry.enter_test_mode(self.env.cr)
-            self.addCleanup(self.registry.leave_test_mode)
+        self.env['base'].flush()
+        self.registry.enter_test_mode(self.env.cr)
+        self.addCleanup(self.registry.leave_test_mode)
         self.settings = self.env['connect.settings'].sudo()._elevenlabs_settings()
         # Exercise the unconfigured paths on upgrades of configured companies too.
         self.settings.write({
@@ -125,10 +122,44 @@ class TestCatalog(TransactionCase):
         self.assertTrue(rec)
         self.assertFalse(rec.payload)
         rec.action_reconciled()
-        self.env.flush_all()
+        self.env['base'].flush()
         self.client.request.side_effect = None
         self.client.request.return_value = b'ID3'
         self.assertIn('download', self.run_operation(name, params, {}, new_ticket))
+
+    def test_failed_sensitive_read_can_be_repeated(self):
+        params = {'path': {'ticket_id': 'case-1'}}
+        for failure in (ProviderError('get_ticket', 503), ValidationError('The response exceeds 32 MiB.')):
+            self.client.request.side_effect = failure
+            ticket = self.review('get_ticket', params, {})['ticket']
+            with unittest.TestCase.assertRaisesRegex(self, ValidationError, str(failure.args[0])[:20]):
+                self.run_operation('get_ticket', params, {}, ticket)
+        self.client.request.side_effect = None
+        self.client.request.return_value = {'id': 'case-1'}
+        ticket = self.review('get_ticket', params, {})['ticket']
+        self.assertEqual(self.run_operation('get_ticket', params, {}, ticket)['result'], {'id': 'case-1'})
+
+    def test_customer_list_requires_a_linked_agent(self):
+        name, consent = 'get_conversation_users_route', {'memory': True}
+        with self.assertRaises(ValidationError):
+            self.review(name, {}, consent)
+        with self.assertRaises(AccessError):
+            self.review(name, {'query': {'agent_id': 'unlinked'}}, consent)
+        self.env['connect.elevenlabs_agent'].sudo().create({'name': 'Users', 'agent_uid': 'linked-users'})
+        self.assertTrue(self.review(name, {'query': {'agent_id': 'linked-users'}}, consent))
+
+    def test_service_prices_check_currency(self):
+        self.settings.elevenlabs_reception_workspace = 'business'
+        self.client.request.return_value = {'currency': 'other'}
+        for rows in ({'variants': [{'duration_minutes': 30, 'price': 20}]},
+                     {'add_ons': [{'name': 'Extra', 'add_price': 5}]},
+                     {'promotions': [{'name': 'Spring', 'promotional_price': 0}]}):
+            params = {'body': dict(rows, name='Repair')}
+            ticket = self.review('smb_create_service', params, {})['ticket']
+            with self.assertRaises(ValidationError):
+                self.run_operation('smb_create_service', params, {}, ticket)
+            self.client.request.assert_called_with(
+                'smb_get_agent_info', headers={'xi-workspace-id': 'business'})
 
     def test_voice_memory_mcp_and_branch_controls(self):
         upload = {'body': {'name': 'Sample', 'files': [{'filename': 'voice.wav', 'data': 'YXVkaW8='}]}}

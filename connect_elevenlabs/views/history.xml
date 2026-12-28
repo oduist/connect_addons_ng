@@ -81,7 +81,7 @@
                             </group>
                         </page>
                         <page string="Turns" name="turns">
-                            <field name="turns" nolabel="1" class="font-monospace"/>
+                            <field name="turns" nolabel="1" class="text-monospace"/>
                         </page>
                         <page string="Diagnostics" name="diagnostics" groups="connect.group_admin">
                             <group>
@@ -89,7 +89,7 @@
                                 <field name="version_uid"/>
                                 <field name="campaign_uid"/>
                                 <field name="campaign_lead_uid"/>
-                                <field name="file_metadata"/>
+                                <field name="file_metadata" widget="connect_elevenlabs_json"/>
                                 <field name="usage"/>
                                 <field name="tool_activity"/>
                             </group>

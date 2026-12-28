@@ -97,8 +97,10 @@
                                 </tree>
                             </field>
                             <group attrs="{'invisible': ['|', ('mode', '!=', 'campaign'), ('remote_uid', '=', False)]}">
-                                <field name="suppress_partner" domain="[('id','in',partner_ids)]"/>
-                                <button name="action_suppress" string="Suppress recipient" type="object" confirm="Suppress this campaign lead and block future contact in Odoo?"/>
+                                <field name="suppress_partner" domain="[('id','in',partner_ids)]"
+                                       context="{'active_test': False}"/>
+                                <button name="action_suppress" string="Suppress recipient" type="object"
+                                        confirm="Suppress this campaign lead and block future contact in Odoo?"/>
                             </group>
                         </page>
                         <page string="Calling policy" attrs="{'invisible': [('mode', '=', 'batch')]}">
@@ -117,7 +119,7 @@
                             </group>
                         </page>
                         <page string="Preview" attrs="{'invisible': [('preview', '=', False)]}">
-                            <field name="preview" class="font-monospace" nolabel="1"/>
+                            <field name="preview" class="text-monospace" nolabel="1"/>
                         </page>
                         <page string="Delivery" attrs="{'invisible': ['&amp;', ('results', '=', False), ('sent_at', '=', False)]}">
                             <group>

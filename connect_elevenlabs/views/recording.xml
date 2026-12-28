@@ -6,7 +6,7 @@
         <field name="inherit_id" ref="connect.view_connect_recording_tree"/>
         <field name="arch" type="xml">
             <field name="list_view_summary" position="replace">
-                <field name="list_summary" widget="html" optional="show" string="Summary"/>
+                <field name="list_summary" widget="connect_elevenlabs_html" optional="show" string="Summary"/>
             </field>
         </field>
     </record>
@@ -27,7 +27,7 @@
                 <button name="action_clear_scribe" type="object" groups="connect.group_admin" string="Clear unconfirmed submission" confirm="I verified that ElevenLabs did not process this recording. Allow another submission?" attrs="{'invisible': [('elevenlabs_stt_state', '!=', 'unknown')]}"/>
             </group>
             <group name="transcript" position="inside">
-                <field name="elevenlabs_stt_words" widget="json" groups="connect.group_admin" attrs="{'invisible': [('elevenlabs_stt_words', '=', False)]}"/>
+                <field name="elevenlabs_stt_words" widget="connect_elevenlabs_json" groups="connect.group_admin" attrs="{'invisible': [('elevenlabs_stt_words', '=', False)]}"/>
             </group>
             <group name="summary" position="after">
                 <group name="elevenlabs_summary" string="Agent Summary" attrs="{'invisible': [('elevenlabs_summary', '=', False)]}">
@@ -36,7 +36,7 @@
             </group>
             <group name="transcript" position="after">
                 <group name="elevenlabs_recording" string="Agent Recording" attrs="{'invisible': [('elevenlabs_recording_widget', '=', False)]}">
-                    <field name="elevenlabs_recording_widget" nolabel="1" colspan="2"/>
+                    <field name="elevenlabs_recording_widget" widget="connect_elevenlabs_html" nolabel="1" colspan="2"/>
                 </group>
                 <group name="elevenlabs_transcript" string="Agent Transcript" attrs="{'invisible': [('elevenlabs_transcript', '=', False)]}">
                     <field name="elevenlabs_transcript" nolabel="1" colspan="2"/>

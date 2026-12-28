@@ -12,7 +12,7 @@ from odoo.exceptions import ValidationError
 
 from ..api.changes import digest
 from ..api.client import MAX_BYTES
-from .settings import ADMIN
+from .settings import ADMIN, in_cron
 
 
 class ElevenlabsFile(models.Model):
@@ -58,6 +58,8 @@ class ElevenlabsFile(models.Model):
         compat.invalidate_recordset(self)
         if self.state not in ('unknown', 'failed'):
             raise ValidationError('Only a failed or reconciled submission can be requeued.')
+        if not self.env['connect.settings'].sudo().get_param('elevenlabs_enabled'):
+            raise ValidationError('Enable ElevenLabs first.')
         self.write({'state': False})
         self._regenerate_file()
 
@@ -114,10 +116,10 @@ class ElevenlabsFile(models.Model):
                 rec.write({'state': 'failed', 'problem': str(exc)})
                 continue
             rec.write({'state': 'sending', 'submitted': fields.Datetime.now()})
-            if self.env.context.get('cron_id'):
+            if in_cron(self.env):
                 self.env.cr.commit()
             rec._synthesize(settings, options)
-            if self.env.context.get('cron_id'):
+            if in_cron(self.env):
                 if release.version_info[0] >= 19:
                     if not self.env['ir.cron']._commit_progress(1):
                         break

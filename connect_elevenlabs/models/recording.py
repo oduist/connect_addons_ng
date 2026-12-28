@@ -3,10 +3,13 @@ from odoo.addons.connect import compat
 from datetime import timedelta
 from tempfile import SpooledTemporaryFile
 
+from psycopg2 import DatabaseError
+
 from odoo import api, fields, models, release
 from odoo.exceptions import ValidationError
+from odoo.tools import plaintext2html
 
-from .settings import ADMIN
+from .settings import ADMIN, in_cron
 
 # Only calls made from our cron override carry this in-process marker.
 _CRON = object()
@@ -54,14 +57,15 @@ class Recording(models.Model):
         """Compute list_summary by prioritizing elevenlabs_summary over summary"""
         for rec in self:
             if rec.elevenlabs_summary:
-                rec.list_summary = rec.elevenlabs_summary
+                # The provider returns plain text and this is an HTML field.
+                rec.list_summary = plaintext2html(rec.elevenlabs_summary)
             else:
                 rec.list_summary = rec.summary or ''
 
     def _get_list_view_summary(self):
         for rec in self:
             if rec.elevenlabs_summary:
-                rec.list_view_summary = rec.elevenlabs_summary
+                rec.list_view_summary = plaintext2html(rec.elevenlabs_summary)
             else:
                 rec.list_view_summary = rec.summary
 
@@ -72,6 +76,10 @@ class Recording(models.Model):
             ('elevenlabs_stt_started', '<', fields.Datetime.now() - timedelta(minutes=10)),
         ]).write({'elevenlabs_stt_state': 'unknown', 'transcription_pending': False,
                   'transcription_error': 'Submission interrupted. Check the ElevenLabs transcript history.'})
+        # Another source can supply the transcript while the request is queued.
+        self.sudo().search([
+            ('elevenlabs_stt_state', '=', 'queued'), ('transcript', '!=', False),
+        ]).write({'elevenlabs_stt_state': False})
         worker = self.with_context(_elevenlabs_worker=_CRON)
         return super(Recording, worker)._cron_transcribe_recordings(limit=limit)
 
@@ -99,6 +107,10 @@ class Recording(models.Model):
                 return False
             return super().get_transcript(fail_silently=fail_silently)
         if self.env.context.get('_elevenlabs_worker') is not _CRON and not self.transcript:
+            if not self._has_transcription_media():
+                if fail_silently:
+                    return False
+                raise ValidationError('Recording is not available yet!')
             self._lock_scribe()
             if not self.transcript and self.elevenlabs_stt_state not in ('sending', 'unknown', 'done'):
                 self.sudo().write({'elevenlabs_stt_state': 'queued', 'transcription_pending': True,
@@ -161,11 +173,14 @@ class Recording(models.Model):
                     'elevenlabs_stt_used': options['model_id'], 'transcription_pending': False,
                 })
                 # A crash while the request is in flight must leave a durable claim.
-                if self.env.context.get('_elevenlabs_worker') is _CRON and self.env.context.get('cron_id'):
+                if self.env.context.get('_elevenlabs_worker') is _CRON and in_cron(self.env):
                     self.env.cr.commit()
                 submitted = True
                 response = client.speech_to_text.convert(
                     file=media, request_options={'max_retries': 0}, **options)
+        except DatabaseError:
+            # The transaction is aborted. The worker rolls back and retries conflicts.
+            raise
         except Exception as error:
             status = getattr(error, 'status_code', None)
             uncertain = submitted and not (isinstance(status, int) and 400 <= status < 500 and status != 408)
@@ -202,6 +217,6 @@ class Recording(models.Model):
         self.env['connect.settings']._check_elevenlabs_admin()
         self._check_transcription_access()
         self._lock_scribe()
-        if self.elevenlabs_stt_state != 'unknown' or self.transcript:
+        if self.elevenlabs_stt_state != 'unknown':
             raise ValidationError('Only unresolved submissions can be cleared.')
         self.write({'elevenlabs_stt_state': False, 'elevenlabs_stt_id': False, 'transcription_error': False})
