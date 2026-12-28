@@ -1,5 +1,6 @@
 """Event outbox delivery."""
 import asyncio
+import json
 
 import httpx
 import pytest
@@ -76,3 +77,29 @@ async def test_flush_sends_interrupted_batch_and_queue():
     await client.flush()
     assert b"one" in bodies[0] and b"two" in bodies[0]
     assert client.outbox_depth() == 0
+
+
+async def test_undelivered_events_survive_a_restart(tmp_path):
+    path = tmp_path / "outbox.json"
+    client = make_client(lambda request: httpx.Response(502))
+    client._batch = [{"entity": "one"}]
+    client.enqueue_event({"entity": "two"})
+    with pytest.raises(httpx.HTTPStatusError):
+        await client.flush()
+    client.save_outbox(str(path))
+    assert path.stat().st_mode & 0o777 == 0o600
+
+    bodies = []
+
+    def respond(request):
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"ok": True})
+
+    client = make_client(respond)
+    client.load_outbox(str(path))
+    await client.flush()
+    assert bodies == [[{"entity": "one"}, {"entity": "two"}]]
+    assert not path.exists()
+    # Nothing is left to keep.
+    client.save_outbox(str(path))
+    assert not path.exists()

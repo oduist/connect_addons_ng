@@ -154,7 +154,8 @@ uploads reuse the core `connect.recording` webhook-group ACLs.
   defensive (unknown fields ignored, missing ids → fallbacks) and must
   be revalidated against a live PBX before GA.
 - The agent is stateless apart from small JSON files next to its state file
-  (runtime config, last recording id, participant registry); safe to
+  (runtime config, last recording id, participant registry, undelivered
+  events); safe to
   restart at any time; reconcile heals both directions.
 - Odoo→agent reachability has the same asymmetry as [ADR-026](026-asterisk-sidecar-agent.md) §6 (cloud
   Odoo + NATed PBX): originate falls back to the dial URL, events are
