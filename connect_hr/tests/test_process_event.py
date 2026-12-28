@@ -1,5 +1,7 @@
+import json
 from unittest.mock import patch
 
+from lxml import etree
 from psycopg2.errors import SerializationFailure
 
 from odoo.exceptions import AccessError, ValidationError
@@ -95,6 +97,17 @@ class TestProcessEvent(ConnectHrTestCommon):
         self.assertFalse(call.employee)
         call.with_user(admin).employee = emp
         self.assertEqual(call.employee, emp)
+
+    def test_admin_can_save_the_employee_on_the_form(self):
+        """The Odoo 15 client uses the last node of a field to decide what it saves."""
+        admin = new_test_user(
+            self.env, login='hr-form-admin', groups='base.group_user,connect.group_admin')
+        arch = self.Call.with_user(admin).fields_view_get(
+            view_id=self.env.ref('connect.view_connect_call_form').id, view_type='form')['arch']
+        node = etree.fromstring(arch).xpath("//page[@name='hr']//field[@name='employee']")[-1]
+        modifiers = json.loads(node.get('modifiers') or '{}')
+        self.assertFalse(modifiers.get('readonly'))
+        self.assertFalse(modifiers.get('invisible'))
 
     def test_admin_unlinks_an_employee_they_cannot_read(self):
         admin = new_test_user(
