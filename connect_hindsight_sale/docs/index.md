@@ -7,15 +7,15 @@ and vendor payments, and an hourly per-customer payment-behavior digest.
 
 The module holds **no configuration of its own**. Every event it produces is
 handed to `connect_hindsight` through
-`connect.hindsight.mixin._memory_emit(...)`, which
-enqueues it on the shared **outbox** (`connect.hindsight.outbox`). The Hindsight
+`connect.memory.mixin._memory_emit(...)`, which
+enqueues it on the shared **outbox** (`connect.memory.outbox`). The Hindsight
 gateway pulls events from the outbox and writes answers to the inbox. See the **Hindsight** module
 documentation (`connect_hindsight`) for the outbox/inbox contract, the master
 switch, and the sidecar.
 
 !!! info "Capture never breaks the host operation"
-    Every capture path snapshots the record **before** `super()` and wraps
-    emission in `try/except` (ADR-009). A failure to build or enqueue a memory
+    Every capture path runs in its own savepoint with elevated access and
+    swallows errors (ADR-009). A failure to build or enqueue a memory
     event is logged and swallowed — it can never roll back a sale order,
     invoice posting, or payment reconciliation.
 
@@ -26,7 +26,7 @@ switch, and the sidecar.
 | Sale order created | `sale.order` (`create`) | `sale` / `created` |
 | Sale order confirmed, cancelled, locked | `sale.order` (`write`) | `sale` / `lifecycle` |
 | Confirmed sale order edited (renegotiation) | `sale.order` (`write`) | `sale` / `state_change` |
-| Invoice / refund posted (customer or vendor) | `account.move` (`action_post`) | `account` / `lifecycle` |
+| Invoice / refund posted (customer or vendor) | `account.move` (`_post`) | `account` / `lifecycle` |
 | Payment reconciled against an invoice | `account.partial.reconcile` (`create`) | `account` / `lifecycle` |
 | Hourly payment-behavior digest per customer | `res.partner` (cron) | `account` / `observation` |
 
@@ -40,7 +40,7 @@ From `__manifest__.py`:
 
 | Dependency | Why |
 |------------|-----|
-| `connect_hindsight` | Provides the master switch, the `connect.hindsight.mixin` emit path, and the outbox/inbox transport. |
+| `connect_hindsight` | Provides the master switch, the `connect.memory.mixin` emit path, and the outbox/inbox transport. |
 | `sale` | Host app for the `sale.order` capture. |
 | `account` | Host app for the `account.move` and `account.partial.reconcile` capture. |
 
@@ -73,8 +73,8 @@ Orders, invoices and payments for internal partners are silently skipped.
 This module adds **no new `ir.model.access` rows and no new menus**. It only
 extends existing models (`sale.order`, `account.move`,
 `account.partial.reconcile`, `res.partner`), which stay governed by their own
-Sales / Accounting access rights, and it reuses the `connect.hindsight.outbox` and
-`connect.hindsight.inbox` models owned by `connect_hindsight`.
+Sales / Accounting access rights, and it reuses the `connect.memory.outbox` and
+`connect.memory.inbox` models owned by `connect_hindsight`.
 
 The one new field, `res.partner.memory_payment_digest_date`, is an internal
 staleness cursor for the digest cron; it is not surfaced in any dedicated view.
