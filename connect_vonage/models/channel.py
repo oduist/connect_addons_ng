@@ -50,6 +50,12 @@ class Channel(models.Model):
         if not generic:
             return self.env['connect.channel']
         channel = self.process_channel_event(generic)
+        parent = channel.parent_channel
+        if parent and channel.partner != parent.partner and (
+                channel.called_pbx_user or parent.technical_direction == 'inbound'):
+            # The leg to a user's phone can show our own number as the caller,
+            # which belongs to our own company. The first leg has the contact.
+            channel.partner = parent.partner
         if (channel and params.get('conversation_uuid')
                 and not channel.conversation_uuid):
             channel.sudo().conversation_uuid = params['conversation_uuid']

@@ -191,12 +191,15 @@ class TestVonageSettings(VonageTestCommon):
                 self._originate(number, 'vonage_exten_' + number), number)
 
     def test_originate_refuses_service_codes(self):
-        for number in ('*98', '#31#442079460958', '*442079460958'):
+        for number in ('*98', '#31#442079460958', '*442079460958',
+                       '+442079460958/+441632960000'):
             with self.assertRaises(ValidationError):
                 self._originate(number, 'vonage_code' + str(len(number)))
         # Here # marks the extension of a phone number.
         self.assertEqual(
             self._originate('+44 20 7946 0958 #12', 'vonage_ext'), '+442079460958')
+        self.assertEqual(
+            self._originate('+44 20 7946 0958 (mobile)', 'vonage_label'), '+442079460958')
 
     def test_originate_national_number(self):
         partner = self.env['res.partner'].create({
