@@ -117,7 +117,7 @@ class User(models.Model):
         flow = Callflow('user:{}:done'.format(record_id))
         answered = self.env['connect.channel'].sudo(
         )._eightx8_bridged_leg_answered(
-            request.get('sessionId'), exclude_sid=request.get('callId'))
+            request.get('sessionId'))
         if not answered:
             flow.say('Sorry, I could not connect your call. Goodbye!',
                      voice=user._eightx8_say_voice()
