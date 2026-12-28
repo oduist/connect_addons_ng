@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {registerHooks} from "node:module";
 
 // Load the viewer without Odoo: imports resolve to the stubs below.
@@ -98,4 +99,21 @@ test("Enter that confirms an input method leaves the article open", async () => 
     app.onSearchKey({...ev, isComposing: false});
     assert.equal(app.state.activeId, "connect/user/calls.md");
     assert.ok(prevented);
+});
+
+test("a scroll event after returning to the catalog is ignored", async () => {
+    const app = await open({});
+    web.content.el = null;
+    app.onScroll();
+    assert.equal(app.state.section, "");
+});
+
+test("general styles do not override search hits in code and catalog results", () => {
+    const read = name => readFileSync(new URL(`../static/src/book/${name}.scss`, import.meta.url), "utf8");
+    // Light code text needs the dark surface, also while the sample is highlighted.
+    assert.match(read("book"), /\n {8}pre \{[^}]*&\.o_connect_book_hit \{\s*background: #1e1e1e;/);
+    // The catalog resets the padding of every button.
+    const search = read("alchemy").split("\n    .al_search {")[1].split("\n    }\n")[0];
+    assert.match(search, /\.o_connect_book_page_link \{ padding:/);
+    assert.match(search, /\.o_connect_book_section \{ padding:/);
 });
