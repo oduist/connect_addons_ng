@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Book
 - **Technical:** `connect_book`
-- **Version:** 19.0.1.0.2
+- **Version:** 19.0.1.0.6
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **Auto-install:** False
@@ -109,7 +109,7 @@ Recognised lines, inside the `nav:` block only, until the next column-0 key:
 | Form | Meaning |
 |------|---------|
 | `  - Title: path.md` | A page. The title match is greedy, so a colon inside the title binds to the title |
-| `  - Section:` | A section; entries indented below it inherit it |
+| `  - Section:` | A section; entries indented below it inherit it. Only a top-level section sets the audience |
 | `# …`, blank | Ignored |
 
 `path.md` must match `^[\w-]+(/[\w-]+)*\.md$`; anything else (a `..` segment, an
@@ -142,14 +142,16 @@ link schemes (anything else becomes `#`).
 
 Covers: headings (with `id` slugs), paragraphs, nested ordered/unordered lists,
 fenced code (including a coloured `diff` lexer), blockquotes, tables, horizontal
-rules, and inline bold/italic/code/link/image.
+rules, inline bold/italic/code/link/image, `<kbd>` and backslash escapes.
+A fence closes at a marker of at least its opening length.
 
 **Lists carry blocks.** A list item owns its wrapped continuation lines, a
 nested list, an indented code block, a further paragraph — the lines are
-collected verbatim, dedented one level, and rendered by calling back into
+collected verbatim, dedented by the item's first nested line, and rendered by calling back into
 `md_to_html`. Blank lines between items do **not** end the list, which is how
 nearly every procedure in this documentation is written and what keeps an
-ordered list numbering 1, 2, 3 instead of restarting at 1 on each step. A list
+ordered list numbering 1, 2, 3 instead of restarting at 1 on each step. An
+ordered list that resumes after another block keeps its first number. A list
 ends at a paragraph, a heading, a fence or another block construct at or left of
 its indent, or at a flip between ordered and unordered. A single-line item stays
 tight (no wrapping `<p>`).
@@ -256,7 +258,8 @@ reads both books.
 
 A translated page lives at `docs/i18n/<lang>/<same relative path>`. The read
 path is translation-first, source-fallback, decided **per page**, so a
-partially translated module is served page by page. A leading
+partially translated module is served page by page. An oversized or unreadable
+translation also falls back to the source. A leading
 `<!-- i18n … -->` provenance marker is stripped before rendering. Only the
 short tag is used: `fr_BE` reads `docs/i18n/fr/`.
 
