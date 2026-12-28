@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Project
 - **Technical:** `connect_project`
-- **Version:** 18.0.1.0.5
+- **Version:** 18.0.1.0.6
 - **Depends:** `connect`, `project`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -66,7 +66,8 @@ Links calls to tasks/projects.
 
 ```python
 task = tasks.search(domain + [
-    ('stage_id.fold', '=', False),
+    '|', ('stage_id.fold', '=', False),
+    '&', ('stage_id', '=', False), ('project_id', '!=', False),
     ('is_closed', '=', False),
 ], order='id desc', limit=1)
 if not task:
@@ -75,7 +76,8 @@ if not task:
 ```
 
 An **open** task (its stage is not folded and its state is not Done or Cancelled)
-for the partner wins over a project match. If no open task exists, the most recent project owned by the partner
+for the partner wins over a project match. A task without a stage counts as open when
+it belongs to a project. Private tasks have no stage and are skipped. If no open task exists, the most recent project owned by the partner
 is linked instead. A routed call searches in
 its `routing_company_id`. The lookup runs in a savepoint inside a broad `try/except`,
 so a lookup failure never breaks call ingestion. Unlike `connect_hr`/`connect_sale`/`connect_account`, this lookup
@@ -109,7 +111,7 @@ Extends tasks with call tracking, recordings, and phone display.
 | Method | Description |
 |--------|-------------|
 | `_get_connect_calls_count()` | Group visible calls by linked record for this user |
-| `create()` | Override (`@api.model_create_multi`): if `connect_call_id` is present in context, back-links the first created task onto that call (`call.task = recs[0]`). Subtasks created with it never take the link |
+| `create()` | Override (`@api.model_create_multi`): if `connect_call_id` is present in context, back-links the first created task onto that call (`call.task = recs[0]`). A deleted or unreadable call is ignored. Subtasks created with it never take the link |
 
 There is no `get_task_by_partner()` classmethod on this model — the by-partner
 lookup lives entirely in `call.py`'s `_match_call_records()` (see above).
@@ -181,8 +183,8 @@ through core security — it only **links** existing task/project records, never
 creates them; the lookup searches run `.sudo()`, bypassing ACLs. `create_task_button()`
 runs as the interactive Connect user (their own rights on `project.task`, granted
 separately through Project's own security groups), not the webhook user, and is the
-only path that creates a `project.task`. The `connect.recording` create-hook
-(task/project back-fill) writes `connect.recording` fields, not
+only path that creates a `project.task`. The `connect.recording` computed links
+(task/project) write `connect.recording` fields, not
 `project.task`/`project.project` themselves. `register_summary_to_rec()` runs
 `SUPERUSER`. The webhook identity therefore never needs to create, write, or unlink
 `project.task`/`project.project` directly — read access is the full requirement for
@@ -229,7 +231,7 @@ both models.
 | `connect.call._match_call_records()` | Override — match `call.partner` to an open task, else a project, at call start |
 | `connect.call.get_widget_fields()` | Override — exposes `task`/`project` in the active-calls widget |
 | `connect.call.register_summary_to_rec()` | Called by core `register_call_summary()` for each registration record, including this module's to post the summary to the task or project |
-| `connect.recording` | Extended with `task`/`project` back-fill on `create()`, powering the "Recorded Calls" pages |
+| `connect.recording` | Extended with stored computed `task`/`project` links, powering the "Recorded Calls" pages |
 | `connect.settings.get_param('register_summary')` | Gate for posting call summaries |
 | `connect.group_webhook` | Security group granted read-only access to `project.task` and `project.project` |
 
@@ -242,9 +244,11 @@ hook, `get_widget_fields()`, `register_summary_to_rec()`, `connect.recording`,
 `connect.call.partner` (already populated by core's own partner-matching) and
 `connect.settings`, all already present in core.
 
-Automatic matching runs in the current company before the call log is posted,
+Automatic matching runs in the call's `routing_company_id`, else in the current company, before the call log is posted,
 even if the first event arrives at hangup. The Calls button counts only calls
-the current user can open.
+the current user can open. `connect_calls`, `connect_calls_count` and `recorded_calls`
+require `connect.group_user`, so Project users without a Connect role can read whole
+tasks and projects.
 Creating a linked record requires access to the call and preserves an existing link.
 Recordings follow changes to the task or fallback project.
 
