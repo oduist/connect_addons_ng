@@ -292,3 +292,21 @@ class TestEightX8Messaging(EightX8TestCommon):
             with self.assertRaises(AccessError):
                 failed.with_user(self.sender.user).action_retry()
         api.assert_not_called()
+
+    def test_reply_belongs_to_the_contact_written_to(self):
+        other = self.partner.copy({'name': 'Same number', 'phone': '+15550009999'})
+        for index, partner in enumerate((self.partner, other)):
+            _captured, sent = self._send(
+                {'umid': 'umid-reply-{}'.format(index), 'status': {'code': 'QUEUED'}},
+                res_model='res.partner', res_id=partner.id)
+            self._as_webhook('connect.message').eightx8_receive(
+                self._inbound(umid='mo-reply-{}'.format(index)))
+            message = self.env['connect.message'].sudo().search(
+                [('message_sid', '=', 'mo-reply-{}'.format(index))])
+            self.assertEqual(message.partner, partner)
+            self.assertEqual(message.res_id, partner.id)
+            chatter = partner.message_ids.filtered(
+                lambda rec: rec.connect_message == message)
+            self.assertEqual(chatter.author_id, partner)
+            # Messages of one transaction share the creation time.
+            sent.sudo().unlink()

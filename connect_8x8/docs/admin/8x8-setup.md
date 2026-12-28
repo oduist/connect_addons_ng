@@ -177,7 +177,8 @@ the default caller ID, through the SMS API; delivery
 receipts update the message status. Inbound messages on your numbers create
 `connect.message` records and are posted to the chatter of the partner (or of
 the record configured under **Connect > 8x8 > Messages > Message
-Configuration**).
+Configuration**). When several contacts share a number, a reply belongs to
+the contact your last message was sent to.
 
 An employee can send a message from a record only when they can read it.
 
