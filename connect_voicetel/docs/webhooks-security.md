@@ -15,6 +15,7 @@ dedicated webhook user (`connect.user_connect_webhook`):
 | `/voicetel/webhook/callflow/<id>/gather` | `<Gather>` action of a call flow |
 | `/voicetel/webhook/recordingstatus` | Recording status callbacks |
 | `/voicetel/webhook/vm_recordingstatus` | Voicemail recording callbacks |
+| `/voicetel/webhook/callaction` | End of a voicemail recorded by a call flow |
 | `/voicetel/webhook/outgoing_callerid` | Caller-ID verification result |
 | `/voicetel/webhook/message` | Inbound messages and delivery receipts |
 
@@ -52,5 +53,6 @@ even when VoiceML reports zero seconds.
 | **Connect Administrator** | Full access, settings, message configuration |
 | **Webhook user** | Read access needed to route calls; write access on outgoing caller IDs for the verification callback |
 
-The API key is stored on a field restricted to the Settings manager group
-and is never returned to the webhook user or over RPC.
+The API key is stored on a field that only members of the Odoo **Access
+Rights** group can read. It is never returned to the webhook user or to other
+Connect users.

@@ -55,7 +55,7 @@ class TestRoutingAndSipSync(VoiceTelTestCommon):
         self.client.sip.domains.create.return_value.sid = 'SDnew'
         self.client.sip.credential_lists.create.return_value.sid = 'CLnew'
         self.credentials.create.return_value.sid = 'CRnew'
-        self.domain.create_domain(self.client)
+        self.domain.update_voicetel_domain(self.client)
         self.assertEqual(self.domain.sid, 'SDnew')
         self.assertEqual(self.domain.application, app)
         self.assertEqual(self.employee.voicetel_sid, 'CRnew')
@@ -87,6 +87,13 @@ class TestRoutingAndSipSync(VoiceTelTestCommon):
         self.assertTrue(self.employee.exists())
         self.assertFalse(self.employee.voicetel_domain)
         self.client.sip.domains.delete.assert_called_once_with('SDold')
+
+    def test_removing_a_domain_forgets_the_credentials_it_held(self):
+        self.env['connect.settings'].set_param('voicetel_auto_sync', False)
+        self.employee.voicetel_sip_enabled = False
+        self.assertEqual(self.employee.voicetel_sid, 'CRold')
+        self.domain.unlink()
+        self.assertFalse(self.employee.voicetel_sid)
 
     def test_linked_domain_and_label_cannot_move(self):
         other = self.env['connect.voicetel.domain'].with_context(no_voicetel_create=True).create({
@@ -287,6 +294,18 @@ class TestRoutingAndSipSync(VoiceTelTestCommon):
             SimpleNamespace(sid='PNcurrent', phone_number='+15550003335', friendly_name='Line')])
         self.env['connect.voicetel.number'].sync()
         self.assertEqual((routed.sid, routed.user), ('PNcurrent', self.employee))
+
+    def test_call_uses_the_routed_entry_of_a_duplicated_number(self):
+        numbers = self.env['connect.voicetel.number'].with_context(skip_voicetel_sync=True)
+        route = {'destination': 'user', 'user': self.employee.id}
+        for index, (first, second) in enumerate((
+                ({}, dict(route, sid='PNrouted')), ({'sid': 'PNempty'}, route))):
+            number = '+1555000333%s' % (6 + index)
+            numbers.create([dict(first, phone_number=number), dict(second, phone_number=number)])
+            response = numbers.route_call({
+                'CallSid': 'CAduplicate%s' % index, 'Caller': '+15550001111', 'Called': number,
+                'To': number, 'Direction': 'inbound', 'CallStatus': 'ringing'})
+            self.assertIn('<Sip', str(response))
 
     def test_sync_removes_the_credential_of_a_disabled_user(self):
         self.env['connect.settings'].set_param('voicetel_auto_sync', False)
