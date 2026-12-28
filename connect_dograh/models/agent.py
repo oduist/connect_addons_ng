@@ -60,7 +60,9 @@ class DograhAgent(models.Model):
             'provider': 'freeswitch',
             'account_id': account_id,
             'call_id': params.get('Caller-Unique-ID') or '',
-            'from_number': params.get('Caller-Caller-ID-Number') or '',
+            # A click-to-call leg presents the dialed number as its caller ID.
+            'from_number': params.get('variable_odoo_caller_id_number')
+                           or params.get('Caller-Caller-ID-Number') or '',
             'to_number': number,
             'direction': 'inbound',
             'call_status': 'ringing',
