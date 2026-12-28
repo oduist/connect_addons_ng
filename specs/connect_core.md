@@ -4,12 +4,12 @@
 
 - **Name:** Oduist Connect
 - **Technical:** `connect`
-- **Version:** 19.0.4.6.7
+- **Version:** 19.0.4.6.8
 - **Depends:** `base`, `mail`, `contacts`, `sms`, `resource`
 - **Python deps:** `phonenumbers`, `jinja2`, `httpx` (HTTP client used by settings), `openai` (for transcription - not Twilio-specific)
 - **Application:** True
 - **License:** Business Source License 1.1
-- **Assets:** `web.assets_backend` bundles `static/src/components/calls/` and `static/src/services/active_calls/` (see
+- **Assets:** `web.assets_backend` bundles `static/src/components/{brand,calls,dashboard}/` and `static/src/services/active_calls/` (see
   [Frontend](#frontend-connectstaticsrc))
 
 ## Overview
@@ -129,7 +129,7 @@ Order: `id desc`
 | `status` | Char | |
 | `duration` | Integer | Seconds |
 | `duration_minutes` | Float | Computed |
-| `duration_human` | Char | Computed (e.g. "2m 30s") |
+| `duration_human` | Char | Computed, `MM:SS` (e.g. `02:30`) |
 | `caller_pbx_user` | Many2one | `connect.user` |
 | `answered_pbx_user` | Many2one | `connect.user` |
 | `called_pbx_users` | Many2many | `connect.user` |
@@ -166,14 +166,14 @@ Order: `id desc`
 | `register_call()` | At call end, post the call log line to every record of `_get_registration_records()` |
 | `register_call_post_message()` | Helper for chatter message creation |
 | `register_summary_to_rec()` | Write summary to linked record |
-| `register_call_summary()` | Constrains `summary`: when **Register Summary** is on, post the summary to every record of `_get_registration_records()` |
+| `register_call_summary()` | Constrains `summary`: when **Register Summary** is on, post the summary to every record of `_get_registration_records()`. Writing an unchanged summary does not post it again |
 | `_get_registration_targets()` | Records whose chatter gets the call log and summary: the click-to-call origin and the call's `partner`. Bridge modules append their linked record (lead, ticket, order, invoice, task/project, employee) |
 | `_get_registration_records()` | Targets plus each target's contact (`_get_record_contact()`: first `partner_id`/`partner` many2one to `res.partner`), mail.thread only, deduplicated by (model, id) |
 | `_get_origin_record()` / `_assign_originate_origin()` | Resolve the origin; claim the calling PBX user's pending origin for an outgoing call whose `called` matches (called from `process_call_event()`) |
 | `create_partner_button()` | UI: create partner from call number |
 | `transfer_button()` | Legacy wizard, hidden from call history. Transfers run in the provider phone. |
 | `redial()` | Call the other party again through `originate_call()`. The user who placed an outgoing or internal call dials `called`, anyone else dials `caller`. |
-| `get_widget_calls()` | Return phone widget data including `has_contact_number`, which controls redial, Favorites and contact defaults. |
+| `get_widget_calls()` | Return phone widget data including `has_contact_number`, which controls redial, Favorites and contact defaults, and `partner_name`, the contact name without its company. |
 | `_get_contact_number()` | Return the caller for incoming calls and the called party otherwise. Providers can return False for a display-only identity to skip partner and document phone matching and defaults. |
 | `get_widget_fields()` | Return field list for phone widget |
 | `_match_call_records()` | Resolve bridge links before posting, including a terminal first event. A successful child leg takes precedence over canceled siblings. |
@@ -222,12 +222,12 @@ Order: `id desc`
 | Method | Description |
 |--------|-------------|
 | `_get_channel_numbers()` | Generic regex-based number parsing. Handles phone numbers, `whatsapp:` prefix stripping, and SIP/client URIs with or without a URI scheme via `connect.user.get_user_by_uri`. |
-| `process_channel_event(params)` | Create or update a channel from a normalized provider event, link its parent and resolve PBX users. When duplicate SIDs exist, updates, parent links and softphone controls use the oldest row. An update keeps stored values that a sparse event omits, remembers a late `parent_sid`, and ignores the status and duration of a progress event that arrives after the leg has ended. Such an event does not register the call again. On **update** it protects two values the originator knows better than the webhook does — see below. |
+| `process_channel_event(params)` | Private, not callable over RPC. Create or update a channel from a normalized provider event, link its parent and resolve PBX users. When duplicate SIDs exist, updates, parent links and softphone controls use the oldest row. An update keeps stored values that a sparse event omits, remembers a late `parent_sid`, and ignores the status and duration of a progress event that arrives after the leg has ended. Neither such an event nor a repeated final status registers the call again. On **update** it protects two values the originator knows better than the webhook does — see below. |
 | `_get_duration_human()` | Human-readable duration |
 | `get_softphone_recording_state(payload)` | Provider-dispatched RPC returning runtime recording support/state for the active softphone call. |
 | `start_softphone_recording(payload)` | Provider-dispatched RPC to start recording the active softphone call. |
 | `stop_softphone_recording(payload)` | Provider-dispatched RPC to stop recording the active softphone call. |
-| `_find_partner(caller_pbx_user, called_pbx_user, caller, called, direction)` | Resolve the external party's partner by number for the channel. |
+| `_find_partner(caller_pbx_user, called_pbx_user, caller, called, direction)` | Resolve the external party's partner by number for the channel. A SIP address with a phone number before the host is matched by that number. |
 | `_softphone_recording_channel(payload)` | Resolve a provider channel SID and verify the requester via `_check_softphone_recording_access`. |
 | `_check_softphone_recording_access(user=None)` | Verify the requester is a call participant or Connect admin. |
 | `_check_softphone_recording_active()` | Reject runtime controls for completed/busy/failed/no-answer/canceled channels. |
@@ -375,7 +375,7 @@ Order: `id desc`
 | `transcription_price` | Char | Estimated Whisper cost in USD, stored with up to six decimal places |
 | `transcription_pending` | Boolean | Work-queue flag; set on create when `transcript_calls` is on, cleared after manual, callback, or cron processing |
 | `summary` | Html | Provider-compatible copy synchronized to `call.summary` |
-| `list_view_summary` | Html | Computed truncated version |
+| `list_view_summary` | Html | Computed, mirrors `summary`. Providers can override it |
 
 **Methods:**
 
@@ -389,7 +389,7 @@ Order: `id desc`
 | `_fetch_media_to(temp_file)` | Write the audio bytes into a temp file: decode `recording_attachment` if present, else download `_get_media_download_url()` with the provider’s `get_media_auth(url)` |
 | `create()` | Override: flags new recordings `transcription_pending` when `transcript_calls` is enabled (async queue, see Crons) |
 | `_compute_users()` | Combine caller, called, and answered Odoo users for list display |
-| `_get_list_view_summary()` | Truncated summary for list views |
+| `_get_list_view_summary()` | Summary for list views |
 | `_get_duration_human()` | Human-readable duration |
 | `_auto_transcribe()` | Apply provider limits after the global opt-in and before scheduling |
 | `_summary_only()` | Permit a missing summary without downloading or transcribing audio |
@@ -542,9 +542,9 @@ Order: `id desc`
 | `get_partner_by_number()` | Search partner by phone number via `phone_mobile_search`. Falls back to an E.164-normalized lookup (country from the main company) if the literal search returns nothing, so caller IDs delivered in local format still match partners stored in E.164 and vice versa. |
 | `_get_connect_calls_count()` | Compute call count |
 | `_get_connect_messages_count()` | Compute message count |
-| `_normalize_phone()` | Normalize phone number format |
+| `_normalize_phone()` | Normalize phone number format. A national number with a leading zero stays unchanged when no country is known |
 | `_get_country()` | Detect country from phone number |
-| `api_get_partner()` | API endpoint for partner lookup by number |
+| `api_get_partner()` | API endpoint for partner lookup by number. Considers only contacts the caller may read and otherwise returns `Unknown` |
 
 **Utility functions (module-level):**
 
@@ -637,12 +637,14 @@ Methods:
   `next_open` (naive UTC).
 - `get_day_data(date_start, days)` — per-day effective windows plus the raw
   attendance/leave/special layers (feeds the preview, the slots and the
-  website widgets).
+  website widgets). It reads the working hours with elevated access, so the
+  holidays of a company that is not active still count.
 - `generate_slots()` / `_cron_generate_slots()` — materialize
   `connect.schedule.slot` over a rolling horizon
   (`connect.schedule_slot_horizon_days` system parameter, default 60).
   Regenerated by a daily cron and on any write to schedules, special days,
-  leaves, calendars or their attendances.
+  leaves, calendars or their attendances. All-day slots store the local date
+  (00:00:00 to 23:59:59), because the calendar view does not convert them from UTC.
 
 **`connect.schedule.special_day`** — `name`, `date`, `work_from`/`work_to`
 (floats, `from < to` enforced; full-day closures are leaves, not special
@@ -696,7 +698,7 @@ calendar belongs to another company.
 
 | Method | Description |
 |--------|-------------|
-| `action_confirm()` | Execute the transfer |
+| `action_confirm()` | Raises a `UserError` that points to the provider phone. The wizard is hidden from call history |
 
 **Note:** The SMS composer (`sms.composer` inherit) moved to `connect_twilio`
 (ADR-031) — its number list is raw SQL over the Twilio number table. Core only
@@ -763,7 +765,8 @@ Provider configuration and other records can have different scopes.
 - Users see only their own `connect.user` records
 - Admins see all `connect.user` records
 - Users see calls/messages/recordings associated with their `connect.user` or where they
-  are the `caller_user`/`answered_user`/`sender_user`
+  are the `caller_user`/`answered_user`/`sender_user`. Messages without a
+  `sender_user` are visible to every Connect user
 - Endpoint record rules (own-device self-management) moved to the provider
   modules together with the endpoint models (`connect.freeswitch.endpoint`,
   `connect.asterisk.endpoint`).
@@ -794,7 +797,7 @@ Provider configuration and other records can have different scopes.
 
 ## Views
 
-All models get list (tree) and form views. Key view details:
+Key view details:
 
 | View | Notes |
 |------|-------|
@@ -804,7 +807,7 @@ All models get list (tree) and form views. Key view details:
 | `recording_views.xml` | Plain caller/called values in the list with optional Partner and Users columns. Form: `summary` group on top (invisible when empty), then a notebook — **Info** (`call_info`: call, partner, users, phone-widget numbers; `call_status`: start, duration, status, transcription error) and **Details** (`recording` player, `transcript`, `technical` SIDs/media URL/source, `costs`). Named groups are the extension anchors (connect_elevenlabs) |
 | `user_views.xml` | List + form with voicemail, summary prompt, originate provider |
 | `debug_views.xml` | List (read-only) |
-| `settings.xml` | Core settings form (general, registration, transcription/OpenAI). Provider settings forms live in their own modules and open the same singleton via the parametrized `open_settings_form()`. |
+| `settings.xml` | Core settings form (general, transcription/OpenAI). Provider settings forms live in their own modules and open the same singleton via the parametrized `open_settings_form()`. |
 | `res_partner_views.xml` | Inherit partner form: add call/message count smart buttons, gated on `connect.group_user` |
 | `schedule_views.xml` | Working schedules, special days, slot calendar (Availability) |
 | `menu.xml` | Connect app root and shared menu skeleton |
@@ -833,7 +836,9 @@ Connect (root, seq 10)
   +-- Calls (seq 10)
   |   +-- Calls (seq 10)
   |   +-- Recordings (seq 30)
-  |   +-- Channels (admin)
+  |   +-- Call Dashboard (seq 39)
+  |   +-- Call Analysis (seq 40)
+  |   +-- Channels (admin, seq 40)
   +-- Users (seq 20)
   +-- Availability (seq 25, slot calendar, group_user)
   +-- <provider submenus> (seq 50, installation order)
@@ -863,7 +868,9 @@ ledger, so they are defined once instead of being copy-pasted per provider
 - `components/calls/` — shared **Calls history tab** (`Calls` / `CallDetail`,
   templates `connect.calls` / `connect.call_detail`). Provider phone panels
   import it (`import {Calls} from "@connect/components/calls/calls"`) and mount
-  it as a child; it reads `connect.call.get_widget_calls` and `connect.favorite`
+  it as a child; `call_peer.js` works out the other party of each row, and a call
+  the user placed to their own group stays outgoing. The tab reads
+  `connect.call.get_widget_calls` and `connect.favorite`
   and triggers `busPhoneMakeCall` on the provider bus for click-to-call.
 - `services/active_calls/` — shared **active-calls systray widget**
   (`ConnectActiveCallsTray` + `ConnectActiveCallsPopup`, service
@@ -894,6 +901,12 @@ sharing.
 | `test_settings.py` | Settings singleton `get_param`/`set_param`, defaults, `open_settings_form`, API URL validation, protected-field writes, bus notify |
 | `test_user.py` | `connect.user` creation, unique-user constraint, group management side effects, URI/extension lookups, defaults and language list |
 | `test_access_rights.py` | The User/Admin/Webhook ACLs and own-record rules on the ledger models |
+| `test_company_scope.py` | Company rules on calls, channels and recordings |
+| `test_call_origin.py` | Click-to-call origin and chatter registration |
+| `test_dashboard.py` | Dashboard periods, filters and company totals |
+| `test_contact_documents.py` | Contact document registry and access |
+| `test_bridge_upgrade.py` | Bridge handover and retirement |
+| `calls.test.mjs`, `dashboard.test.mjs` | Node tests of the widget and dashboard helpers |
 
 Shared fixtures live in `common.py`.
 
