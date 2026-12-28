@@ -93,6 +93,20 @@ class TestLivekitAgent(LivekitTestCommon):
             'caller': 'anonymous', 'called': '+15550000001'})
         self.assertEqual(agent._live_phone('SIP_hidden'), '')
 
+    def test_new_lead_keeps_the_main_phone_of_the_contact(self):
+        agent = self._create_agent(enable_crm_tools=True)
+        if 'upsert_crm_lead' not in agent._enabled_tools():
+            self.skipTest('Connect CRM is not installed')
+        main_phone = self.partner.phone
+        self.partner.mobile = '+15551230009'
+        result = agent._execute_tool(
+            'upsert_crm_lead', {'phone': self.partner.mobile, 'title': 'Demo'})
+        lead = self.env['crm.lead'].browse(result['lead_id'])
+        self.assertEqual(lead.partner_id, self.partner)
+        self.assertEqual(self.partner.phone, main_phone)
+        self.assertEqual(lead.mobile, '+15551230009')
+        self.assertFalse(lead.user_id)
+
     def test_wizard_accepts_formatted_number(self):
         trunk = self._create_trunk(outbound_trunk_sid='ST_out')
         callerid = self.env['connect.livekit.outgoing_callerid'].create({
