@@ -327,3 +327,66 @@ class TestMessageReadAccess(ConnectTestCommon):
             'status': 'received',
         })
         self.assertEqual(msg.with_user(user).read(['body'])[0]['id'], msg.id)
+
+    def _message(self, **vals):
+        return self.env['connect.message'].create(dict({
+            'from_number': '+15550001111', 'to_number': '+15550002222', 'status': 'received',
+        }, **vals))
+
+    def test_message_link_needs_access_to_the_record(self):
+        """A later customer reply is posted to the linked record as superuser."""
+        user = new_test_user(self.env, login='ar_message_linker', groups='base.group_user,connect.group_user')
+        hidden = self.env['ir.config_parameter'].create({'key': 'connect.test_hidden', 'value': '1'})
+        link = {'res_model': hidden._name, 'res_id': hidden.id}
+        numbers = {'from_number': '+15550001111', 'to_number': '+15550002222'}
+        messages = self.env['connect.message'].with_user(user)
+        message = self._message().with_user(user)
+        for bad in (link, {'res_model': 'res.partner', 'res_id': self.partner.id + 10 ** 6},
+                    {'res_model': 'connect.no_such_model', 'res_id': 1}):
+            with self.subTest(link=bad):
+                with self.assertRaises(AccessError):
+                    message.write(bad)
+                with self.assertRaises(AccessError), self.env.cr.savepoint():
+                    messages.create(dict(numbers, **bad))
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            messages.with_context(
+                default_res_model=hidden._name, default_res_id=hidden.id).create(numbers)
+        # The two halves of a link can be written one after the other.
+        message.write({'res_model': hidden._name})
+        with self.assertRaises(AccessError):
+            message.write({'res_id': hidden.id})
+        message.write({'res_model': 'res.partner', 'res_id': self.partner.id})
+        self.assertEqual(message.res_id, self.partner.id)
+
+    def test_message_keeps_an_unchanged_hidden_link(self):
+        user = new_test_user(self.env, login='ar_message_keeper', groups='base.group_user,connect.group_user')
+        hidden = self.env['ir.config_parameter'].create({'key': 'connect.test_kept', 'value': '1'})
+        link = {'res_model': hidden._name, 'res_id': hidden.id}
+        message = self._message(**link).with_user(user)
+        message.write(dict(link, partner=self.partner.id))
+        self.assertEqual(message.partner, self.partner)
+
+    def test_message_handlers_may_link_any_record(self):
+        hidden = self.env['ir.config_parameter'].create({'key': 'connect.test_routed', 'value': '1'})
+        link = {'res_model': hidden._name, 'res_id': hidden.id}
+        webhook = self.env.ref('connect.user_connect_webhook')
+        self._message().with_user(webhook).write(link)
+        self._message().with_user(webhook).sudo().write(link)
+
+    def test_message_receipt_is_read_only_for_users(self):
+        user = new_test_user(self.env, login='ar_message_editor', groups='base.group_user,connect.group_user')
+        admin = new_test_user(self.env, login='ar_message_fixer', groups='base.group_user,connect.group_admin')
+        message = self._message(body='Original')
+        for vals in ({'body': 'Forged'}, {'status': 'failed'}, {'from_number': '+15550009999'},
+                     {'sender_user': user.id}, {'direction': 'outgoing'}):
+            with self.subTest(vals=vals), self.assertRaises(AccessError):
+                message.with_user(user).write(vals)
+        message.with_user(user).write({'body': 'Original', 'status': 'received', 'sender_user': False,
+                                       'error_message': '', 'from_city': 'Toronto'})
+        self.assertEqual(message.from_city, 'Toronto')
+        message.with_user(admin).write({'body': 'Corrected'})
+        self.assertEqual(message.body, 'Corrected')
+        draft = self._message(status='draft').with_user(user)
+        draft.write({'body': 'New text'})
+        with self.assertRaises(AccessError):
+            draft.write({'sender_user': user.id})

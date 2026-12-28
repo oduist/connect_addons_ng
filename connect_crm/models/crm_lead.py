@@ -121,7 +121,7 @@ class Lead(models.Model):
         if not number:
             return False
         country = self.country_id or self.partner_id.country_id or self.company_id.country_id
-        if country and not self.env['connect.settings'].sudo().get_param('disable_phone_format'):
+        if country:
             # An invalid number stays as typed, not reread in another country.
             return format_number(self, number, country=country.code)
         return self.env['res.partner']._normalize_phone(number)
@@ -173,7 +173,7 @@ class Lead(models.Model):
         e164_number = format_number(
             self, original, country=country or self.env.company.country_id.code, format_type='e164',
         )
-        # A lead keeps a number as typed when formatting is off or impossible.
+        # A lead keeps a number as typed when it cannot be formatted.
         for candidate in dict.fromkeys([e164_number, original, '+' + number, number]):
             lead = self._search_lead_by_number(candidate)
             if lead:
