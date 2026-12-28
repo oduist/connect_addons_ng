@@ -28,7 +28,10 @@ holding it.
 
 Extensions are dialed from registered devices and the browser phone: a call
 to `101` from a device on the tenant domain is routed by the SIP domain's app
-to extension 101. Click-to-call to a short number works the same way.
+to extension 101. Click-to-call to an extension works the same way.
+
+The form previews the markup an extension plays. Python and `model.method`
+apps are not previewed, because they run only during a call.
 
 ## Outgoing caller IDs
 

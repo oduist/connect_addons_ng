@@ -206,6 +206,9 @@ class ConnectMessage(models.Model):
             return super().send(
                 recipient, body, res_id=res_id, res_model=res_model,
                 outgoing_callerid=outgoing_callerid, **kwargs)
+        # Reachable over RPC, while the API key and the default caller ID are
+        # read with sudo. Only Connect users may send paid messages.
+        self.check_access('create')
         sender_user = self.env.user
         record = None
         if res_model and res_id and res_model in self.env:
