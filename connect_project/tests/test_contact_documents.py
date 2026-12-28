@@ -26,3 +26,12 @@ class TestProjectPhoneDocuments(TransactionCase):
         self.assertEqual(self.env['project.project'].search(doc('projects')['domain']), project)
         self.assertEqual(self.env['project.task'].search(doc('tasks')['domain']), task)
         self.assertEqual(doc('tasks')['context']['default_partner_id'], contact.id)
+        self.env['project.task'].create({
+            'name': 'Task template', 'partner_id': contact.id,
+            'project_id': project.id, 'is_template': True})
+        template = self.env['project.project'].create({
+            'name': 'Project template', 'partner_id': contact.id, 'is_template': True})
+        self.env['project.task'].create({
+            'name': 'Template step', 'partner_id': contact.id, 'project_id': template.id})
+        self.assertEqual(self.env['project.project'].search(doc('projects')['domain']), project)
+        self.assertEqual(self.env['project.task'].search(doc('tasks')['domain']), task)
