@@ -7,7 +7,7 @@ adds a single access rule of its own.
 
 | Group | Technical name | Purpose |
 |-------|----------------|---------|
-| **Connect User** | `connect.group_user` | Read access to Connect records |
+| **Connect User** | `connect.group_user` | Read, create and edit calls within the core record rules, but not delete them |
 | **Connect Administrator** | `connect.group_admin` | Full CRUD on Connect records |
 | **Connect Webhook** | `connect.group_webhook` | Identity used by the public webhook controllers that ingest provider events |
 

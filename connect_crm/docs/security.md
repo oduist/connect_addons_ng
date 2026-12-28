@@ -11,7 +11,7 @@ follows the core convention:
 
 | Group | On CRM features |
 |-------|-----------------|
-| `connect.group_user` (Connect User) | Read access, in line with core; sees linked leads/sources on calls per standard CRM rights. |
+| `connect.group_user` (Connect User) | Read, create and edit calls within the core record rules, but not delete them; sees linked leads/sources on calls per standard CRM rights. |
 | `connect.group_admin` (Connect Administrator) | Full CRUD, including the **CRM** tab of the settings form. |
 | `connect.group_webhook` (Connect Webhook) | The dedicated identity used by public webhook controllers — see below. |
 
