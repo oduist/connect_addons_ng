@@ -122,13 +122,16 @@ class Number(models.Model):
         client = self.env['connect.settings'].get_voicetel_client()
         # Finish pagination before updating webhooks or reconciling local SIDs.
         numbers = list(client.incoming_phone_numbers.iter())
+        remote_sids = [k.sid for k in numbers]
         for number in numbers:
             rec = self.search([('sid', '=', number.sid)], limit=1)
             if not rec:
-                # Adopt a number entered by hand together with its route.
+                # Adopt a number entered by hand, or one with the SID of a
+                # previous account, together with its route. A routed entry
+                # goes before one without a destination.
                 rec = self.search([
                     ('phone_number', '=', number.phone_number),
-                    ('sid', '=', False)], limit=1)
+                    ('sid', 'not in', remote_sids)], order='destination, id', limit=1)
                 rec.with_context(skip_voicetel_sync=True).write({'sid': number.sid})
             if not rec:
                 rec = self.create(
@@ -150,7 +153,7 @@ class Number(models.Model):
         # Remove numbers that exist only in Odoo
         numbers_to_remove = self.search(
             [
-                ('sid', 'not in', [k.sid for k in numbers]),
+                ('sid', 'not in', remote_sids),
                 ('sid', '!=', False),
             ]
         )
