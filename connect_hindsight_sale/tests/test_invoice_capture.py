@@ -13,6 +13,7 @@ class TestInvoiceCapture(TestSaleCommon):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        cls.partner = cls.env["res.partner"].create({"name": "Test Partner"})
         cls.env["connect.settings"].sudo().set_param("memory_enabled", True)
 
     def _account_payloads(self, partner, tag=None):
@@ -73,6 +74,9 @@ class TestInvoiceCapture(TestSaleCommon):
         events = self._account_payloads(self.partner, tag="move_type:in_invoice")
         self.assertTrue(events, "vendor bill must emit a lifecycle event")
         self.assertIn("role:vendor", events[0]["tags"])
+        self.assertIn("Vendor bill", events[0]["text"])
+        self.assertIn(": %.2f %s due" % (
+            move.amount_total, move.currency_id.name), events[0]["text"])
 
     def test_own_company_partner_invoice_emits_nothing(self):
         """Invoice posting now applies the external-partner gate: an invoice to
@@ -91,3 +95,25 @@ class TestInvoiceCapture(TestSaleCommon):
         move.action_post()
         self.assertFalse(self._account_payloads(own),
                          "own-company partner invoice must not be captured")
+
+    def test_repost_ends_at_the_current_amount(self):
+        move = self.env["account.move"].create({
+            "move_type": "out_invoice",
+            "partner_id": self.partner.id,
+            "invoice_date": fields.Date.today(),
+            "invoice_line_ids": [Command.create({
+                "product_id": self.product_a.id,
+                "price_unit": 100.0,
+                "quantity": 1.0,
+            })],
+        })
+        # Every repost with a new text counts, an unchanged one does not.
+        for price, count in ((100.0, 1), (100.0, 1), (200.0, 2),
+                             (100.0, 3), (100.0, 3), (200.0, 4)):
+            move.invoice_line_ids.price_unit = price
+            move.action_post()
+            events = self._account_payloads(self.partner, tag="move_type:out_invoice")
+            self.assertEqual(len(events), count)
+            self.assertEqual(events[-1]["data"]["amount_total"], move.amount_total)
+            self.assertEqual(events[-1]["dedup_key"], "account.move-%s@posted" % move.id)
+            move.button_draft()
