@@ -27,4 +27,4 @@ sipp "$SIPP_REMOTE_IP:$remote_port" \
   -sf scenario.xml -inf users.csv -s "$SIPP_DESTINATION" \
   -i "$local_ip" -p "$local_port" -mi "$local_ip" -mp "$media_port" \
   -cid_str "pipecat-e2e-${run_id}-%u@%s" \
-  -m 1 -timeout 30000 -trace_err -trace_msg
+  -m 1 -timeout 60s -trace_err -trace_msg
