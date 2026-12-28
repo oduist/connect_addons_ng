@@ -13,6 +13,11 @@ export const pbxActionService = {
     dependencies: ["action", "notification", 'bus_service'],
 
     start(env, {action, notification, bus_service}) {
+        // These adapters subscribe to the same provider-neutral channels.
+        // A second subscriber would show every notification twice.
+        const services = registry.category("services")
+        if (["connectActionService", "connectInfobipActionService"]
+            .some(name => services.contains(name))) return
         this.routerBus = env.bus
         this.action = action
         this.notification = notification
