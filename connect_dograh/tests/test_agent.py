@@ -69,6 +69,15 @@ class TestDograhAgent(DograhTestCommon):
         self.assertIn('park_timeout=1800', dialplan)
         self.assertNotIn('sched_api', dialplan)
 
+    def test_click_to_call_reports_the_real_caller(self):
+        exten = self._create_extension(self._create_agent())
+        with patch('odoo.addons.connect_dograh.models.agent.requests.post') as post:
+            post.return_value = make_response(200, RUN_REPLY)
+            exten._generate_dialplan({
+                **DIALPLAN_PARAMS, 'Caller-Caller-ID-Number': '9001',
+                'variable_odoo_caller_id_number': '1001'})
+        self.assertEqual(post.call_args[1]['json']['from_number'], '1001')
+
     def test_archived_agent_does_not_start_a_run(self):
         agent = self._create_agent()
         exten = self._create_extension(agent)
