@@ -4,7 +4,8 @@ from psycopg2.extensions import TransactionRollbackError
 
 from odoo import api, fields, models
 
-from odoo.addons.connect.models.settings import debug
+from odoo.addons.connect.models.res_partner import strip_number
+from odoo.addons.connect.models.settings import debug, MAX_EXTEN_LEN
 
 logger = logging.getLogger(__name__)
 
@@ -103,11 +104,10 @@ class HelpdeskCall(models.Model):
             else:
                 debug(self, 'No helpdesk call auto create rule matched for {}'.format(self.id))
                 return False
-            user_id = self.answered_pbx_user.user.id or (
-                self.called_pbx_users and self.called_pbx_users[:1].user.id
-            )
-            if not user_id:
-                user_id = default_user.id if default_user else False
+            # The PBX user may belong to someone else by now, so the account
+            # recorded on the call goes first.
+            user_id = (self.answered_user.id or self.answered_pbx_user.user.id
+                       or self.called_pbx_users[:1].user.id or default_user.id)
             data = {
                 'name': self.partner.name or self.caller or self.name,
                 'partner_id': self.partner.id,
@@ -119,6 +119,9 @@ class HelpdeskCall(models.Model):
                 return False
             if self.called_pbx_users:
                 debug(self, 'Autocreate skip "out" call to local users')
+                return False
+            if not self.partner and len(strip_number(self.called or '')) <= MAX_EXTEN_LEN:
+                debug(self, 'Autocreate skip "out" call to an extension or service code')
                 return False
             if self.status == 'completed' and out_answered:
                 debug(self, 'Creating a ticket for answered outgoing call.')
