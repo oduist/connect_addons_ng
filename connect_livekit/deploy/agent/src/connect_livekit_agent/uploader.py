@@ -53,7 +53,10 @@ class Uploader:
                 size = path.stat().st_size
             except OSError:
                 return False
-            if size == last and size > 0:
+            if not size:
+                # Nothing to upload yet. Do not hold up the other files.
+                return False
+            if size == last:
                 return True
             last = size
             time.sleep(STABLE_POLL_DELAY)

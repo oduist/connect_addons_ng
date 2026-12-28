@@ -44,8 +44,10 @@ Point the carrier trunk at this host, UDP/TCP port 5060 (`sip` service),
 RTP 10000-10100/udp. Create the trunk + numbers in Odoo (Connect →
 LiveKit); Odoo pushes inbound/outbound trunks and dispatch rules to
 LiveKit itself. Behind NAT prefer `network_mode: host` for the sip
-service and set the external IP in `sip.yaml`. With host networking remove
-the `ports` of the `sip` service, publish Redis on loopback only
+service and replace `use_external_ip` in `sip.yaml` with
+`nat_1_to_1_ip: <public IP>`. The service does not start when both are set.
+With host networking remove the `ports` of the `sip` service, publish Redis on
+loopback only
 (`127.0.0.1:6379:6379`), and use `127.0.0.1` instead of the `redis` and
 `livekit` host names in `sip.yaml`.
 
