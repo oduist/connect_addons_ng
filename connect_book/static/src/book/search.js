@@ -2,6 +2,7 @@
 
 // Use the same positions in the inert copy and in the rendered page.
 export const TEXT_BLOCKS = "h1,h2,h3,h4,h5,h6,p,li,th,td,pre,.o_book_tab_label";
+const NESTED_BLOCKS = ["OL", "UL", "P", "PRE", "DIV", "TABLE", "BLOCKQUOTE"];
 
 function tidy(text) {
     return text.normalize("NFC").trim().replace(/\s+/gu, " ");
@@ -14,10 +15,11 @@ function readBlocks(html) {
     return Array.from(template.content.querySelectorAll(TEXT_BLOCKS), (node) => {
         let text = node.textContent;
         if (node.tagName === "LI") {
-            // A nested list item will have its own result and destination.
-            text = Array.from(node.childNodes)
-                .filter((child) => !["OL", "UL", "P", "PRE"].includes(child.nodeName))
-                .map((child) => child.textContent).join(" ");
+            // Nested blocks have their own results and destinations.
+            // Inline markup joins without a space, so a phrase stays searchable.
+            text = Array.from(node.childNodes, (child) =>
+                NESTED_BLOCKS.includes(child.nodeName) ? " " : child.textContent
+            ).join("");
         }
         return {text, heading: /^H[1-6]$/.test(node.tagName)};
     });

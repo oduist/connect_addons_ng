@@ -161,3 +161,41 @@ class TestMarkdown(BaseCase):
         result = md_to_html("| Route | Strip |\n| --- | --- |\n| " + chr(96) + r"112\|911" + chr(96) + " | 0 |")
         self.assertIn("<code>112|911</code>", result)
         self.assertEqual(result.count("<td>"), 2)
+
+    def test_backslash_escapes_are_literal(self):
+        self.assertIn("<strong>*43</strong>", md_to_html(r"Dial **\*43**."))
+        self.assertIn("<code>\\*</code>", md_to_html(r"`\*`"))
+        self.assertIn('href="#"', md_to_html(r"[x](javascript\:alert)"))
+
+    def test_url_asterisks_are_not_emphasis(self):
+        html = md_to_html("[a](https://example.org/*b*)")
+        self.assertIn('href="https://example.org/*b*"', html)
+
+    def test_keyboard_keys(self):
+        self.assertIn("<kbd>Enter</kbd>", md_to_html("Press <kbd>Enter</kbd>."))
+        self.assertIn("<code>&lt;kbd&gt;</code>", md_to_html("`<kbd>`"))
+
+    def test_heading_keeps_an_attached_hash(self):
+        self.assertIn(">C#</h2>", md_to_html("## C#"))
+        self.assertIn(">Title</h2>", md_to_html("## Title ##"))
+
+    def test_nested_content_keeps_relative_indentation(self):
+        html = md_to_html("- a\n  - b\n    - c\n")
+        self.assertEqual(html.count("<ul>"), 3)
+        html = md_to_html("- a\n\n  ```yaml\n  x:\n    y: 1\n  ```\n")
+        self.assertIn("x:\n  y: 1</code>", html)
+        self.assertIn(">code</code>", md_to_html("- a\n\n\t```\n\tcode\n\t```\n"))
+
+    def test_resumed_ordered_list_keeps_its_number(self):
+        self.assertIn('<ol start="4"><li>four</li></ol>', md_to_html("4. four\n"))
+
+    def test_quote_ends_a_list(self):
+        self.assertIn("</ul>\n<blockquote>", md_to_html("- a\n> quote\n"))
+
+    def test_fence_length_and_options(self):
+        html = md_to_html("````md\n```\nx\n```\n````\nAfter\n")
+        self.assertEqual(html.count("<pre>"), 1)
+        self.assertIn("<p>After</p>", html)
+        html = md_to_html('```yaml title="a.yml"\nx: 1\n```\nAfter\n')
+        self.assertIn('class="language-yaml">x: 1</code>', html)
+        self.assertIn("<p>After</p>", html)
