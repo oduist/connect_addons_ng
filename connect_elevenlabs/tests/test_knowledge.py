@@ -1,6 +1,8 @@
 import base64
 from unittest.mock import patch
 
+from psycopg2.extensions import TransactionRollbackError
+
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import TransactionCase, new_test_user, tagged
 from odoo.tools.binary import BinaryBytes
@@ -128,7 +130,47 @@ class TestKnowledge(TransactionCase):
             {'id': 'running', 'seed_url': 'https://example.com/', 'status': 'processing'}]
         doc.action_crawl()
         self.assertEqual(doc.crawl_id, 'running')
+        self.assertFalse(doc.error_message)
         self.remote.request.assert_called_once()
+
+    def test_unconfirmed_crawl_of_a_draft_is_found_again(self):
+        doc = self.docs.create({'name': 'Site', 'document_type': 'url', 'url': 'https://example.com'})
+        self.remote.request.side_effect = ProviderError('create_crawl_job_route')
+        doc.action_crawl()
+        self.assertEqual(doc.state, 'unknown')
+        self.remote.pages.return_value = []
+        with self.assertRaises(ValidationError):
+            doc.action_crawl()
+        self.remote.pages.return_value = [
+            {'id': 'running', 'seed_url': 'https://example.com', 'status': 'queued'}]
+        doc.action_crawl()
+        self.assertEqual(doc.crawl_id, 'running')
+        self.remote.request.assert_called_once()
+
+    def test_crawl_missing_in_elevenlabs_is_released(self):
+        doc = self.docs.create({'name': 'Site', 'document_type': 'url', 'url': 'https://example.com',
+                                'crawl_id': 'gone'})
+        self.remote.request.side_effect = ProviderError('get_crawl_job_route', 503)
+        with self.assertRaises(ProviderError):
+            doc.action_crawl_status()
+        self.assertEqual(doc.crawl_id, 'gone')
+        self.remote.request.side_effect = ProviderError('get_crawl_job_route', 404)
+        doc.action_crawl_status()
+        self.assertFalse(doc.crawl_id)
+
+    def test_database_conflict_is_found_before_a_document_is_sent(self):
+        text = self.docs.create({'name': 'Notes', 'document_type': 'text', 'text': 'Test'})
+        site = self.docs.create({'name': 'Site', 'document_type': 'url', 'url': 'https://example.com'})
+        self.remote.pages.return_value = []
+        with patch.object(type(self.env['connect.settings']), '_elevenlabs_lock_receipts', autospec=True,
+                          side_effect=TransactionRollbackError()):
+            for action in (text.action_upload, site.action_crawl):
+                with self.assertRaises(TransactionRollbackError):
+                    action()
+        self.remote.request.assert_not_called()
+        self.remote.request.return_value = {'id': 'doc_new'}
+        text.action_upload()
+        self.assertEqual(text.knowledge_id, 'doc_new')
 
     def test_leftover_message_does_not_block_a_crawl(self):
         doc = self.docs.create({'name': 'Site', 'knowledge_id': 'site', 'state': 'active', 'document_type': 'url',
