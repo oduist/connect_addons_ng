@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import hashlib
 import logging
+import time
 from datetime import datetime, timezone
 
 from odoo import api, fields, models
@@ -73,6 +74,10 @@ class Channel(models.Model):
         dn = str(event.get('dn') or '')
         sid = self._threecx_sid(event)
         existing = self.sudo().search([('sid', '=', sid)], limit=1)
+        if kind == 'remove' and not existing and not state:
+            # The agent never saw this participant: nothing tells whose call
+            # it was, and a missed call from nobody would notify the user.
+            return False
 
         connect_user = self.env['connect.user'].sudo()
         if dn:
@@ -111,19 +116,42 @@ class Channel(models.Model):
 
     @api.model
     def _threecx_apply_upsert(self, event, state, params, existing):
-        answered = state.get('status') == 'Connected'
+        # Other statuses can follow the answer, for example during a transfer.
+        answered = (state.get('status') == 'Connected'
+                    or bool(existing.threecx_answered))
         params['status'] = 'in-progress' if answered else 'ringing'
         if existing:
             params['duration'] = existing.duration
+        party = ('called' if params['technical_direction'] == 'outbound-api'
+                 else 'caller')
+        learned = existing and params[party] and not existing[party]
         channel = self.process_channel_event(params)
+        if learned:
+            channel._threecx_set_party(party)
         updates = self._threecx_id_updates(channel, state)
         if answered and not channel.threecx_answered:
             updates['threecx_answered'] = _dt_from_epoch(
                 event.get('answered_at')) or fields.Datetime.now()
         if updates:
             channel.write(updates)
-        self.env['connect.call'].process_call_event(channel)
+        # Events queued during an outage keep the time of the call.
+        ts = event.get('ts')
+        started = (_dt_from_epoch(ts) if type(ts) in (int, float)
+                   and 0 < ts <= time.time() + 60 else None)
+        self.env['connect.call'].process_call_event(
+            channel, started_at=started)
         return channel
+
+    def _threecx_set_party(self, party):
+        """The first event of a leg can lack the other party. Core sets the
+        call number and the partner only when it creates the records."""
+        self.ensure_one()
+        if self.call and not self.call[party]:
+            self.call[party] = self[party + '_number']
+        if not self.partner:
+            self.partner = self._find_partner(
+                self.caller_pbx_user, self.called_pbx_user,
+                self.caller, self.called, self.technical_direction)
 
     @api.model
     def _threecx_apply_remove(self, event, params, existing):

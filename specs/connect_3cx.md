@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect 3CX
 - **Technical:** `connect_3cx`
-- **Version:** 18.0.1.0.1
+- **Version:** 18.0.1.0.3
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -148,6 +148,10 @@ into core `process_channel_event` + `process_call_event`:
   flips direction (pre-created originate legs stay `outbound-api`);
 - upsert: `Connected` → `in-progress` + `threecx_answered` stamp, else
   `ringing`; replays after a final status are ignored;
+- an answered leg stays `in-progress` whatever status follows. A party
+  number missing from the first event is added to the call later;
+- `call.started_at` is the event time, also for events delivered late;
+- remove of a participant without any known state creates no call;
 - remove: `completed` with duration `ts − threecx_answered` when
   answered, else `no-answer`.
 
@@ -179,6 +183,10 @@ returns:
   "phone_mobile": "...", "email": "..."}}
 ```
 
+`<base>` is `web_base_url`, because agents open the link in a browser.
+The phone that matched is returned exactly as 3CX sent it (in
+`phone_business` when neither phone matches, for example for a parent
+company): 3CX discards a result without the searched number.
 `{}` when there is no match. Stamps `threecx_last_lookup`.
 
 ### `POST /3cx/webhook/report_call`
@@ -203,7 +211,8 @@ Processing (under `connect.user_connect_webhook`):
    `hh:mm:ss`; 0 for unanswered.
 4. Core `process_channel_event` + `process_call_event`; `entity_id`
    (our own lookup output = partner id) backfills `channel.partner`
-   when number matching found nothing.
+   when number matching found nothing. `call.started_at` comes from
+   `start_utc_millis`, because the journal arrives after hangup.
 5. When `recording_url`/`transcription`/`summary` present: a
    `connect.recording` reference is created with `skip_transcription`
    context (`media_url` points into the 3CX web client — audio not
@@ -229,8 +238,10 @@ writing the moment the admin disables the tier):
   the webhook user;
 - `PUT/POST /3cx/webhook/recording/<recid>.<ext>?callid=…` — recording
   audio from the agent's XAPI poller; deduped by `(sid, source='3cx')`,
-  matched to the channel by `threecx_callid` (orphan `call_sid`
-  `3cxrec-<recid>` otherwise); **no** `skip_transcription` — this is
+  matched to the channel by `threecx_callid`. The published XAPI has no
+  call id on recordings, so otherwise the answered agent channel with the
+  same extension and external number that was connected at `start_time`
+  is used (orphan `call_sid` `3cxrec-<recid>` without a match); **no** `skip_transcription` — this is
   real audio, core transcription applies;
 - `POST /3cx/webhook/heartbeat` — agent status stamps.
 - `GET /3cx/api/config` (`controllers/agent_api.py`, Bearer + `sudo()`)
@@ -239,8 +250,8 @@ writing the moment the admin disables the tier):
 
 In deep mode `report_call` first calls `_merge_into_agent_channel()`:
 match an agent-created channel (`sid like '3cxcc-%'`, same
-extension/number leg shape, `create_date` within ±180 s of
-`start_utc_millis`) and attach the 3CX-AI-only artifacts
+extension/number leg shape, numbers compared on their trailing digits,
+`call.started_at` within ±180 s of `start_utc_millis`) and attach the 3CX-AI-only artifacts
 (transcript/summary/recording URL fill-if-empty on the channel's
 recording, or a reference recording when the poller produced none);
 falls back to the phase-1 creation path when nothing matches.
@@ -254,7 +265,8 @@ template as `odoo_connect_3cx.xml`.
 
 3CX V20 server-side template, `string.Template` placeholders
 `$odoo_url`/`$api_key` substituted at download. Structure:
-`<Number Prefix="Plus" MaxLength="[MaxLength]"/>`, custom-header auth
+`<Number Prefix="Plus" MaxLength=""/>` (the 3CX contact options must not cut
+the number), `SupportsTranscription="true"`, custom-header auth
 (`Authentication Type="No"` + `X-Connect-Api-Key` header per request),
 three scenarios:
 - lookup (empty Id): GET with `[[Number].Replace("+","%2B")]` +
@@ -305,6 +317,9 @@ with a JSON runtime cache, debounced reconciler, heartbeat. Modules:
   at `POST /connect/token`, proactive refresh at 80% of expires_in,
   single retry on 401) + Call Control (`/callcontrol`, makecall) and
   XAPI helpers (`Recordings` OData listing, `Pbx.DownloadRecording`);
+- `odoo_client.py` — ordered event outbox. Outages are retried without
+  limit. An event Odoo rejects three times is sent alone and then dropped
+  so later events continue. Queued events are flushed on shutdown;
 - `ws.py` — `wss://<pbx>/callcontrol/ws` loop (Bearer, exponential
   backoff, token invalidation on failure, reconcile on reconnect);
 - `handler.py` + `state.py` — participant registry: Upsert → re-GET
@@ -312,15 +327,19 @@ with a JSON runtime cache, debounced reconciler, heartbeat. Modules:
   removes for the reconciler;
 - `recordings.py` — XAPI poller tracking the highest seen recording id
   in the state file; defensive metadata pass-through, stops advancing
-  past a failed upload (Odoo dedupes by recording id);
+  past a failed upload (Odoo dedupes by recording id). A recording that
+  is missing, empty or too large for Odoo (HTTP 413) is skipped after ten
+  polls;
 - `reconciler.py` — `config` scope (pull `/3cx/api/config`, cache,
-  invalidate token on credential change) + `participants` scope
-  (diff `GET /callcontrol` dump against the registry);
+  invalidate token and reopen the WebSocket on a PBX URL or credential
+  change; only values supplied by Odoo are cached) + `participants` scope
+  (diff `GET /callcontrol` dump against the registry, including status);
 - `http_server.py` — `/originate`, `/sync`, `/api/status`, `/healthz`,
   `/3cx/healthz` (Bearer = shared `threecx_api_key`).
 
 On SIGTERM or SIGINT the agent allows up to five seconds for HTTP requests
-to finish before stopping background tasks and closing the PBX and Odoo clients.
+to finish, stops background tasks, sends queued events for up to three seconds
+and closes the PBX and Odoo clients.
 
 Env bootstrap: `ODOO_URL`, `AGENT_TOKEN` (+ optional `PBX_URL`,
 `CLIENT_ID`, `CLIENT_SECRET`, `VERIFY_TLS`). Build Linux AMD64 and ARM64

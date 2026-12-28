@@ -24,6 +24,7 @@ from .config import (
     AgentSettings,
     apply_cache_to_settings,
     load_runtime_cache,
+    runtime_cache_path,
 )
 from .handler import CallControlHandler
 from .http_server import build_app
@@ -36,6 +37,9 @@ from .ws import CallControlWS
 
 logger = logging.getLogger("connect_3cx_agent")
 
+# Uvicorn may use five of the ten seconds Docker allows for a stop.
+FLUSH_TIMEOUT = 3.0
+
 
 def setup_logging(level: str) -> None:
     logging.basicConfig(
@@ -43,8 +47,10 @@ def setup_logging(level: str) -> None:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
     for name in ("httpcore", "httpcore.http11", "httpcore.connection",
-                 "httpx", "websockets"):
+                 "websockets"):
         logging.getLogger(name).setLevel(logging.INFO)
+    # At INFO httpx logs every URL, and recording URLs carry phone numbers.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 async def heartbeat_loop(settings: AgentSettings, odoo: OdooClient,
@@ -122,6 +128,7 @@ async def run(settings: AgentSettings) -> None:
         reconciler.trigger("participants")
 
     ws.on_connect = _on_ws_connect
+    reconciler.on_pbx_change = ws.reconnect
 
     started_at = time.time()
     app = build_app(settings, tcx, odoo, handler, ws,
@@ -155,6 +162,11 @@ async def run(settings: AgentSettings) -> None:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        try:
+            await asyncio.wait_for(odoo.flush(), timeout=FLUSH_TIMEOUT)
+        except Exception as exc:
+            logger.warning("%d event(s) not delivered before shutdown: %s",
+                           odoo.outbox_depth(), exc or type(exc).__name__)
         await odoo.close()
         await tcx.close()
 
@@ -165,7 +177,7 @@ def main() -> None:
     setup_logging(settings.log_level)
 
     cache = load_runtime_cache(
-        settings.state_path.replace("state.json", "config.json"))
+        runtime_cache_path(settings.state_path))
     if cache:
         apply_cache_to_settings(settings, cache)
         logger.info("Loaded runtime config cache")
