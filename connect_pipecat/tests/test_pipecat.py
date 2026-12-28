@@ -37,6 +37,31 @@ class TestPipecatAgent(TransactionCase):
         self.assertTrue(self.agent.generate_dialplan._api_private)
         self.assertIn('mono 16k pipecat {} true true 16000', xml)
 
+    def test_dialplan_matches_number_dialed_through_pattern(self):
+        exten = self.env['connect.freeswitch.exten'].create({
+            'number': '98[45]9', 'model': self.agent._name, 'res_id': self.agent.id,
+        })
+        xml = self.agent.generate_dialplan(
+            {'Caller-Destination-Number': '9849'}, exten=exten)
+        self.assertIn('expression="^9849$"', xml)
+
+    def test_elevenlabs_key_keeps_the_provider_restriction(self):
+        self.assertEqual(
+            self.settings._fields['elevenlabs_api_key'].groups, 'base.group_erp_manager')
+
+    def test_service_token_is_stored_without_spaces(self):
+        settings = self.settings.search([], limit=1)
+        settings.write({'display_pipecat_service_token': ' %s\n' % ('t' * 24)})
+        self.assertEqual(settings.pipecat_service_token, 't' * 24)
+        settings.write({'display_pipecat_service_token': '*' * 24})
+        self.assertEqual(settings.pipecat_service_token, 't' * 24)
+
+    def test_malformed_sidecar_url_reports_down(self):
+        settings = self.settings.search([], limit=1)
+        settings.pipecat_sidecar_url = 'ws://voice.example.com:port'
+        self.assertFalse(settings.check_pipecat_status())
+        self.assertEqual(settings.pipecat_status, 'DOWN')
+
     def test_health_failure_persists_status(self):
         settings = self.settings.search([], limit=1)
         settings.pipecat_status = 'UP'
@@ -161,6 +186,8 @@ class TestPipecatAPI(HttpCase):
 
     def test_transfer_stops_fork_then_transfers(self):
         calls = []
+        recording_url = self.settings.get_recording_webhook_url()
+        self.assertTrue(recording_url)
 
         def fake_api(_settings, command, args=''):
             calls.append((command, args))
@@ -175,10 +202,53 @@ class TestPipecatAPI(HttpCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(calls, [
             ('uuid_audio_fork', '%s stop pipecat' % self.channel.sid),
+            ('bgapi', 'uuid_record %s stop %s/%s__pipecat.wav' % (
+                self.channel.sid, recording_url, self.channel.sid)),
             ('uuid_transfer', '%s %s' % (
                 self.channel.sid, self.transfer_exten.number,
             )),
         ])
+
+    def test_summary_keeps_line_breaks(self):
+        self._post('/pipecat/call-result', {
+            'call_uuid': self.channel.sid, 'transcript': 'Caller: Hello',
+            'summary': 'Outcome <pending>\nNext step',
+        })
+        self.call.invalidate_recordset()
+        self.assertIn('&lt;pending&gt;', str(self.call.summary))
+        self.assertIn('<br', str(self.call.summary))
+
+    def test_retention_setting_removes_processed_audio(self):
+        self.settings.set_param('delete_recording_after_transcription', True)
+        self._post('/pipecat/call-result', {
+            'call_uuid': self.channel.sid, 'transcript': 'Caller: Hello',
+        })
+        self.assertTrue(self.recording.exists())
+        response = self._post('/pipecat/call-result', {
+            'call_uuid': self.channel.sid, 'transcript': 'Caller: Hello',
+            'summary': 'Said hello',
+        })
+        self.assertEqual(response.json()['recording_id'], self.recording.id)
+        self.assertFalse(self.recording.exists())
+        self.call.invalidate_recordset()
+        self.assertEqual(self.call.transcript, 'Caller: Hello')
+
+    def test_retention_keeps_the_only_copy_of_the_agent_transcript(self):
+        self.settings.set_param('delete_recording_after_transcription', True)
+        self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'call': self.call.id, 'channel': self.channel.id, 'call_sid': self.channel.sid,
+            'sid': self.channel.sid, 'status': 'completed', 'source': 'freeswitch',
+            'transcript': 'Human conversation', 'summary': 'Human summary',
+        })
+        self._post('/pipecat/call-result', {
+            'call_uuid': self.channel.sid, 'transcript': 'Caller: Hello',
+            'summary': 'Said hello',
+        })
+        self.call.invalidate_recordset()
+        self.assertEqual(self.call.transcript, 'Human conversation')
+        self.assertTrue(self.recording.exists())
+        self.recording.invalidate_recordset()
+        self.assertEqual(self.recording.transcript, 'Caller: Hello')
 
     def test_transcript_without_agent_recording_preserves_other_segments(self):
         self.recording.write({'sid': self.channel.sid + '__human', 'transcript': 'Human'})
