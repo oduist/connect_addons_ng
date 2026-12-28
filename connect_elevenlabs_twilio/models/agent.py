@@ -1,8 +1,9 @@
 import logging
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urljoin
 
 from odoo import api, fields, models
-from odoo.exceptions import AccessError, ValidationError
+from odoo.addons.connect_twilio.models.twilio_api import request as twilio_request
+from odoo.exceptions import AccessError, UserError, ValidationError
 from twilio.twiml.voice_response import Dial, VoiceResponse
 
 TWILIO_SIP_SIGNALING_IPS = (
@@ -22,6 +23,7 @@ logger = logging.getLogger(__name__)
 # Twilio abandons a voice webhook after 15 seconds. Connecting may take half
 # of this limit and the answer the rest, which leaves room for the reply.
 REGISTER_TIMEOUT = 8
+UNAVAILABLE = "The assistant is unavailable. Please try again later."
 
 
 class ElevenLabsAgent(models.Model):
@@ -46,16 +48,17 @@ class ElevenLabsAgent(models.Model):
     def _published_directory(self):
         dyn = super()._published_directory()
         users = self.env["connect.user"].sudo().search([])
+        # The transfer tool accepts digits only and needs a destination.
+        published_extens = self.env["connect.twilio.exten"].sudo().search(
+            [("is_published", "=", True)]).filtered(lambda e: e.number.isdigit() and e.dst)
         dyn["users_directory"] = ", ".join(
             "{} <{}>".format(u.user.name, u.twilio_exten.number)
-            for u in users if u.user and u.twilio_exten.is_published
+            for u in users if u.user and u.twilio_exten in published_extens
         )
 
-        published_extens = self.env["connect.twilio.exten"].sudo().search(
-            [("is_published", "=", True)])
         if published_extens:
             dyn["available_extensions"] = ", ".join(
-                '<{}> "{}"'.format(e.number, e.dst.display_name if e.dst else "")
+                '<{}> "{}"'.format(e.number, e.dst.display_name)
                 for e in published_extens
             )
 
@@ -107,7 +110,7 @@ class ElevenLabsAgent(models.Model):
                 twiml = ""
             if not twiml.strip():
                 response = VoiceResponse()
-                response.say("The assistant is unavailable. Please try again later.")
+                response.say(UNAVAILABLE)
                 return response
             return twiml
         target_url = "sip:{}@sip.rtc.elevenlabs.io:5060;transport=tcp".format(identifier)
@@ -124,7 +127,10 @@ class ElevenLabsAgent(models.Model):
                 "X-Connect-Channel-Sid": call_sid,
             })
         response = VoiceResponse()
-        dial = Dial(callerId=self._resolve_caller_id(request))
+        settings = self.env["connect.settings"].sudo()
+        dial = Dial(callerId=self._resolve_caller_id(request), action=urljoin(
+            settings.get_param("api_url"),
+            "connect_elevenlabs/dial_result#e={}".format(settings.get_param("twilio_edge"))))
         dial.sip(target_url)
         response.append(dial)
         return response
@@ -136,14 +142,11 @@ class ElevenLabsAgent(models.Model):
         SIP-client URIs and fall back to a real DID.
         """
         self.ensure_one()
-        caller = (request or {}).get("Caller") or ""
+        # Twilio reports the calling extension 101 as +101 in a menu.
+        caller = self.env["connect.channel"]._twilio_strip_exten_plus((request or {}).get("Caller") or "")
         if caller.startswith("+") and caller[1:].isdigit():
             return caller
-        default = self.env["connect.twilio.outgoing_callerid"].sudo().search(
-            [("is_default", "=", True)], limit=1)
-        if default and default.number:
-            return default.number
-        return "anonymous"
+        return self.env["connect.twilio.outgoing_callerid"].sudo()._active().number or "anonymous"
 
     @api.model
     def transfer(self, channel_sid=None, exten=None):
@@ -162,16 +165,20 @@ class ElevenLabsAgent(models.Model):
         exten_rec = self.env["connect.twilio.exten"].search(
             [("number", "=", str(exten).strip()), ("is_published", "=", True)], limit=1
         )
-        if not exten_rec:
+        if not exten_rec.dst:
             return "Extension unavailable. Choose a published extension."
-        exten = exten_rec
-        client = self.env["connect.settings"].get_client()
-        twiml = exten.render(
-            {
-                "Caller": channel.caller,
-                "Called": channel.called,
-                "CallSid": channel.sid,
-            }
-        )
-        client.calls(channel_sid).update(twiml=str(twiml))
+        try:
+            with self.env.cr.savepoint():
+                client = self.env["connect.settings"].get_client()
+                twiml = exten_rec.render(
+                    {
+                        "Caller": channel.caller,
+                        "Called": channel.called,
+                        "CallSid": channel.sid,
+                    }
+                )
+                twilio_request("call transfer", client.calls(channel_sid).update, twiml=str(twiml))
+        except UserError as error:
+            logger.warning("Agent transfer failed (%s)", type(error).__name__)
+            return "The transfer was not confirmed. Apologize and offer to take a message."
         return "Transfer Successful"
