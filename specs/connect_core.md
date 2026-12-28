@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect
 - **Technical:** `connect`
-- **Version:** 18.0.4.6.11
+- **Version:** 18.0.4.6.12
 - **Depends:** `base`, `mail`, `contacts`, `sms`, `resource`
 - **Python deps:** `phonenumbers`, `jinja2`, `httpx` (HTTP client used by settings), `openai` (for transcription - not Twilio-specific)
 - **Application:** True
@@ -309,6 +309,7 @@ Order: `create_date DESC`
 | `_reference_models()` | Dynamic selection of reference models |
 | `get_receive_message_values()` | Parse incoming webhook params into field values |
 | `send(recipient, body, res_id=None, res_model=None, outgoing_callerid=None, **kwargs)` | Messaging dispatcher terminal (mirror of `originate_call()`). Provider modules override: each handles the message when `connect.settings._get_message_provider()` returns its key, otherwise falls through to `super()`. The core base raises a `UserError` when no provider can handle the message. |
+| `create()` / `write()` | A customer reply is posted to `res_model`/`res_id` as superuser, so a user, including an administrator, can link only a record they can read. An unchanged link is not checked again. Connect users without the Admin group cannot change what was sent or received (`RECEIPT_FIELDS`: numbers, body, media, status, errors, sender) once the message is no longer a draft, nor `sender_user` on a draft. Superuser and the webhook user are exempt, and providers create receipts with `sudo()` after their own document check. |
 | `action_retry()` | Provider dispatch for failed messages. Selected adapters call the chained `_check_retry_provider(provider)` on the batch before sending. Core enforces ledger read access. |
 
 `composer_numbers` resolves the selected provider and reads its numbers
