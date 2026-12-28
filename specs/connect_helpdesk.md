@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Helpdesk
 - **Technical:** `connect_helpdesk`
-- **Version:** 20.0.1.0.11
+- **Version:** 20.0.1.0.12
 - **Depends:** `connect`, `helpdesk`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -102,7 +102,7 @@ Adds phone-lookup and a back-reference to calls.
 | `_search_ticket_by_number(number)` | Private: scoped to active records in non-folded stages |
 | `_get_connect_calls_count()` | Group visible calls by linked record for this user; 0 without access to calls |
 | `_get_phone_normalized()` | Compute |
-| `create()` | Override: if `connect_call_id` in context, link the new ticket to that call |
+| `create()` | Override: link a ticket created through the Ticket button (context `connect_ticket_call_id`) to that call. The shared `connect_call_id` does not link tickets. A deleted, hidden or already linked call is ignored |
 
 ---
 
