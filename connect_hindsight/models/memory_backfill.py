@@ -3,6 +3,7 @@ import logging
 from dateutil.relativedelta import relativedelta
 
 from odoo import _, api, fields, models
+from odoo.exceptions import ValidationError
 
 _logger = logging.getLogger(__name__)
 
@@ -38,6 +39,12 @@ class MemoryBackfill(models.Model):
     enqueued = fields.Integer(help="Events sent to the outbox (incl. deduped).")
     skipped = fields.Integer(help="Messages without external correspondence.")
 
+    @api.constrains("batch_size")
+    def _check_batch_size(self):
+        # Zero reads every message at once and a negative LIMIT is an SQL error.
+        if any(record.batch_size <= 0 for record in self):
+            raise ValidationError(_("The batch size must be greater than zero."))
+
     def _message_domain(self):
         self.ensure_one()
         domain = list(BASE_DOMAIN) + [("date", ">=", self.date_from)]
@@ -50,7 +57,10 @@ class MemoryBackfill(models.Model):
         mixin = self.env["connect.hindsight.mixin"]
         if self.state != "running" or not mixin._memory_enabled():
             return 0
-        messages = self.env["mail.message"].search(
+        # Sudo: jobs are admin-only and cover all partners. Without it
+        # mail.message drops unreadable rows after applying the limit, and a
+        # short batch would end the job early.
+        messages = self.env["mail.message"].sudo().search(
             self._message_domain() + [("id", ">", self.last_message_id)],
             order="id asc", limit=self.batch_size)
         if not messages:
@@ -59,22 +69,11 @@ class MemoryBackfill(models.Model):
         outbox = self.env["connect.hindsight.outbox"]
         enq = skip = 0
         for message in messages:
-            record = self.env[message.model].browse(message.res_id) \
-                if message.model in self.env else False
-            if not record or not record.exists() \
-                    or not hasattr(record, "_memory_targets") \
-                    or not record._memory_should_capture(
-                        message):
-                skip += 1
-                continue
-            matched = False
-            for target in record._memory_targets(message):
-                envelope = record._memory_build_envelope(message, target)
-                if envelope:
-                    outbox._enqueue(envelope)
-                    enq += 1
-                    matched = True
-            if not matched:
+            envelopes = mixin._memory_history_envelopes(message)
+            for envelope in envelopes:
+                outbox._enqueue(envelope)
+            enq += len(envelopes)
+            if not envelopes:
                 skip += 1
         self.write({
             "last_message_id": messages[-1].id,
@@ -117,6 +116,12 @@ class MemoryBackfillWizard(models.TransientModel):
     batch_size = fields.Integer(default=500, required=True)
     estimate = fields.Integer(string="Candidate messages", readonly=True)
 
+    @api.constrains("batch_size")
+    def _check_batch_size(self):
+        # Zero reads every message at once and a negative LIMIT is an SQL error.
+        if any(record.batch_size <= 0 for record in self):
+            raise ValidationError(_("The batch size must be greater than zero."))
+
     def _message_domain(self):
         domain = list(BASE_DOMAIN) + [("date", ">=", self.date_from)]
         if self.date_to:
@@ -125,7 +130,8 @@ class MemoryBackfillWizard(models.TransientModel):
 
     def action_preview(self):
         self.ensure_one()
-        self.estimate = self.env["mail.message"].search_count(
+        # Sudo: count the same messages the job will process.
+        self.estimate = self.env["mail.message"].sudo().search_count(
             self._message_domain())
         return {
             "type": "ir.actions.act_window",
@@ -141,7 +147,7 @@ class MemoryBackfillWizard(models.TransientModel):
             "date_from": self.date_from,
             "date_to": self.date_to,
             "batch_size": self.batch_size,
-            "estimate": self.env["mail.message"].search_count(
+            "estimate": self.env["mail.message"].sudo().search_count(
                 self._message_domain()),
             "state": "running",
         })

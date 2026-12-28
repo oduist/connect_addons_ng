@@ -1,4 +1,8 @@
+import logging
+
 from odoo import api, models, tools
+
+_logger = logging.getLogger(__name__)
 
 
 class MemoryMixin(models.AbstractModel):
@@ -46,3 +50,27 @@ class MemoryMixin(models.AbstractModel):
         if not self._memory_enabled():
             return self.env["connect.hindsight.outbox"]
         return self.env["connect.hindsight.outbox"]._enqueue(envelope)
+
+    @api.model
+    def _memory_history_envelopes(self, message):
+        """Envelopes for one historical message, or [] when it is not customer
+        correspondence. A message that cannot be read is logged and skipped,
+        so it never blocks the rest of a backfill.
+
+        Sudo: the callers decide which messages may be replayed."""
+        message = message.sudo()
+        try:
+            with self.env.cr.savepoint():
+                if message.model not in self.env:
+                    return []
+                record = self.env[message.model].sudo().browse(message.res_id)
+                if not record or not record.exists() \
+                        or not hasattr(record, "_memory_targets") \
+                        or not record._memory_should_capture(message):
+                    return []
+                envelopes = [record._memory_build_envelope(message, target)
+                             for target in record._memory_targets(message)]
+                return [envelope for envelope in envelopes if envelope]
+        except Exception:
+            _logger.exception("memory: cannot replay message %s", message.id)
+            return []

@@ -10,7 +10,7 @@ Engine-specific projection (ADR-011): one neutral Odoo event ->
 into the per-customer bank `<BANK_PREFIX><commercial_partner_id>` (ADR-003).
 
 Config via environment variables:
-  ODOO_BASE_URL      e.g. https://litnimax-...velesagro.dev.oduist.com
+  ODOO_BASE_URL      e.g. https://your-odoo.example.com
   ODOO_TOKEN         must equal Odoo Connect setting `memory_service_token`
   HINDSIGHT_BASE     default https://api.hindsight.vectorize.io
   HINDSIGHT_KEY      Hindsight API key (hsk_...)
@@ -18,6 +18,8 @@ Config via environment variables:
   BANK_PREFIX        default "partner-"
   POLL_INTERVAL      seconds between cycles, default 5
   BATCH              outbox batch size, default 50
+  RECALL_PORT        port of the /recall endpoint, default 8790
+  RECALL_BUDGET      seconds shared by all banks of one recall, default 8
 
 Run a single cycle:   python hindsight_gateway.py --once
 Run the poll loop:     python hindsight_gateway.py
@@ -31,8 +33,13 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import requests
+from requests import exceptions as request_errors
 
 log = logging.getLogger("hindsight-gateway")
+
+# The engine is down, throttling us, out of credit or rejecting our key.
+# Timeouts (504) are left out: one oversized event would block the queue.
+RETRY_STATUSES = {401, 402, 403, 429, 502, 503}
 
 
 def load_dotenv():
@@ -91,6 +98,14 @@ def odoo_call(cfg, path, params):
 def hs_headers(cfg):
     return {"Authorization": "Bearer %s" % cfg.hs_key,
             "Content-Type": "application/json"}
+
+
+def is_retryable(exc):
+    """True when the engine is unavailable rather than refusing one event."""
+    if isinstance(exc, request_errors.HTTPError):
+        return exc.response is not None \
+            and exc.response.status_code in RETRY_STATUSES
+    return isinstance(exc, request_errors.ConnectionError)
 
 
 def bank_for(cfg, scope):
@@ -215,6 +230,11 @@ def process_outbox(cfg):
             ok_ids.append(ev["id"])
             log.info("retained event %s -> bank %s", ev["id"], bank)
         except Exception as exc:
+            if is_retryable(exc):
+                # Leave this and the later events pending for the next cycle.
+                log.warning("engine unavailable at event %s, will retry: %s",
+                            ev.get("id"), exc)
+                break
             failed.append((ev.get("id"), str(exc)))
             log.warning("retain failed for event %s: %s", ev.get("id"), exc)
     if ok_ids:
@@ -245,21 +265,28 @@ def process_inbox(cfg):
                                          json={"query": body.get("query") or ""})
                 response.raise_for_status()
                 ans = response.json()
-                ans["text"] = "\n".join(item.get("text", "") for item in ans.get("results", []))
+                ans["text"] = "\n".join(
+                    item.get("text") or "" for item in ans.get("results") or [])
             else:
                 ans = hs_reflect(cfg, bank, body.get("query") or "",
                                  tags=body.get("tags"))
+            answer, ok = {"text": ans.get("text"), "usage": ans.get("usage")}, True
+        except Exception as exc:
+            answer, ok = {"error": str(exc)}, False
+            log.warning("%s failed for inbox %s: %s",
+                        body.get("query_type") or "reflect", rid, exc)
+        try:
             odoo_call(cfg, "inbox/answer",
                       {"token": cfg.odoo_token, "id": rid,
-                       "answer": {"text": ans.get("text"),
-                                  "usage": ans.get("usage")}, "ok": True})
+                       "answer": answer, "ok": ok})
+        except Exception as exc:
+            # Odoo offers the request again once the claim expires. Go on with
+            # the other claimed requests.
+            log.warning("cannot deliver the answer to inbox %s: %s", rid, exc)
+            continue
+        if ok:
             done += 1
             log.info("answered inbox %s -> bank %s", rid, bank)
-        except Exception as exc:
-            odoo_call(cfg, "inbox/answer",
-                      {"token": cfg.odoo_token, "id": rid,
-                       "answer": {"error": str(exc)}, "ok": False})
-            log.warning("reflect failed for inbox %s: %s", rid, exc)
     return done
 
 
