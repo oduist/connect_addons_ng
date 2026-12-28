@@ -34,6 +34,17 @@ class AccountPartialReconcile(models.Model):
                 return False
         return invoice_line, payment_line
 
+    def _memory_sale_paid_amount(self, payment_line):
+        """Money paid by this reconcile. The matched line of a payment also
+        carries its early payment discount or write-off."""
+        self.ensure_one()
+        payment = payment_line.payment_id
+        settled = abs(payment_line.amount_currency)
+        if not payment or payment.currency_id.compare_amounts(payment.amount, settled) >= 0:
+            return self.amount
+        # A payment of several invoices shares the deduction between them.
+        return self.company_currency_id.round(self.amount * payment.amount / settled)
+
     def _memory_sale_emit_payment_events(self):
         mixin = self.env["connect.memory.sale.mixin"]
         for partial in self:
@@ -58,11 +69,17 @@ class AccountPartialReconcile(models.Model):
             else:
                 verb = "was paid" if role == "vendor" else "received payment"
             late_str = " (%d days late)" % days_late if days_late else ""
-            text = "%s %s (%s) %s %s on %s%s." % (
+            currency = partial.company_currency_id
+            amount = partial._memory_sale_paid_amount(pair[1])
+            deducted = currency.round(partial.amount - amount)
+            # Without this the invoice would seem to be paid only in part.
+            deducted_str = "; another %s was a discount or write-off" % (
+                mixin._memory_sale_format_amount(deducted, currency)) if deducted else ""
+            text = "%s %s (%s) %s %s on %s%s%s." % (
                 mixin._memory_sale_document_label(invoice), invoice.name or "",
                 partner.display_name, verb,
-                mixin._memory_sale_format_amount(partial.amount, partial.company_currency_id),
-                pay_date, late_str)
+                mixin._memory_sale_format_amount(amount, currency),
+                pay_date, late_str, deducted_str)
             tags = mixin._memory_sale_base_tags(
                 "account", role, partner.commercial_partner_id.id) \
                 + ["kind:payment", "via:account.partial.reconcile",
@@ -75,8 +92,8 @@ class AccountPartialReconcile(models.Model):
                 source=mixin._memory_sale_source(partial),
                 text=text, tags=tags, sensitivity="financial",
                 dedup_key="account.partial.reconcile-%s" % partial.id,
-                data={"amount": partial.amount,
-                      "company_currency": partial.company_currency_id.name,
+                data={"amount": amount,
+                      "company_currency": currency.name,
                       "payment_date": pay_date.isoformat() if pay_date else None,
                       "days_late": days_late,
                       "invoice_ref": invoice.name,
