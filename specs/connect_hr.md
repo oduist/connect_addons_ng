@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect HR
 - **Technical:** `connect_hr`
-- **Version:** 19.0.1.0.1
+- **Version:** 19.0.1.0.5
 - **Depends:** `connect`, `hr`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -41,6 +41,7 @@ Links calls to HR employees.
 | Field | Type | Notes |
 |-------|------|-------|
 | `employee` | Many2one → `hr.employee` | `ondelete='set null'`, tracked |
+| `employee_unlinked` | Boolean | Set when the link is removed, so later events do not restore it |
 | `ref` | Reference (selection_add) | Adds `hr.employee` as a `ref` option |
 
 **Additional Methods:**
@@ -49,24 +50,26 @@ Links calls to HR employees.
 |--------|-------------|
 | `_match_call_records()` | Override: on channel event, look up the employee by caller/called number and attach it to the call if not already set |
 | `_get_ref()` | Override: returns `hr.employee,<id>` if `employee` is set, else falls through to `super()` |
+| `write()`, `create()` | Only Connect administrators and system code may set `employee` or `employee_unlinked`. A write by others is refused, on create the values are ignored. This is not a constraint because Odoo 19 runs constraints as superuser |
+| `_check_employee_company()` | Constraint: a call with `routing_company_id` accepts only employees of that company |
 | `unlink_employee()` | UI action: clear `employee` on this call |
 | `get_widget_fields()` | Override: adds `'employee'` to the active-calls widget field list |
-| `_get_registration_targets()` | Adds the linked employee to the core registration targets, so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
+| `_get_registration_targets()` | Adds the linked employee to the core registration targets, so the call log and, with **Register Summary**, the summary reach the employee once — no separate `summary` constrains (ADR-065) |
 
 **`_match_call_records()` behavior:**
 
-```python
-if not call.employee:
-    number = call.caller if call.direction == 'incoming' else call.called
-    employee = self.env['hr.employee'].get_employee_by_number(number)
-    if employee:
-        call.employee = employee
-```
+1. Skip a call that has an employee or whose link was removed (`employee_unlinked`).
+2. Use the employee the click-to-call started from, unless the employee belongs to
+   another company than the call.
+3. Otherwise look up `_get_contact_number()`, the *other party's* number, with
+   `get_employee_by_number()` in the company that owns the call
+   (`_routed_business_model()`), or in the current company if the call has none.
 
-The number picked depends on call direction — the *other party's* number is always
-what is matched (caller for inbound, called for outbound), mirroring the pattern
-used by `connect_crm`'s lead matching. The lookup is wrapped in a broad
-`try/except` so a lookup failure never breaks call ingestion.
+The match runs in a savepoint. An error is logged and never breaks call ingestion.
+A serialization conflict is raised again so that Odoo retries the event.
+
+`write()` keeps `employee_unlinked` in step with `employee`, so clearing the field on
+the form works like the Unlink button.
 
 There is no `create_employee_button` — the "Employee" notebook page on the call
 form only ever shows a `field name="employee"` picker plus an Unlink button, no
@@ -87,14 +90,19 @@ Extends employees with call tracking and number-based lookup.
 | `phone_normalized` | Char | Computed, stored, indexed; normalized `work_phone` |
 | `mobile_normalized` | Char | Computed, stored, indexed; normalized `mobile_phone` |
 
+All four fields have `groups`. They do not exist on `hr.employee.public`, so without
+groups Odoo would refuse every employee read by a user without HR access.
+
 **Additional Methods:**
 
 | Method | Description |
 |--------|-------------|
 | `_get_connect_calls_count()` | Group visible calls by linked record for this user |
-| `_get_phone_normalized()` | Compute (`@api.depends('work_phone', 'mobile_phone')`): normalizes both fields via `res.partner._normalize_phone()` |
+| `_get_phone_normalized()` | Compute from `work_phone`, `mobile_phone` and the company's country: normalizes both fields via `_connect_normalize_phone()` |
+| `_connect_normalize_phone(number, country)` | E.164 in the given country, or `+<digits>` if formatting is off or impossible. An unconverted national number keeps its leading zero |
+| `check_field_access_rights()` | Override: `connect_calls` and `connect_calls_count` need `connect.group_user` in addition to HR access |
 | `_search_employee_by_number()` | Private: searches `phone_normalized`/`mobile_normalized` (OR), most recent match wins (`order='id desc'`), logs the match via `connect.debug` |
-| `get_employee_by_number(number, country=None)` | Public lookup: strips the number via `strip_number()`, bails out (returns an empty recordset) if it is shorter than `MAX_EXTEN_LEN` (avoids matching short internal extensions against 10+ digit phone numbers), then tries the `+<digits>` form first and the bare-digits form second |
+| `get_employee_by_number(number, country=None)` | Public lookup: skips names and numbers of up to `MAX_EXTEN_LEN` digits, then tries the number normalized in the company's country and, for a number without a single leading zero, `+<digits>` |
 
 `get_employee_by_number` deliberately returns an empty recordset (not `False`) on
 no match/too-short input, consistent with the ORM convention used across the other
@@ -115,7 +123,7 @@ unrestricted (ORM search, not a write). core `register_call_summary()` posts
 to the chatter via `register_summary_to_rec()`, which runs with elevated rights
 (mirrors the core pattern used by `connect_crm`). There is no create button and
 `unlink_employee()` clears a field on `connect.call`, run as the interactive Connect
-user with their own rights, not the webhook user. The webhook identity therefore
+administrator with their own rights, not the webhook user. The webhook identity therefore
 never needs to create, write, or unlink `hr.employee` directly — read access is the
 full requirement, so no broader grant is added.
 
@@ -161,7 +169,7 @@ None — this bridge only relies on the standing `connect.call._match_call_recor
 hook, `get_widget_fields()`, `register_summary_to_rec()` and `connect.settings`,
 all already present in core.
 
-Automatic matching runs in the current company before the call log is posted,
+Automatic matching runs in the company of the call before the call log is posted,
 even if the first event arrives at hangup. The Calls button counts only calls
 the current user can open.
 Unlinking during a call prevents later status events from restoring the link.
