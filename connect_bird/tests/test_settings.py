@@ -62,6 +62,13 @@ class TestBirdSettings(BirdTestCommon):
         with self.assertRaises(ValidationError):
             self.env['connect.settings']._bird_request('GET', '/numbers')
 
+    def test_bird_request_invalid_key_characters(self):
+        self.env['connect.settings'].sudo().set_param(
+            'bird_access_key', 'bk_eu1_\u2022\u2022')
+        # httpx fails on the header before it opens a connection.
+        with self.assertRaises(ValidationError):
+            self.env['connect.settings']._bird_request('GET', '/numbers')
+
     def test_base_url_override(self):
         set_system_param(self.env,
             'connect.bird_api_url', 'https://mock.example.com')

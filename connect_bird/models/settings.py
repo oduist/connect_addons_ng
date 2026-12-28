@@ -56,6 +56,8 @@ BIRD_WEBHOOK_EVENTS = BIRD_WEBHOOK_EVENTS_SAFE + [
 
 # How long Bird rings the destination once the agent has answered (1-120).
 BIRD_DESTINATION_RING_TIMEOUT = 60
+# Bird refuses calls with an agent ring timeout outside this range.
+BIRD_AGENT_RING_TIMEOUT_RANGE = (5, 120)
 
 
 def strip_number(number):
@@ -127,6 +129,13 @@ class Settings(models.Model):
             res = httpx.request(
                 method, url, json=payload, params=params,
                 headers=headers, timeout=timeout)
+        except UnicodeEncodeError as e:
+            # For example a key copied while Bird showed it masked.
+            message = 'The Bird access key contains invalid characters.'
+            logger.error(message)
+            if raise_exc:
+                raise ValidationError(message) from e
+            return False
         except httpx.HTTPError as e:
             message = 'Bird API connection error: {}'.format(e)
             logger.error(message)
@@ -237,6 +246,12 @@ class Settings(models.Model):
                 'Bird webhook registration failed, check the Odoo log.')
         return res
 
+    def _store_bird_signing_key(self, secret):
+        self.sudo().with_context(skip_protected_fields=True).write({
+            'bird_webhook_signing_key': secret,
+            'display_bird_webhook_signing_key': '*' * len(secret),
+        })
+
     def setup_bird_webhooks(self):
         """Register the single webhook endpoint (idempotent).
 
@@ -252,24 +267,44 @@ class Settings(models.Model):
         url = urljoin(api_url, 'bird/webhook')
         existing = self.env['connect.bird.webhook'].search(
             [('url', '=', url)], limit=1)
+        rotated = False
+        if existing.sid and not self.sudo().get_param('bird_webhook_signing_key'):
+            # A second endpoint would leave the first one sending every event
+            # with a secret that is no longer known.
+            rotated = self._bird_request(
+                'POST', '/webhooks/{}/rotate-secret'.format(existing.sid),
+                raise_exc=False)
+            if rotated and rotated.get('secret'):
+                self._store_bird_signing_key(rotated['secret'])
         if existing and self.sudo().get_param('bird_webhook_signing_key'):
             subscribed = [name.strip() for name in (existing.events or '').split(',')
                           if name.strip()]
             missing = [name for name in BIRD_WEBHOOK_EVENTS if name not in subscribed]
-            if existing.sid and missing:
-                # Registered by an earlier version or with the SMS fallback.
+            if existing.sid:
+                # The endpoint can be registered by an earlier version or with
+                # the SMS fallback. Bird also pauses an endpoint that keeps
+                # failing and never resumes it by itself. An error must not
+                # roll back a new secret, which Bird shows only once.
                 res = self._bird_request(
                     'PATCH', '/webhooks/{}'.format(existing.sid),
-                    {'events': subscribed + missing})
+                    {'status': 'active', 'events': subscribed + missing},
+                    raise_exc=not rotated)
+                if res is False:
+                    self.connect_notify(
+                        'The signing secret was replaced, but the Bird webhook '
+                        'endpoint could not be updated. Run the setup again.',
+                        title='Webhooks Setup', sticky=True, warning=True)
+                    return
                 existing.write({
                     'status': res.get('status') or existing.status,
                     'events': ', '.join(res.get('events') or subscribed + missing),
                 })
-                self.connect_notify(
-                    'Bird webhook endpoint updated. New events: {}.'.format(
-                        ', '.join(missing)),
-                    title='Webhooks Setup')
-                return
+                if missing:
+                    self.connect_notify(
+                        'Bird webhook endpoint updated. New events: {}.'.format(
+                            ', '.join(missing)),
+                        title='Webhooks Setup')
+                    return
             self.connect_notify(
                 'Bird webhook endpoint already registered for this URL.',
                 title='Webhooks Setup')
@@ -277,10 +312,7 @@ class Settings(models.Model):
         res = self._register_webhook_endpoint(url, BIRD_WEBHOOK_EVENTS)
         secret = res.get('secret')
         if secret:
-            self.sudo().with_context(skip_protected_fields=True).set_param(
-                'bird_webhook_signing_key', secret)
-            self.sudo().with_context(skip_protected_fields=True).set_param(
-                'display_bird_webhook_signing_key', '*' * len(secret))
+            self._store_bird_signing_key(secret)
         values = {
             'sid': res.get('id'),
             'url': url,
@@ -318,11 +350,12 @@ class Settings(models.Model):
         (bird.com/docs/guides/voice/create-calls). Bird reports the call to
         the registered webhook endpoint.
         """
+        shortest, longest = BIRD_AGENT_RING_TIMEOUT_RANGE
+        ring_timeout = int(self.sudo().get_param('bird_ring_timeout') or 30)
         return {
             'to': agent_number,
             'from': from_number,
-            'ringing_timeout_seconds': int(
-                self.sudo().get_param('bird_ring_timeout') or 30),
+            'ringing_timeout_seconds': max(shortest, min(ring_timeout, longest)),
             'sequence': {
                 'entry_node_id': 'start',
                 'trigger_data': {},
@@ -390,8 +423,15 @@ class Settings(models.Model):
         if not connect_user.bird_phone_number:
             raise ValidationError(
                 'Set the agent phone number (Bird) on the Connect user!')
-        from_number = (connect_user.bird_voice_number
-                       or self.env['connect.bird.number'].get_default_number('voice'))
+        agent_phone = bird_e164(connect_user.bird_phone_number)
+        if not agent_phone.startswith('+'):
+            raise ValidationError(
+                'Add the country code to the agent phone number (Bird) on the '
+                'Connect user!')
+        from_number = connect_user.bird_voice_number
+        if (not from_number or from_number.status == 'removed'
+                or not from_number.has_capability('voice')):
+            from_number = self.env['connect.bird.number'].get_default_number('voice')
         partner_id = False
         obj = self.env[res_model].browse(res_id) if res_model and res_id else False
         if res_model == 'res.partner' and obj:
@@ -405,7 +445,6 @@ class Settings(models.Model):
                 number, self.env['res.partner'].browse(partner_id or []))
         else:
             number = dialed
-        agent_phone = bird_e164(connect_user.bird_phone_number)
         payload = self._build_bird_originate_payload(
             agent_phone, from_number.number, number)
         debug(self, 'Bird originate payload: {}'.format(payload))

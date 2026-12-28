@@ -134,3 +134,30 @@ class TestBirdOriginate(BirdTestCommon):
         self.assertEqual(
             self.env['connect.user'].get_user_by_bird_number('15550100'),
             self.connect_user)
+
+    def test_originate_rejects_national_agent_phone(self):
+        self.connect_user.bird_phone_number = '06 12345678'
+        mock = BirdApiMock(default={'id': 'x'})
+        with patch_bird_request(mock), self.assertRaises(ValidationError):
+            self.env['connect.settings'].originate_call(
+                '+31612345678', user=self.connect_user.user)
+        self.assertFalse(mock.calls)
+
+    def test_originate_skips_unusable_voice_number(self):
+        mock = BirdApiMock(default={'id': 'call-caller-id'})
+        for number in (
+                self._make_number('+15550201', 'voice', status='removed'),
+                self._make_number('+15550202', 'whatsapp')):
+            self.connect_user.bird_voice_number = number
+            with patch_bird_request(mock):
+                self.env['connect.settings'].originate_call(
+                    '+31612345678', user=self.connect_user.user)
+            self.assertEqual(mock.calls[-1]['payload']['from'], '+15550200')
+
+    def test_ring_timeout_stays_in_accepted_range(self):
+        Settings = self.env['connect.settings'].sudo()
+        for value, sent in ((1, 5), (45, 45), (600, 120), (0, 30)):
+            Settings.set_param('bird_ring_timeout', value)
+            payload = Settings._build_bird_originate_payload(
+                '+15550100', '+15550200', '+31612345678')
+            self.assertEqual(payload['ringing_timeout_seconds'], sent)
