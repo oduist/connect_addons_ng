@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect FreeSWITCH
 - **Technical:** `connect_freeswitch`
-- **Version:** 19.0.2.2.16
+- **Version:** 19.0.2.2.18
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -42,7 +42,9 @@ Major features:
   as `v2-<md5(language|text)>.wav`. The prefix prevents reuse of legacy
   text-only files even if an old prompt contained the language and separator.
 - vendored `mod_audio_fork` for bidirectional 16 kHz L16 WebSocket media
-  used by `connect_pipecat` ([ADR-147](decisions/147-pipecat-ai-voice-agent.md));
+  used by `connect_pipecat` ([ADR-147](decisions/147-pipecat-ai-voice-agent.md)),
+  with call lifecycle fixes from
+  `deploy/patches/mod_audio_fork-session-lifecycle.patch`;
 - SIP brute-force firewall integration (see below, ADR-014).
 
 ---

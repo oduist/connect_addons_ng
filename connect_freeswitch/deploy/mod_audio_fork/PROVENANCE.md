@@ -2,7 +2,7 @@
 
 This directory is a source snapshot of
 [`W1ck3dZA/mod_audio_fork`](https://github.com/W1ck3dZA/mod_audio_fork) at
-commit `d997d1cd96aac626a69a2de73875a3d6c08b0a7e` (2026-02-10).
+commit `0e10fb5663185e283ad5018dc06f7b0447d64a14` (2026-11-30).
 
 The fork descends from the drachtio/jambonz FreeSWITCH modules. The initial
 commit contained this copyright and licensing notice:
@@ -18,8 +18,17 @@ use and redistribution remain subject to the original dual-license terms. The
 source is vendored to make builds reproducible after the original drachtio and
 jambonz repositories became unavailable.
 
-Local integration changes are limited to whitespace normalization so the
-snapshot passes repository checks; there are no semantic source changes.
+Changes to the snapshot itself are limited to whitespace normalization so it
+passes repository checks. Upstream's `docker/`, `test/` and build notes are not
+included.
+
+Semantic fixes live in `../patches/mod_audio_fork-session-lifecycle.patch`,
+which the Dockerfile applies at build time. It fixes a deadlock when a call with
+return audio is stopped, use of freed memory when the peer or the caller hangs
+up, connections left open when a call ends while connecting, a crash on
+`playAudio` without `audioContentType`, and a start with an invalid URL. It also
+adds `test/smoke/lifecycle.sh`, which runs inside the `builder` stage. Drop the
+patch once upstream carries the same fixes.
 
 The upstream C/C++/header sources, `Makefile.am`, `CMakeLists.txt` and
 `UPSTREAM-LICENSE` are kept byte-for-byte as snapshotted. Two integration
