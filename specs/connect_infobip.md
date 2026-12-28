@@ -4,7 +4,7 @@
 
 - **Name**: Oduist Connect Infobip
 - **Technical Name**: `connect_infobip`
-- **Version**: 19.0.1.2.3
+- **Version**: 19.0.1.2.8
 - **Depends**: `connect`
 - **Python Dependencies**: none (plain `requests`; the official Infobip
   Python SDK does not cover the Voice/Calls and Numbers APIs — [ADR-036](decisions/036-connect-infobip-provider.md))
@@ -48,7 +48,7 @@ language list is NOT copied (no IVR in v1).
 |-------|-------------|
 | `infobip_base_url` | Personalized API host (`https://{x}.api.infobip.com`) |
 | `infobip_api_key` | Secret (groups `base.group_erp_manager`, [ADR-025](decisions/025-freeswitch-webhook-token-auth.md)) |
-| `display_infobip_api_key` | Masked twin (`INFOBIP_PROTECTED_FIELDS` + `write()` pass) |
+| `display_infobip_api_key` | Masked twin, stored through the core `PROTECTED_FIELDS`: a masked value is ignored, an empty one removes the key |
 | `infobip_webhook_token` | Auto-generated shared webhook secret ([ADR-036](decisions/036-connect-infobip-provider.md)) |
 | `infobip_verify_requests` | Webhook auth toggle (default on, fail-closed) |
 | `infobip_auto_sync` | Push per-number config on write/sync |
@@ -72,7 +72,12 @@ advisory lock).
 The HTTP and URL helpers are private server methods. API paths stay
 relative to the account host. Account, number, caller ID, sender and
 template sync actions and template submission call `_infobip_require_admin()`.
-The eager agent leg is marked for stale reconciliation immediately.
+The eager agent leg is marked for stale reconciliation immediately. When a
+webhook has already logged the leg (`_infobip_leg_logged()`), originate keeps
+that channel. `_infobip_dial_number()` keeps an existing extension as dialed and
+turns other numbers into E.164 with the contact's or company's country.
+Number sync refuses a response without a number list and removes numbers only
+after a complete one. Webhook URLs are never sent in a notification.
 
 ### channel.py — `_inherit connect.channel`
 
@@ -109,16 +114,24 @@ retain addresses and direction. An outbound agent event can reconstruct
 the pending bridge from `customData.originate_dest` before the REST reply
 arrives. Failed dialogs also accept `properties.dialog.id`.
 
+Final events (`CALL_FINISHED`, `CALL_FAILED`) carry `properties.callLog`
+instead of `call`. `_infobip_lock()` locks the leg before a REST action that
+must run once. `_infobip_bridge_failed()` plays an apology and hangs up when
+the only destination did not answer. The call limit is the dialog's
+`maxDuration`.
+
 ### call.py — `_inherit connect.call`
 
 Field `infobip_dialog_id`. `_on_infobip_voice_event(event, kind)` — the
-webhook dispatcher (always ACKs; per-callId
+webhook dispatcher (always ACKs, except for a database conflict, which
+Odoo replays; per-callId
 `pg_advisory_xact_lock(hashtext(callId))`): CALL_RECEIVED → PSTN
 `number._route_call()` or WEBRTC `_infobip_route_internal()` (web-phone
 `callApplication` dial routed by `customData.dialed_number`); status
 events → channel adapter + `process_call_event` (benign
 NO_ANSWER/BUSY/CANCELED are not errors); DIALOG_* bookkeeping/advance;
-SAY_FINISHED → hangup; RECORDING_FINISHED → recording adapter; unknown →
+SAY_FINISHED → hangup; `CALL_RECORDING_READY` / `DIALOG_RECORDING_READY` →
+recording adapter; unknown →
 debug log.
 
 ### recording.py — `_inherit connect.recording`
@@ -146,9 +159,13 @@ without `+`); `_infobip_receive()` / `_infobip_receive_whatsapp()` (inbound
 (threading on the last exchanged message, `message_configuration`
 routing, chatter post — Telnyx-shaped); `_infobip_process_delivery_report()`
 (unified SMS+WhatsApp DLR: `status.groupName` → status, failed groups set
-error fields + WhatsApp chatter note); `action_retry()`.
+error fields + WhatsApp chatter note); `action_retry()` (WhatsApp messages are
+repeated on WhatsApp; the module's form button covers undeliverable, expired and
+rejected). A late report never moves a final status back.
 
-Each result runs in a savepoint. Replayed inbound message IDs are ignored
+Each result runs in a savepoint, and so do the routing and the chatter post, so
+their failure keeps the message. Database conflicts are re-raised for a replay.
+`send()` requires read access to messages and to the linked record. Replayed inbound message IDs are ignored
 within the channel. The last outbound SMS or WhatsApp for the corresponding
 channel and numbers supplies the thread when it links to a live record.
 Otherwise the inbound routing configuration applies.
@@ -178,7 +195,7 @@ matching `client:{identity}@infobip`, `get_user_by_infobip_identity()`,
 
 | Model | Purpose |
 |-------|---------|
-| `connect.infobip.number` | Synced DIDs (`number_key`, `capabilities`); `destination` user/external (+`external_callerid_mode`); pushes SMS forward-to-HTTP and the voice action best-effort; `_route_call(event)` routes CALL_RECEIVED |
+| `connect.infobip.number` | Synced DIDs (`number_key`, `capabilities`); `destination` user/external (+`external_callerid_mode`); pushes SMS forward-to-HTTP and the voice action best-effort (`/numbers/2/...`); `_route_call(event)` routes CALL_RECEIVED |
 | `connect.infobip.exten` | dst-Reference mechanics (duplicated block); v1 dst = `connect.user` only; no render pipeline. An extension refuses a number another extension already carries, and refuses to be a second extension for a destination that already has one (`_check_number_available()` / `_check_destination_available()`); leaving a destination goes through `_stored_dst()`, and `_repair_dst_links()` (run once by the upgrade migration) restores back-links that builds before the `_set_dst` fix lost. All four are part of the duplicated block — see the `connect.twilio.exten` section of `specs/connect_twilio.md` for what each used to do silently. |
 | `connect.infobip.outgoing_callerid` | Owned-numbers caller IDs (duplicated E.164/is_default block), synced from the Numbers API |
 | `connect.infobip.user_callflow` | Ring steps (`callflow_type` client/phone, `prio`, `ring_timeout`); no per-call progress model — progress lives on the channel |
@@ -194,7 +211,9 @@ toggle `infobip_verify_requests`). Infobip does not sign webhooks.
 
 `infobip_webhooks.py` — all POST, `type='http'`, `auth='public'`,
 `csrf=False`, `readonly=False`, executed as `connect.user_connect_webhook`,
-always 200 (errors logged):
+200 with errors logged (401 without the token, 400 for a body that is not a
+JSON object). Voice events of one conversation are handled one at a time under
+a session advisory lock, each in a fresh snapshot:
 
 | Route | Handler |
 |-------|---------|
@@ -261,7 +280,12 @@ with a REST-originate fallback (`infobip_webphone_via_rest`); token
 refresh by re-init at ~90% TTL, deferred during calls. The phone listens
 for cancellations before looking up partners, restores the tray on hangup
 and uses `connect.user.search_directory` for colleagues. `phone_field.js`
-executes actions returned by the click-to-call dispatcher. The
+executes actions returned by the click-to-call dispatcher, uses the field's own
+record and defers to the Asterisk web phone. `actions.js` defers to the Twilio
+and Vonage notification services. `main.js` does not wait for the token; failed
+refreshes are retried after 15 s up to 5 min. The SDK reports fatal failures as
+`hangup` with an `errorCode`, while `error` is not the end of a call. A redial
+waits for the previous hangup. The
 **Calls history tab** and the **active-calls systray widget** are imported
 from / registered by core `connect` rather than copied here
 (`@connect/components/calls/calls`, `connect/services/active_calls`).
@@ -270,7 +294,8 @@ from / registered by core `connect` rather than copied here
 
 Tests are colocated in `connect_infobip/tests/` ([ADR-145](decisions/145-colocated-module-tests.md): common,
 settings, exten, outgoing_callerid, message send/receive, voice events,
-WhatsApp sender isolation and ACL). All HTTP is mocked.
+WhatsApp sender isolation and ACL). All HTTP is mocked. The web phone has
+`node --test connect_infobip/tests/phone.test.mjs`.
 
 ## Known limitations
 

@@ -2,8 +2,8 @@
 """connect.message.send() via /sms/2/text/advanced (mocked HTTP)."""
 from unittest.mock import patch
 
-from odoo.exceptions import ValidationError
-from odoo.tests import tagged
+from odoo.exceptions import AccessError, ValidationError
+from odoo.tests import new_test_user, tagged
 
 from .common import InfobipTestCommon, make_response
 
@@ -113,3 +113,70 @@ class TestInfobipMessageSend(InfobipTestCommon):
         self.env.user.connect_user.infobip_outgoing_callerid = False
         with self.assertRaises(ValidationError):
             self.env['connect.message'].send('+15550002222', 'Hello!')
+
+    def test_accepted_sms_survives_a_failed_note(self):
+        partner = self.env['res.partner'].create({'name': 'Customer'})
+        Message = self.env['connect.message']
+        with patch(REQUESTS_PATH, return_value=self._send_response()), \
+                patch.object(type(Message), '_infobip_post_note',
+                             autospec=True, side_effect=ValueError('Note')), \
+                self.assertLogs('odoo.addons.connect_infobip.models.message', level='ERROR'):
+            message = Message.send('+1 (555) 000-2222', 'Hello!',
+                                   res_id=partner.id, res_model='res.partner')
+        self.assertTrue(message.exists())
+        self.assertEqual(message.to_number, '+15550002222')
+
+    def test_note_shows_the_text_as_typed(self):
+        partner = self.env['res.partner'].create({'name': 'Customer'})
+        with patch(REQUESTS_PATH, return_value=self._send_response()):
+            self.env['connect.message'].send(
+                '+15550002222', '1 <b>2</b>', res_id=partner.id, res_model='res.partner')
+        self.assertIn('&lt;b&gt;2&lt;/b&gt;', partner.message_ids[0].body)
+
+    def test_api_error_and_missing_id_are_reported(self):
+        for response, reason in [
+            (make_response(400, {'requestError': {'serviceException': {'text': 'Bad sender'}}}),
+             'Bad sender'),
+            (make_response(json_data={'messages': []}), 'message ID'),
+        ]:
+            with patch(REQUESTS_PATH, return_value=response), \
+                    self.assertRaisesRegex(ValidationError, reason):
+                self.env['connect.message'].send('+15550002222', 'Hello!')
+
+    def test_whatsapp_retry_never_sends_an_sms(self):
+        sender = self.env['connect.infobip.whatsapp_sender'].create({'number': '+15550004444'})
+        message = self.env['connect.message'].sudo().create({
+            'from_number': sender.number, 'to_number': '+15550002222', 'body': 'Test',
+            'status': 'undeliverable', 'message_type': 'WhatsApp',
+            'sender_user': self.env.user.id})
+        self.assertTrue(message.infobip_can_retry)
+        with patch.object(type(message), 'send', autospec=True) as sms, \
+                patch.object(type(sender), 'send_whatsapp', autospec=True) as whatsapp:
+            message.action_retry()
+        sms.assert_not_called()
+        whatsapp.assert_called_once_with(
+            sender, '+15550002222', 'Test', res_model=None, res_id=None)
+
+    def test_send_needs_access_to_messages_and_the_record(self):
+        portal = new_test_user(self.env, login='ib_portal', groups='base.group_portal')
+        user = new_test_user(
+            self.env, login='ib_sender', groups='base.group_user,connect.group_user')
+        self.env['connect.user'].with_context(no_clear_cache=True).create({
+            'user': user.id, 'message_provider': 'infobip',
+            'infobip_outgoing_callerid': self.callerid.id})
+        hidden = self.env['res.partner'].create({'name': 'Hidden'})
+        self.env['ir.rule'].create({
+            'name': 'Hide one contact', 'model_id': self.env.ref('base.model_res_partner').id,
+            'domain_force': "[('id', '!=', %d)]" % hidden.id})
+        Message = self.env['connect.message']
+        settings = type(self.env['connect.settings'])
+        with patch(REQUESTS_PATH, return_value=self._send_response()) as request:
+            with patch.object(settings, '_get_message_provider', autospec=True,
+                              return_value='infobip'), self.assertRaises(AccessError):
+                Message.with_user(portal).send(
+                    '+15550002222', 'Hi', outgoing_callerid='+15550001111')
+            with self.assertRaises(AccessError):
+                Message.with_user(user).send(
+                    '+15550002222', 'Hi', res_id=hidden.id, res_model='res.partner')
+            request.assert_not_called()
+            self.assertTrue(Message.with_user(user).send('+15550002222', 'Hi'))
