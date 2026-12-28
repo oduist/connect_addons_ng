@@ -361,6 +361,7 @@ class AgentQuality(models.Model):
                 raise ValidationError('Provide a success condition.')
             else:
                 body.update(success_condition=self.test_success)
+        self.env['connect.settings']._elevenlabs_lock_receipts()
         uid = client.request('create_agent_response_test_route', body=body)['id']
         self.env['connect.settings']._elevenlabs_owned('test', uid, add=True)
         self.required_tests = ', '.join(self._test_ids() + [uid])
@@ -382,7 +383,8 @@ class AgentQuality(models.Model):
 
     def action_run_tests(self):
         client = self._release_client()
-        self.env.cr.execute('SELECT id FROM connect_elevenlabs_agent WHERE id=%s FOR UPDATE', (self.id,))
+        # New calls reference this agent. FOR UPDATE would block them until ElevenLabs answers.
+        self.env.cr.execute('SELECT id FROM connect_elevenlabs_agent WHERE id=%s FOR NO KEY UPDATE', (self.id,))
         ids = self._test_ids()
         if not ids or not self.review_token:
             raise ValidationError('Select required tests and review the intended publication or version action.')

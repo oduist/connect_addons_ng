@@ -195,6 +195,10 @@ class Recording(models.Model):
             })
             return False
         self._store_scribe(response)
+        if self.env.context.get('_elevenlabs_worker') is _CRON and scheduled(self.env):
+            # A webhook can update the call during the summary request. The conflict must not
+            # discard a transcript that is already paid for.
+            self.env.cr.commit()
         self._scribe_summary(openai_api_key, summary_prompt)
 
     def action_recover_scribe(self):
