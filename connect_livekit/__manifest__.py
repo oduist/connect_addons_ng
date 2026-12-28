@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect LiveKit',
-    'version': '15.0.1.0.5',
+    'version': '15.0.1.0.6',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
@@ -44,6 +44,7 @@
             'connect_livekit/static/src/js/main.js',
         ],
     },
+    'post_load': 'post_load',
     'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
