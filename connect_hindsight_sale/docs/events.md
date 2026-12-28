@@ -55,7 +55,8 @@ Tracked order-line fields: `product_uom_qty`, `price_unit`, `discount`,
     what changed. Tracked fields and lines are read **before** and after
     `super().write()` and compared, so recomputed totals are included. Changes
     written directly to order lines, for example from the product catalog, are
-    not captured.
+    not captured. Two addresses with the same name are told apart by their ID.
+    Dates with a time are in UTC and say so.
 
     - **text** — e.g. `Sale order S00021 (Acme Corp) edited: amount_total: 900.0 -> 1100.0; Product A.price_unit: 300.0 -> 350.0; line added: 2 x Product B`
     - **data** — `{"changes": {...}}` with old→new pairs per field and per line
