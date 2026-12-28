@@ -46,7 +46,7 @@ class Settings(models.Model):
         # The user checks the team and customer before saving. Do not copy
         # messages, set followers or identify customers by an unverified email.
         ticket = tickets.search([('elevenlabs_support_id', '=', result['id']),
-                                 ('company_id', 'in', [False, self.env.company.id])], limit=1)
+                                 ('company_id', 'in', [False, *self.env.companies.ids])], limit=1)
         action = {'type': 'ir.actions.act_window', 'res_model': 'helpdesk.ticket', 'views': [[False, 'form']]}
         if ticket:
             return dict(action, name='Open Helpdesk ticket', res_id=ticket.id)
