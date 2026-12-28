@@ -208,7 +208,20 @@ def compare(baseline, local, remote):
                 or (isinstance(_get(local, path), dict) and _get(local, path))):
             # The value changed between an object and a plain value. Its new
             # leaves carry the whole change, so never write below or over them.
+            # They do not compare a plain value edited remotely in the meantime.
+            if isinstance(_get(local, path), dict) and changed and not isinstance(live, dict):
+                conflicts.append(label)
             continue
+        if path not in current:
+            if (path[:2] == ('conversation_config', 'tts') and _get(local, path[:2]) is None
+                    and _get(local, ('conversation_config', 'conversation', 'text_only'))):
+                # A text-only draft without a voice has no synthesis settings to manage.
+                continue
+            # The API resets these fields with a value. They do not accept null.
+            if isinstance(old, bool):
+                desired = False
+            elif path[-1] == 'backup_llm_config':
+                desired = {'preference': 'default'}
         if desired == old:
             if changed and desired != live:
                 lines.append('Keep remote · ' + label)
