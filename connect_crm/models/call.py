@@ -2,9 +2,11 @@ import logging
 
 from psycopg2.extensions import TransactionRollbackError
 
-from odoo import api, fields, models
+from odoo import _, api, fields, models
+from odoo.exceptions import ValidationError
 
-from odoo.addons.connect.models.settings import debug
+from odoo.addons.connect.models.res_partner import strip_number
+from odoo.addons.connect.models.settings import debug, MAX_EXTEN_LEN
 
 logger = logging.getLogger(__name__)
 
@@ -34,9 +36,9 @@ class CrmCall(models.Model):
         call = self
         try:
             if call.direction == 'incoming' and not call.source:
-                call.source = self.env['utm.source'].sudo().search(
-                    [('phone', '=', call.called)], limit=1,
-                )
+                call.source = self.env['utm.source'].sudo()._get_source_by_number(call.called)
+            if not call.lead:
+                call.lead = call._get_origin_lead()
             number = call._get_contact_number()
             if number and not call.lead:
                 leads = call._routed_business_model('crm.lead')
@@ -48,6 +50,34 @@ class CrmCall(models.Model):
             raise
         except Exception:
             logger.exception('CRM call matching error:')
+
+    def _get_origin_lead(self):
+        """Return the lead a click-to-call started from, if this call may use it."""
+        self.ensure_one()
+        leads = self.env['crm.lead']
+        origin = self._get_origin_record()
+        if not origin or origin._name != 'crm.lead':
+            return leads
+        try:
+            self._check_routed_document(origin)
+        except ValidationError:
+            return leads
+        return origin
+
+    def _get_lead_phone_field(self, number):
+        """Choose the lead field that stores the number of this call.
+
+        Odoo copies a lead's phone to its contact. A number that differs from
+        the contact's main phone goes to mobile, which has no such effect.
+        """
+        self.ensure_one()
+        # sudo: compare numbers even when the user cannot open the contact.
+        partner = self.partner.sudo()
+        if not partner:
+            return 'phone'
+        if partner.phone and partner._normalize_phone(partner.phone) == partner._normalize_phone(number):
+            return False
+        return 'mobile'
 
     def register_call(self, channel, params):
         try:
@@ -99,7 +129,7 @@ class CrmCall(models.Model):
             if not user_id:
                 user_id = default_sales_person.id
             data = {
-                'name': self.partner.name or self.caller,
+                'name': self.partner.name or self.caller or _('Unknown number'),
                 'type': lead_type,
                 'user_id': user_id,
                 'partner_id': self.partner.id,
@@ -112,7 +142,10 @@ class CrmCall(models.Model):
             if self.called_pbx_users:
                 debug(self, 'Autocreate skip "out" call to local users')
                 return False
-            elif self.status == 'completed' and auto_create_leads_for_out_answered_calls:
+            if not self.partner and len(strip_number(self.called or '')) <= MAX_EXTEN_LEN:
+                debug(self, 'Autocreate skip "out" call to an extension or service code')
+                return False
+            if self.status == 'completed' and auto_create_leads_for_out_answered_calls:
                 debug(self, 'Creating a lead for answered outgoing call.')
             elif self.status != 'completed' and auto_create_leads_for_out_missed_calls:
                 debug(self, 'Creating a lead for missed outgoing call.')
@@ -129,8 +162,9 @@ class CrmCall(models.Model):
             }
         if data:
             number = self._get_contact_number()
-            if number and not self.partner:
-                data['phone'] = number
+            phone_field = number and self._get_lead_phone_field(number)
+            if phone_field:
+                data[phone_field] = number
             leads = self._routed_business_model('crm.lead')
             if self.sudo().routing_company_id:
                 data.update(company_id=leads.env.company.id, user_id=self._routed_assignee(data['user_id']))
@@ -147,8 +181,12 @@ class CrmCall(models.Model):
             'connect_call_id': self.id,
             'default_partner_id': self.partner.id,
         }
-        if number:
-            context['default_phone'] = number
+        phone_field = number and self._get_lead_phone_field(number)
+        if phone_field:
+            context['default_%s' % phone_field] = number
+        if self.source:
+            # The form submits an empty source, so create() cannot fill it in.
+            context['default_source_id'] = self.source.id
         leads = self._routed_business_model('crm.lead')
         if self.sudo().routing_company_id:
             context.update(default_company_id=leads.env.company.id, allowed_company_ids=leads.env.companies.ids)
