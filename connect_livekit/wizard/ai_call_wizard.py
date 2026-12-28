@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import json
+import re
 import uuid
 
 from odoo import fields, models
@@ -8,6 +9,7 @@ from odoo.exceptions import ValidationError
 from livekit import api as lk_api
 
 from ..models.number import LIVEKIT_AGENT_NAME
+from ..models.settings import strip_number
 
 
 class LivekitAICallWizard(models.TransientModel):
@@ -30,10 +32,13 @@ class LivekitAICallWizard(models.TransientModel):
         if not trunk.outbound_trunk_sid or not trunk.outbound_address:
             raise ValidationError(
                 'The LiveKit outbound trunk is not configured!')
-        number = self.to_number.strip()
-        if not number.startswith('+'):
-            number = '+{}'.format(number)
+        number = strip_number(self.to_number)
+        if not re.fullmatch(r'[0-9]+', number):
+            raise ValidationError('Enter a valid phone number.')
+        number = '+{}'.format(number)
         room_name = 'ai-out-{}'.format(uuid.uuid4().hex[:8])
+        # Participant webhooks can arrive before this transaction commits.
+        self.env['connect.call']._livekit_lock_room(room_name)
         dynamic_variables = {}
         if self.partner:
             dynamic_variables = {
@@ -42,6 +47,11 @@ class LivekitAICallWizard(models.TransientModel):
                 'customer_email': self.partner.email or '',
                 'customer_language': self.partner.lang or '',
             }
+        # A failed dial must not leave the agent waiting in the room, and a
+        # rollback after dialing must end the carrier leg.
+        settings._livekit_undo_on_rollback(
+            'room.delete_room',
+            lambda: lk_api.DeleteRoomRequest(room=room_name))
         settings._livekit_api_call('room.create_room', lk_api.CreateRoomRequest(
             name=room_name, empty_timeout=300))
         # Put the agent into the room before the callee answers.

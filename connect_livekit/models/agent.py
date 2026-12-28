@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import logging
+import re
 import secrets
 from urllib.parse import urljoin
 
@@ -182,7 +183,22 @@ class LivekitAgent(models.Model):
             )
             if channel.call.partner:
                 return channel.call.partner
+            return self.env["res.partner"].sudo().get_partner_by_number(
+                self._live_phone(channel_sid))
         return self.env["res.partner"]
+
+    @api.model
+    def _live_phone(self, channel_sid):
+        """Number of the remote party on the live SIP leg."""
+        if not channel_sid:
+            return ""
+        channel = self.env["connect.channel"].sudo().search(
+            [("sid", "=", channel_sid)], limit=1)
+        outbound = (channel.technical_direction or "").startswith("outbound")
+        phone = (channel.called if outbound else channel.caller) or ""
+        # Hidden callers share a name like "anonymous" and must not be
+        # matched to each other's leads.
+        return phone if re.fullmatch(r"\+?[0-9]+", phone) else ""
 
     def _execute_tool(self, tool_name, payload, channel_sid=None):
         # Adaptation of the Telnyx AI assistant tool executor
@@ -201,13 +217,15 @@ class LivekitAgent(models.Model):
         partner = self._resolve_partner(payload, channel_sid)
         phone = payload.get("phone") or (
             partner.phone or partner.mobile if partner else ""
-        )
+        ) or self._live_phone(channel_sid)
         if tool_name == "lookup_contact":
             return self._partner_values(partner)
         note = (payload.get("note") or "").strip()
         if len(note) > 4000:
             raise ValidationError("Tool note is too long.")
         if tool_name == "add_contact_note":
+            if not note:
+                raise ValidationError("A note is required.")
             if not partner:
                 return {"ok": False, "error": "contact_not_found"}
             partner.sudo().message_post(
