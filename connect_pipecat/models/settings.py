@@ -32,7 +32,9 @@ class Settings(models.Model):
     display_pipecat_service_token = fields.Char(groups='connect.group_admin')
     deepgram_api_key = fields.Char(groups='connect.group_admin')
     display_deepgram_api_key = fields.Char(groups='connect.group_admin')
-    elevenlabs_api_key = fields.Char(groups='connect.group_admin')
+    # connect_elevenlabs declares this field too. A weaker group here would
+    # replace its restriction and expose the key.
+    elevenlabs_api_key = fields.Char(groups='base.group_erp_manager')
     display_elevenlabs_api_key = fields.Char(groups='connect.group_admin')
     anthropic_api_key = fields.Char(groups='connect.group_admin')
     display_anthropic_api_key = fields.Char(groups='connect.group_admin')
@@ -41,8 +43,13 @@ class Settings(models.Model):
     def write(self, vals):
         if (not self.env.context.get('skip_protected_fields')
                 and vals.get('display_pipecat_service_token')):
+            # The sidecar sends its token without surrounding spaces.
+            vals = self._drop_masked_secrets(vals)
+            token = (vals.get('display_pipecat_service_token') or '').strip()
+            if 'display_pipecat_service_token' in vals:
+                vals['display_pipecat_service_token'] = token
             self._validate_firewall_secret(
-                vals['display_pipecat_service_token'],
+                token,
                 label='Pipecat Service Token',
             )
         return super().write(vals)
@@ -81,7 +88,7 @@ class Settings(models.Model):
             response.raise_for_status()
             data = response.json()
             self.pipecat_status = 'UP ({})'.format(data.get('version', 'unknown'))
-        except (httpx.HTTPError, ValueError, AttributeError):
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError, AttributeError):
             self.pipecat_status = 'DOWN'
             return False
         return True
