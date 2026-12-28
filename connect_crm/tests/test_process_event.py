@@ -4,6 +4,7 @@ from psycopg2.errors import SerializationFailure
 
 from odoo.exceptions import AccessError
 from odoo.tests import tagged
+from odoo.tools import mute_logger
 
 from .common import ConnectCrmTestCommon
 
@@ -22,6 +23,18 @@ class TestProcessCallEvent(ConnectCrmTestCommon):
         with patch.object(type(self.Call), '_auto_create_lead', side_effect=SerializationFailure):
             with self.assertRaises(SerializationFailure):
                 self.Call.register_call(channel, {})
+
+    def test_failed_match_query_keeps_the_transaction(self):
+        call = self._create_call()
+
+        def broken(*args, **kwargs):
+            self.env.cr.execute('SELECT 1 FROM connect_crm_missing_table')
+
+        with patch.object(type(self.Lead), 'get_lead_by_number', autospec=True, side_effect=broken) as lookup, \
+                mute_logger('odoo.sql_db', 'odoo.addons.connect_crm.models.call'):
+            call._match_call_records()
+        lookup.assert_called_once()
+        self.assertTrue(call.exists())
 
     def test_incoming_assigns_source_and_lead(self):
         source = self.Source.create({
