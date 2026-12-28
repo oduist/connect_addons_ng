@@ -52,7 +52,10 @@ Go to **Connect → FreeSWITCH → AI Agents**, create an agent, and configure:
 - STT, LLM and TTS providers/models;
 - language, voice and maximum duration;
 - optional human transfer extension;
-- call recording if transcript audio should also be retained.
+- call recording if transcript audio should also be retained. The agent's
+  recording ends when the call is transferred to a human. If Connect is set to
+  delete recordings after transcription, the audio is removed once the
+  transcript and summary are saved.
 
 Use the **Extension** button to assign a unique extension number. A DID may then
 route to that extension using the normal Connect routing controls.
