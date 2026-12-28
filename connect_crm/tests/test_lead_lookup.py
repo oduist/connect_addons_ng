@@ -48,3 +48,24 @@ class TestLeadLookup(ConnectCrmTestCommon):
         self.lead_plus.stage_id = won
         found = self.Lead.get_lead_by_number('+380671234567')
         self.assertFalse(found, 'Won lead should be excluded')
+
+    def test_local_numbers_use_the_lead_and_company_country(self):
+        self.env.company.country_id = self.env.ref('base.be')
+        foreign = self._create_lead(
+            name='French lead', phone='06 12 34 56 78', country_id=self.env.ref('base.fr').id)
+        self.assertEqual(foreign.phone_normalized, '+33612345678')
+        # Without its zero, this Belgian number would read as +47, Norway.
+        belgian = self._create_lead(name='Belgian lead', phone='+32470123456')
+        self._create_lead(name='Misread', phone='+470123456')
+        self.assertEqual(self.Lead.get_lead_by_number('0470123456'), belgian)
+
+    def test_invalid_local_number_is_not_read_in_another_country(self):
+        self.env.company.country_id = self.env.ref('base.us')
+        lead = self._create_lead(
+            name='Typo', phone='2025550123', country_id=self.env.ref('base.be').id)
+        self.assertNotEqual(lead.phone_normalized, '+12025550123')
+
+    def test_withheld_callers_share_no_lead(self):
+        self._create_lead(name='Withheld', phone='anonymous')
+        self.assertFalse(self.Lead.get_lead_by_number('anonymous'))
+        self.assertFalse(self.Lead.get_lead_by_number('Anonymous'))

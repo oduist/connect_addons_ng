@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect CRM
 - **Technical:** `connect_crm`
-- **Version:** 19.0.1.0.7
+- **Version:** 19.0.1.0.8
 - **Depends:** `connect`, `crm`, `utm`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -69,7 +69,9 @@ conflict and can leave one line unfinished.
 |--------|-------------|
 | `_match_call_records()` | Override: on channel event, match phone to `lead` / `source` and attach to the call record |
 | `register_call()` | Override: after call fully ends, run `_auto_create_lead()` if configured |
-| `_auto_create_lead()` | Private: implements auto-creation logic based on call direction, status, and config; the unknown-callers rule fires only when the call has no matched `partner` |
+| `_auto_create_lead()` | Private: implements auto-creation logic based on call direction, status, and config; the unknown-callers rule fires only when the call has no matched `partner`. An outgoing call without a contact to four digits or fewer is skipped |
+| `_get_origin_lead()` | Lead a click-to-call started from, when the routing company allows it. It takes priority over the number match |
+| `_get_lead_phone_field()` | Stores the call number in `phone` without a contact, or in `mobile` when it differs from the contact's main phone, so Odoo does not overwrite that phone |
 | `_get_ref()` | Override: returns `crm.lead,<id>` if lead is set |
 | `create_lead_button()` | UI action: create/link a lead from the call form |
 | `unlink_crm_lead()` | UI action: unlink the lead from this call |
@@ -104,6 +106,11 @@ Extends CRM leads with call tracking and phone-based matching.
 | `phone_normalized` | Char | Computed, stored, indexed; normalized `phone` |
 | `mobile_normalized` | Char | Computed, stored, indexed; normalized `mobile` |
 
+Local numbers are read in the country of the lead, then its contact, then its
+company, then the current user's company. The call fields require
+`connect.group_user`, so other sales users can still read a whole lead. Merging leads keeps the
+first filled `mobile`.
+
 **Additional Methods:**
 
 | Method | Description |
@@ -111,7 +118,8 @@ Extends CRM leads with call tracking and phone-based matching.
 | `create_record_from_message()` | `@api.model`: create a lead from an inbound message if no existing lead matches the number |
 | `_get_phone_normalized()` | Compute: normalize phone/mobile using partner phone normalization |
 | `_get_connect_calls_count()` | Group visible calls by linked record for this user |
-| `get_lead_by_number()` | Search open leads by phone/mobile (strips, +prefix, e164 formats) |
+| `get_lead_by_number()` | Search open leads by phone/mobile (E.164 in the company country, then +prefix, then stripped). Skips extensions, `unknown` and `anonymous` |
+| `_merge_dependences()` | Override: move calls to the surviving lead, except routed calls of another company |
 | `_search_lead_by_number()` | Private: search active leads in open (non-won) stages by `phone_normalized`/`mobile_normalized` |
 | `create()` | Override: set `source_id` from context `connect_call_id` if provided, and back-link the new lead onto that call |
 
@@ -125,7 +133,10 @@ Associates UTM sources with phone numbers for call attribution.
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `phone` | Char | Phone number for this source; UNIQUE constraint |
+| `phone` | Char | Phone number for this source; UNIQUE constraint; not copied |
+
+`_get_source_by_number()` tries the exact value, then compares normalized
+numbers. An empty dialed number matches no source.
 
 **Constraints:** `UNIQUE(phone)` — "This phone number is already used!" (uses `Constraint` class, Odoo 19+)
 
@@ -151,12 +162,12 @@ File naming follows the core convention `*_views.xml`.
 
 ### crm_lead_views.xml
 - **Action** `connect_calls_lead_action`: window action showing calls for active lead
-- **Form extension** (`crm.crm_lead_view_form`): stat button showing `connect_calls_count` (fa-phone icon)
+- **Form extension** (`crm.crm_lead_view_form`): stat button showing `connect_calls_count` (fa-phone icon), and `mobile` when it is set
 - **Search extension** (`crm.view_crm_case_leads_filter`): adds `phone` and `mobile` search fields
 
 ### call_views.xml
 - **List extension** (`connect.view_connect_call_tree`): adds `lead` (optional=show), `source` (optional=hide) columns
-- **Form extension** (`connect.view_connect_call_form`): adds "Lead" button and "CRM" tab (lead, source fields + Unlink button)
+- **Form extension** (`connect.view_connect_call_form`): adds "Lead" button (Sales users only) and "CRM" tab (lead, source fields + Unlink button)
 - **Search:** core has no standalone search view. A new `connect.view_connect_call_search` record must be added to core `connect` first (prerequisite), then this module extends it to add lead/source search + group-by filters. Until then, search-by-lead is not available.
 
 ### utm_views.xml
