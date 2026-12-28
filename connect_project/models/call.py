@@ -34,15 +34,18 @@ class ProjectCall(models.Model):
     @api.constrains('task', 'project', 'routing_company_id')
     def _check_project_company(self):
         for call in self:
-            # The user may edit the call without access to its routing company
-            # or to the linked record. Only company ids are compared here.
-            company = call.sudo().routing_company_id
-            if not company:
-                continue
-            for record in (call.sudo().task, call.sudo().project):
-                # Projects and tasks without a company are shared.
-                if (record.company_id | record.partner_id.company_id) - company:
-                    raise ValidationError('Select a record in the company that owns this call.')
+            if not all(map(call._is_project_record_allowed, (call.task, call.project))):
+                raise ValidationError('Select a record in the company that owns this call.')
+
+    def _is_project_record_allowed(self, record):
+        """Check a task or project against the company that owns this call."""
+        self.ensure_one()
+        # The user may edit the call without access to its routing company
+        # or to the linked record. Only company ids are compared here.
+        company = self.sudo().routing_company_id
+        record = record.sudo()
+        # Projects and tasks without a company are shared.
+        return not company or not (record.company_id | record.partner_id.company_id) - company
 
     def _match_call_records(self):
         super()._match_call_records()
@@ -58,7 +61,14 @@ class ProjectCall(models.Model):
 
     def _match_project_records(self):
         self.ensure_one()
-        if self.project_unlinked or self.task or self.project or not self.partner:
+        if self.project_unlinked or self.task or self.project:
+            return
+        origin = self._get_origin_project_record()
+        if origin:
+            debug(self, 'Call {} assign origin {}'.format(self.id, origin))
+            self['task' if origin._name == 'project.task' else 'project'] = origin
+            return
+        if not self.partner:
             return
         # Matching runs for webhook events, whose user has no project access.
         tasks = self._routed_business_model('project.task').sudo()
@@ -84,6 +94,17 @@ class ProjectCall(models.Model):
         if project:
             debug(self, 'Call {} assign project <{}> "{}"'.format(self.id, project.id, project.name))
             self.project = project
+
+    def _get_origin_project_record(self):
+        """Return the task or project a click-to-call started from, if this call may use it."""
+        self.ensure_one()
+        origin = self._get_origin_record()
+        if not origin or origin._name not in ('project.task', 'project.project'):
+            return None
+        # Only its assignees may know about a private task.
+        if origin._name == 'project.task' and not origin.project_id:
+            return None
+        return origin if self._is_project_record_allowed(origin) else None
 
     def write(self, vals):
         if vals.get('task'):
