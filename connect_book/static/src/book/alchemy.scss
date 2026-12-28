@@ -67,6 +67,8 @@
             box-shadow:0 12px 32px #0003;
         }
         &.searching .o_connect_book_toc { display:block; }
+        .o_connect_book_page_link { padding:.4rem .75rem .4rem 1.25rem; }
+        .o_connect_book_section { padding:.4rem .75rem .4rem 1.75rem; }
         .o_connect_book_module, .o_connect_book_section, .text-muted { color:var(--soft) !important; }
         .o_connect_book_page_link:hover, .o_connect_book_section:hover { color:var(--primary) !important; background:var(--paper); }
     }

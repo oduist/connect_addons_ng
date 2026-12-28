@@ -21,7 +21,6 @@ import { combineGuides, outline } from "./navigation";
 export class BookApp extends Component {
     static template = "connect_book.BookApp";
     static components = { Alchemy, ConnectBrand };
-    static props = { "*": true };
 
     setup() {
         // OWL 1 has no .bind suffix for props.
