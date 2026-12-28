@@ -44,6 +44,13 @@ def safe_display(value):
     return value
 
 
+def has_price(body):
+    """Services keep prices on their options, add-ons and promotions."""
+    rows = [body] + [row for key in ('variants', 'add_ons', 'promotions')
+                     for row in body.get(key) or [] if isinstance(row, dict)]
+    return any(row.get(key) is not None for row in rows for key in ('price', 'add_price', 'promotional_price'))
+
+
 def preview(value):
     return redact(safe_display(value))
 
@@ -233,6 +240,9 @@ class Catalog(models.Model):
             raise ValidationError('Require MCP approval or approve individual tools.')
         if options['memory']:
             uid = path.get('agent_id') or query.get('agent_id')
+            if operation == 'get_conversation_users_route' and not uid:
+                # Without this filter the provider lists customers of every company.
+                raise ValidationError('Select a linked agent to list its users.')
             if uid:
                 agent = self.env['connect.elevenlabs_agent'].search([
                     ('agent_uid', '=', uid), ('company_id', 'in', self.env.companies.ids)], limit=1)
@@ -322,7 +332,8 @@ class Catalog(models.Model):
 
     @api.model
     def _catalog_guard_remote(self, client, operation, params):
-        if operation in ('smb_create_product', 'smb_update_product') and (params.get('body') or {}).get('price') is not None:
+        if operation in ('smb_create_product', 'smb_update_product', 'smb_create_service', 'smb_update_service',
+                         'smb_confirm_service_update') and has_price(params.get('body') or {}):
             info = client.request('smb_get_agent_info', headers=self._catalog_headers(operation))
             if info.get('currency') != self.env.company.currency_id.name:
                 raise ValidationError('Check that the Reception and company currencies match before sending prices.')
@@ -364,9 +375,17 @@ class Catalog(models.Model):
                 response['local_action'] = local
         except ProviderError as error:
             if receipt:
-                self._catalog_finish(receipt, 'unknown' if error.uncertain else 'rejected', str(error))
+                # A failed read changed nothing and can always be repeated.
+                uncertain = error.uncertain and spec['method'] != 'GET'
+                self._catalog_finish(receipt, 'unknown' if uncertain else 'rejected', str(error))
             raise
-        except Exception:
+        except Exception as error:
+            if spec['method'] == 'GET':
+                if receipt:
+                    self._catalog_finish(receipt, 'rejected', 'The response could not be read.')
+                if isinstance(error, ValidationError):
+                    raise
+                raise ProviderError(operation) from None
             if receipt:
                 self._catalog_finish(receipt, 'unknown', 'Check the provider result before another submission.')
             raise ProviderError(operation) from None

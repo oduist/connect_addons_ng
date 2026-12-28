@@ -203,7 +203,9 @@ class Conversation(models.Model):
                     vals['audio'] = encoded
         # A recovered conversation can still be live. Completing its call now
         # would close the ledger entry and reject the agent's remaining tool calls.
-        live = data.get('status') in ('initiated', 'in-progress')
+        # Voicemail detection is reported during the call, without a status.
+        live = data.get('status') in ('initiated', 'in-progress') or (
+            kind == 'answering_machine_detection' and not data.get('status'))
         if phone and not live and not meta.get('text_only') and not meta.get('sms') and (
                 kind != 'call_initiation_failure' or rec.status != 'done'):
             call = self.env['connect.call'].create_from_elevenlabs_inbound(

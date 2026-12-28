@@ -401,12 +401,69 @@ class TestAgentSync(TransactionCase):
         self.assertTrue(self.agents.search([('agent_uid', '=', 'agent_second')]))
         self.assertEqual(draft.memory_mode, 'enable')
 
+    def test_transfer_rules_are_imported_and_validated(self):
+        target = self.agents.create({'name': 'Target', 'agent_uid': 'agent_target'})
+        self.remote['conversation_config']['agent']['prompt']['built_in_tools'] = {'transfer_to_agent': {
+            'type': 'system', 'name': 'transfer_to_agent', 'params': {
+                'system_tool_type': 'transfer_to_agent',
+                'transfers': [{'agent_id': 'agent_target', 'condition': 'Billing'},
+                              {'agent_id': 'unknown', 'condition': 'Other'}]}}}
+        agent = self._import()
+        self.assertEqual(agent.transfer_to_agent.transfer_to_agent, target)
+        self.assertEqual(agent.transfer_to_agent.condition, 'Billing')
+        draft = self.agents.create({'name': 'Draft'})
+        agent.transfer_to_agent = [Command.create({'transfer_to_agent': draft.id, 'condition': 'Draft'})]
+        agent.action_review()
+        with self.assertRaisesRegex(ValidationError, 'transfer target'):
+            agent.update_elevenlabs_agent()
+        self.assertFalse(self.writes)
+
+    def test_cleared_settings_use_values_accepted_by_the_api(self):
+        def config(prompt, **values):
+            return dict({'conversation_config': {'agent': {'prompt': prompt}}}, **values)
+        override = {'preference': 'override', 'order': ['other']}
+        before = config({'llm': 'a', 'backup_llm_config': override},
+                        platform_settings={'overrides': {'webhook': True}})
+        before['conversation_config'].update(tts={'voice_id': 'v'}, conversation={'text_only': True})
+        after = config({'llm': 'a'})
+        after['conversation_config']['conversation'] = {'text_only': True}
+        patch_, _report, conflicts = compare(snapshot(before, before), after, before)
+        self.assertFalse(conflicts)
+        self.assertEqual(patch_, {
+            'conversation_config': {'agent': {'prompt': {'backup_llm_config': {'preference': 'default'}}}},
+            'platform_settings': {'overrides': {'webhook': False}}})
+
+    def test_clearing_the_voice_of_a_speaking_agent_is_rejected(self):
+        agent = self._import()
+        agent.voice = False
+        agent.action_review()
+        with self.assertRaisesRegex(ValidationError, 'available voice'):
+            agent.update_elevenlabs_agent()
+        self.assertFalse(self.writes)
+
+    def test_transfer_rules_find_agents_imported_later(self):
+        first = deepcopy(self.remote)
+        first['conversation_config']['agent']['prompt']['built_in_tools'] = {'transfer_to_agent': {
+            'params': {'transfers': [{'agent_id': 'agent_later', 'condition': 'Billing'}]}}}
+        self.client.request.side_effect = lambda operation, path=None, **kw: deepcopy(
+            first if path['agent_id'] == 'agent_remote' else dict(self.remote, agent_id=path['agent_id']))
+        self.assertEqual(self.agents._import_agents(self.client, ['agent_remote', 'agent_later']), (2, 0))
+        agent = self.agents.search([('agent_uid', '=', 'agent_remote')])
+        self.assertEqual(agent.transfer_to_agent.transfer_to_agent.agent_uid, 'agent_later')
+
     def test_review_survives_a_setting_reshaped_between_an_object_and_a_plain_value(self):
         def settings(avatar):
             return {'platform_settings': {'widget': {'avatar': avatar}}}
         nested, plain = settings({'type': 'orb'}), settings('image')
         patch_, report, conflicts = compare(snapshot(plain, plain), nested, plain)
         self.assertEqual((patch_, conflicts), (nested, []))
+        # An independent remote edit of the replaced value needs a decision.
+        for live in (settings('other'), {'platform_settings': {'widget': {}}}):
+            _patch, report, conflicts = compare(snapshot(plain, plain), nested, live)
+            self.assertEqual(conflicts, ['platform_settings.widget.avatar'])
+            self.assertIn('Conflict', report)
+        # The same object set remotely is already the wanted value.
+        self.assertEqual(compare(snapshot(plain, plain), nested, nested)[::2], ({}, []))
         patch_, report, conflicts = compare(snapshot(nested, nested), plain, nested)
         self.assertEqual(patch_, plain)
         # Replacing a whole remote object is shown for an explicit decision.

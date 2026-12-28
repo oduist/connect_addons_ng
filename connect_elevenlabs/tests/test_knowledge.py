@@ -3,6 +3,8 @@ from unittest.mock import patch
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import TransactionCase, new_test_user, tagged
 
+from ..api.client import ProviderError
+
 
 @tagged('post_install', '-at_install')
 class TestKnowledge(TransactionCase):
@@ -69,6 +71,42 @@ class TestKnowledge(TransactionCase):
         doc.unlink()
         self.assertFalse(doc.exists())
         self.remote.request.assert_not_called()
+
+    def test_document_deleted_in_elevenlabs_can_be_released(self):
+        doc = self.docs.create({'name': 'Notes', 'document_type': 'text', 'text': 'Test'})
+        self.remote.request.return_value = {'id': 'gone'}
+        doc.action_upload()
+        self.remote.pages.side_effect = ProviderError('get_knowledge_base_dependent_agents', 503)
+        with self.assertRaises(ProviderError):
+            doc.action_delete_remote()
+        self.assertEqual(doc.knowledge_id, 'gone')
+        self.remote.pages.side_effect = ProviderError('get_knowledge_base_dependent_agents', 404)
+        doc.action_delete_remote()
+        self.assertFalse(doc.knowledge_id)
+        self.assertEqual(doc.state, 'draft')
+
+    def test_sync_accepts_folders_that_swapped_places(self):
+        outer, inner = self.docs.create([
+            {'name': uid, 'knowledge_id': uid, 'document_type': 'folder', 'state': 'active'} for uid in ('f1', 'f2')])
+        inner.parent_id = outer
+        self.remote.pages.return_value = [
+            {'id': 'f1', 'name': 'f1', 'type': 'folder', 'folder_parent_id': 'f2'},
+            {'id': 'f2', 'name': 'f2', 'type': 'folder', 'folder_parent_id': None},
+        ]
+        self.docs.sync_with_elevenlabs()
+        self.assertEqual(outer.parent_id, inner)
+        self.assertFalse(inner.parent_id)
+
+    def test_unconfirmed_crawl_keeps_linked_document_publishable(self):
+        doc = self.docs.create({'name': 'Site', 'knowledge_id': 'site', 'state': 'active',
+                                'document_type': 'url', 'url': 'https://example.com'})
+        self.remote.request.side_effect = ProviderError('create_crawl_job_route')
+        doc.action_crawl()
+        self.assertEqual(doc.state, 'active')
+        self.assertTrue(doc.error_message)
+        with self.assertRaises(ValidationError):
+            doc.action_crawl()
+        self.remote.request.assert_called_once()
 
     def test_rag_query_and_dependencies(self):
         doc = self.docs.create({'name': 'Notes', 'document_type': 'text', 'text': 'Open at noon'})

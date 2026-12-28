@@ -60,7 +60,7 @@
                         <field name="method"
                                invisible="code_type != 'model_method'"
                                required="code_type == 'model_method'"/>
-                        <field name="callflow_json" widget="ace" options="{'mode': 'json'}"
+                        <field name="callflow_json" widget="ace" options="{'mode': 'javascript'}"
                                invisible="code_type != 'json'"
                                required="code_type == 'json'"/>
                     </group>

@@ -8,6 +8,17 @@ from odoo.exceptions import AccessError, ValidationError
 
 from ..api.history import utc
 
+WITHHELD_CALLERS = ('private', 'restricted', 'unavailable', 'withheld')
+# Twilio spells the label of a hidden caller on a phone keypad: ANONYMOUS,
+# RESTRICTED, BLOCKED, UNKNOWN and UNAVAILABLE.
+WITHHELD_NUMBERS = ('266696687', '7378742833', '2562533', '8656696', '86282452253')
+
+
+def is_withheld_caller(number):
+    """Tell a provider's label for a hidden number from a real caller."""
+    label = (number or '').strip().lower().lstrip('+')
+    return 'unknown' in label or 'anonymous' in label or label in WITHHELD_CALLERS + WITHHELD_NUMBERS
+
 
 class Call(models.Model):
     _inherit = 'connect.call'
@@ -27,10 +38,19 @@ class Call(models.Model):
 
     def _get_recording_data(self):
         super(Call, self)._get_recording_data()
-        for rec in self:
-            # Also show recording icons on Agent calls when recording exists.
-            if rec.elevenlabs_agent and rec.recording:
-                rec.recording_icon = '<span class="fa fa-file-sound-o"/>'
+        silent = self.filtered(
+            lambda rec: rec.recording.source == 'elevenlabs' and not rec.recording.recording_widget)
+        if not silent:
+            return
+        # The agent transcript is stored as a recording without audio. It must
+        # not hide the carrier's recording of the same call.
+        carrier = self.env['connect.recording'].search([
+            ('call', 'in', silent.ids), ('source', '!=', 'elevenlabs')])
+        for rec in silent:
+            recording = carrier.filtered(lambda row, call=rec: row.call == call and row.recording_widget)[:1]
+            if recording:
+                rec.recording = recording
+                rec.recording_widget = recording.recording_widget
 
     @api.model
     def create_from_elevenlabs_inbound(self, data):
@@ -79,14 +99,18 @@ class Call(models.Model):
             values['partner'] = partner.id
         if agent and not call.elevenlabs_agent:
             values['elevenlabs_agent'] = agent.id
+        # Bridges link a carrier call to its documents. Nothing else does it for a native one.
+        match = not call or call.elevenlabs_native and not call.elevenlabs_conversation_id
         if not call:
+            if meta.get('start_time_unix_secs'):
+                values['started_at'] = utc(meta['start_time_unix_secs'])
             call = self.create(dict(
                 values, caller=caller, called=called, direction='outgoing' if outgoing else 'incoming',
                 status=status, duration=duration, elevenlabs_call_sid=sid, elevenlabs_native=True,
                 routing_company_id=company.id,
             ))
             if meta.get('start_time_unix_secs'):
-                # Connect reports by create_date. Odoo strips this audit field
+                # Keep the creation date aligned with started_at. Odoo strips this audit field
                 # from create/write even under sudo once the registry is ready.
                 # Only backdate the row we just inserted, never a carrier leg.
                 call.flush_recordset(['create_date'])
@@ -105,6 +129,8 @@ class Call(models.Model):
                 if sid and not call.elevenlabs_call_sid:
                     values['elevenlabs_call_sid'] = sid
             call.write(values)
+        if match:
+            call._match_call_records()
         transcript = self._elevenlabs_transcript_text(data.get('transcript'))
         if transcript or summary or data.get('full_audio') or data.get('has_audio'):
             recordings = self.env['connect.recording'].with_context(skip_transcription=True)
@@ -120,7 +146,7 @@ class Call(models.Model):
                 recordings.create(dict(
                     details, call=call.id, partner=partner.id, sid=uid, call_sid=sid or uid,
                     caller_number=call.caller, called_number=call.called, status='completed',
-                    duration=duration, start_time=call.create_date, called_user=call.answered_user.id,
+                    duration=duration, start_time=call.started_at, called_user=call.answered_user.id,
                 ))
         return call
 
@@ -151,7 +177,10 @@ class Call(models.Model):
     def _elevenlabs_partner(self, number, company):
         # Ambiguous numbers must never disclose another customer's context.
         contacts = self.env['res.partner'].sudo()
-        if not number or not company:
+        if not number or not company or is_withheld_caller(number):
+            return contacts
+        # Odoo refuses to search for fewer than three characters.
+        if len(number.strip()) < 3:
             return contacts
         scope = [('company_id', 'in', [False, company.id])]
         matches = contacts.search(scope + [('phone_mobile_search', '=', number)], limit=2)
