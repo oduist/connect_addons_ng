@@ -45,6 +45,15 @@ class TestEmployeeLookup(ConnectHrTestCommon):
         self.assertEqual(employees.get_employee_by_number('0677654321'), local)
         self.assertFalse(employees.get_employee_by_number('+677654321'))
 
+    def test_lookup_of_a_number_written_with_a_slash(self):
+        company = self.env['res.company'].create({'name': 'No country'})
+        emp, local = self.Employee.create([
+            {'name': 'International', 'company_id': company.id, 'mobile_phone': '0049 30/1234567'},
+            {'name': 'National', 'company_id': company.id, 'mobile_phone': '030/7654321'}])
+        employees = self.Employee.with_company(company)
+        self.assertEqual(employees.get_employee_by_number('+49301234567'), emp)
+        self.assertEqual(employees.get_employee_by_number('0307654321'), local)
+
     def test_extensions_and_names_are_skipped(self):
         self.Employee.create({'name': 'Short', 'mobile_phone': '1001'})
         for number in ('1001', 'anonymous', '', False, None):
