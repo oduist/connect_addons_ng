@@ -2,6 +2,8 @@ from copy import deepcopy
 import json
 from unittest.mock import Mock, patch
 
+from psycopg2.extensions import TransactionRollbackError
+
 from odoo import Command
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import TransactionCase, new_test_user, tagged
@@ -66,6 +68,31 @@ class TestAgentSync(TransactionCase):
         agent.update_elevenlabs_agent()
         self.client.request.assert_called_with('patch_agent_settings_route', {'agent_id': 'agent_new'},
                                                query={'branch_id': 'main'}, body={'name': 'Edited'})
+
+    def test_database_conflict_is_found_before_a_resource_is_created(self):
+        agent = self.agents.create({'name': 'New agent', 'text_only': True})
+        agent.action_review()
+        tool = self.env['connect.elevenlabs_agent_tool'].sudo().create({
+            'name': 'conflict_tool', 'description': 'Test', 'tool_type': 'client'})
+        self.client.request.reset_mock()
+        with patch.object(type(self.settings), '_elevenlabs_lock_receipts', autospec=True,
+                          side_effect=TransactionRollbackError()):
+            for action in (agent.update_elevenlabs_agent, tool.update_elevenlabs_tool):
+                with self.assertRaises(TransactionRollbackError):
+                    action()
+        self.client.request.assert_not_called()
+
+    def test_publication_does_not_block_new_calls_of_the_agent(self):
+        agent = self._import()
+        agent.first_message = 'Hello'
+        agent.action_review()
+        with patch.object(self.env.cr, 'execute', wraps=self.env.cr.execute) as execute:
+            agent.update_elevenlabs_agent()
+        locks = [str(call.args[0]) for call in execute.call_args_list if 'UPDATE' in str(call.args[0])
+                 and 'SELECT id FROM connect_elevenlabs_agent' in str(call.args[0])]
+        self.assertEqual(len(locks), 1)
+        # A foreign key check waits for FOR UPDATE only.
+        self.assertIn('FOR NO KEY UPDATE', locks[0])
 
     def test_read_only_import_minimal_patch_and_stale_review(self):
         first = self._import()

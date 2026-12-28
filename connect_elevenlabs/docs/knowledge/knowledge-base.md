@@ -13,7 +13,10 @@ automatic sync and a refresh interval if needed. Use **Refresh source**
 for one update or **Website crawl** for related pages. Limit both the
 number of pages and depth. Check progress before starting another job.
 After completion, import Knowledge again to discover the new documents.
-If the outcome is unknown, check ElevenLabs before sending another request.
+If the outcome of a crawl is unknown, select **Start crawl** again. Odoo
+follows a job that is still running for the same address and starts no
+second one. For any other unknown outcome, check ElevenLabs before sending
+another request.
 
 ## Retrieve and review
 
