@@ -17,12 +17,12 @@ class OutgoingCallerID(models.Model):
     _order = 'number'
     _rec_names_search = ['number', 'friendly_name']
 
-    name = fields.Char(compute='_get_name')
+    name = fields.Char(compute='_get_name', search='_search_name')
     friendly_name = fields.Char(required=True)
     number = fields.Char(required=True)
     callerid_type = fields.Selection(
         [('outgoing_callerid', 'CallerID'), ('number', 'DID Number')],
-        required=True, default='number')
+        required=True, default='outgoing_callerid')
     is_default = fields.Boolean(string='Default')
     callerid_users = fields.One2many(
         comodel_name='connect.user',
@@ -33,6 +33,14 @@ class OutgoingCallerID(models.Model):
     else:
         _sql_constraints = [('number_uniq', 'UNIQUE(number)', 'This number is already used!')]
 
+    @api.model
+    def _search_name(self, operator, value):
+        # The search box and, on Odoo 15, the record selector use this field.
+        negative = operator.startswith('not') or operator == '!='
+        return ['&' if negative else '|',
+                ('number', operator, value), ('friendly_name', operator, value)]
+
+    @api.depends('number', 'friendly_name')
     def _get_name(self):
         for rec in self:
             rec.name = '{} "{}"'.format(rec.number, rec.friendly_name)
@@ -83,10 +91,16 @@ class OutgoingCallerID(models.Model):
                 debug(self, 'CallerID {} created in Odoo from number.'.format(
                     phone_number))
             else:
-                existing.with_context(skip_number_check=True).write(data)
+                # Keep the name an administrator gave the caller ID.
+                existing.write({'callerid_type': 'number'})
         recs_to_remove = self.search(
             [('number', 'not in', known), ('callerid_type', '=', 'number')])
         if recs_to_remove:
             debug(self, 'Removing CallerIds: {}'.format(
                 [k.number for k in recs_to_remove]))
+            lost_default = any(recs_to_remove.mapped('is_default'))
             recs_to_remove.unlink()
+            if lost_default:
+                # Click-to-call needs a default caller ID.
+                self.search([('callerid_type', '=', 'number')], limit=1).write(
+                    {'is_default': True})
