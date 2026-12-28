@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect 3CX',
-    'version': '18.0.1.0.7',
+    'version': '18.0.1.0.8',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
