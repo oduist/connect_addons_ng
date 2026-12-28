@@ -15,15 +15,15 @@
         <field name="arch" type="xml">
             <xpath expr="//div[@name='button_box']" position="inside">
                 <button name="%(connect_calls_project_action)d" type="action"
-                        class="oe_stat_button" icon="fa-phone"
+                        class="oe_stat_button" icon="phone"
                         groups="connect.group_user">
                     <field name="connect_calls_count" string="Calls" widget="statinfo"/>
                 </button>
             </xpath>
-            <field name="partner_id" position="after">
-                <field name="partner_phone" widget="phone" readonly="1"/>
+            <!-- Odoo 20 shows the customer's phone itself, in a row of its own. -->
+            <xpath expr="//field[@name='partner_phone']/.." position="after">
                 <field name="partner_mobile" widget="phone" readonly="1"/>
-            </field>
+            </xpath>
             <notebook position="inside">
                 <page name="recorded_calls" string="Recorded Calls"
                       groups="connect.group_user">
