@@ -13,11 +13,11 @@
                 <meta charset="utf-8"/>
                 <meta name="viewport" content="width=device-width, initial-scale=1"/>
                 <title><t t-esc="room_title"/></title>
-                <link rel="stylesheet" href="/connect_livekit/static/src/meet/meet.css"/>
+                <link rel="stylesheet" t-attf-href="/connect_livekit/static/src/meet/meet.css?v={{version}}"/>
                 <script type="text/javascript"
-                        src="/connect_livekit/static/lib/livekit-client.umd.min.js"/>
+                        t-attf-src="/connect_livekit/static/lib/livekit-client.umd.min.js?v={{version}}"/>
                 <script type="text/javascript"
-                        src="/connect_livekit/static/src/meet/meet.js" defer="defer"/>
+                        t-attf-src="/connect_livekit/static/src/meet/meet.js?v={{version}}" defer="defer"/>
             </head>
             <body>
                 <div id="lk-meet"

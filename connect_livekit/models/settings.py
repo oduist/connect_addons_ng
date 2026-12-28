@@ -240,7 +240,8 @@ class Settings(models.Model):
             self.connect_notify(
                 "LiveKit server synced successfully", title="Sync Complete")
         except ValidationError as e:
-            if 'unauthorized' in str(e).lower() or '401' in str(e):
+            # A phone number or a SID in the message can contain 401 too.
+            if 'unauthorized' in str(e).lower() or 'HTTP 401' in str(e):
                 raise ValidationError(
                     'Error authenticating requests to the LiveKit API! '
                     'Check your API key and secret!')
