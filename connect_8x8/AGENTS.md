@@ -6,7 +6,8 @@ and [webhook handlers](controllers/eightx8_webhooks.py).
 
 ## Mental model
 
-- A call is a **session** of up to two legs. Odoo keys the ledger by
+- A call is a **session**: the first leg and the legs bridged to it, one at a
+  time. A ring group adds one leg per user it rings. Odoo keys the ledger by
   `eightx8_session_id` on `connect.channel`/`connect.call`; leg ids
   (`callId`) are channel `sid`s. Click-to-call pre-creates the agent leg with
   `sid = sessionId` and the first webhook adopts it.
