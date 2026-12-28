@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect 8x8',
-    'version': '15.0.1.0.10',
+    'version': '15.0.1.0.11',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
@@ -23,6 +23,7 @@
         'views/callflow_views.xml',
         'views/number_views.xml',
         'views/call_views.xml',
+        'views/message_views.xml',
         'views/message_configuration_views.xml',
         'views/outgoing_callerid_views.xml',
         'wizard/sms_composer_views.xml',

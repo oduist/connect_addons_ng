@@ -44,7 +44,8 @@ class CallFlow(models.Model):
     invalid_input_message = fields.Text(
         default='We received wrong input. Please try again!')
     gather_digits = fields.Integer(required=True, default=1)
-    choices = fields.One2many('connect.8x8.callflow_choice', 'callflow')
+    choices = fields.One2many(
+        'connect.8x8.callflow_choice', 'callflow', copy=True)
     ring_users = fields.Many2many('connect.user')
     record_calls = fields.Boolean()
 
