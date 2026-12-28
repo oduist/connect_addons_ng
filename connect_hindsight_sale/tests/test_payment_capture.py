@@ -121,6 +121,45 @@ class TestPaymentCapture(TestSaleCommon):
         events = self._payment_events(self.partner)
         self.assertEqual([event["data"]["amount"] for event in events], [11.0])
 
+    def _register_payment(self, invoice, **values):
+        self.env["account.payment.register"].with_context(
+            active_model="account.move", active_ids=invoice.ids
+        ).create(values)._create_payments()
+        return self._payment_events(self.partner)[-1]
+
+    def test_early_payment_discount_is_not_paid_money(self):
+        term = self.env["account.payment.term"].create({
+            "name": "2/7 Net 30",
+            "line_ids": [Command.create({
+                "value": "balance", "days": 30, "discount_percentage": 2, "discount_days": 7})],
+        })
+        invoice = self._post_document(
+            "out_invoice", invoice_date=date.today(), invoice_payment_term_id=term.id,
+            invoice_line_ids=[Command.create({
+                "name": "Service", "price_unit": 1000.0, "quantity": 1.0, "tax_ids": [Command.clear()]})])
+        event = self._register_payment(invoice)
+        self.assertTrue(invoice.currency_id.is_zero(invoice.amount_residual))
+        currency = invoice.company_id.currency_id.name
+        self.assertEqual(event["data"]["amount"], 980.0)
+        self.assertIn("received payment 980.00 %s on" % currency, event["text"])
+        self.assertIn("another 20.00 %s was a discount or write-off." % currency, event["text"])
+
+    def test_written_off_difference_is_not_paid_money(self):
+        invoice = self._post_document("out_invoice", invoice_date=date.today())
+        event = self._register_payment(
+            invoice, amount=invoice.amount_total - 50.0,
+            payment_difference_handling="reconcile",
+            writeoff_account_id=self.company_data["default_account_expense"].id)
+        self.assertTrue(invoice.currency_id.is_zero(invoice.amount_residual))
+        self.assertAlmostEqual(event["data"]["amount"], invoice.amount_total - 50.0)
+        self.assertIn("another 50.00 ", event["text"])
+
+    def test_partial_payment_names_no_deduction(self):
+        invoice = self._post_document("out_invoice", invoice_date=date.today())
+        event = self._register_payment(invoice, amount=300.0)
+        self.assertAlmostEqual(event["data"]["amount"], 300.0)
+        self.assertNotIn("write-off", event["text"])
+
     def test_sql_error_in_capture_keeps_the_payment(self):
         def broken_enqueue(outbox, envelope):
             outbox.env.cr.execute("SELECT * FROM memory_sale_missing_table")
