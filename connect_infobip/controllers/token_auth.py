@@ -9,7 +9,6 @@ Fail-closed: requests are rejected when no token is configured, unless
 verification is explicitly disabled (infobip_verify_requests). ADR-036.
 """
 import base64
-import binascii
 import secrets
 
 from odoo.http import request, Response
@@ -30,7 +29,8 @@ def check_infobip_webhook_auth():
         try:
             decoded = base64.b64decode(auth[6:].strip()).decode('utf-8')
             candidates.append(decoded.split(':', 1)[-1])
-        except (binascii.Error, UnicodeDecodeError):
+        except ValueError:
+            # Not base64, not UTF-8, or a header with non-ASCII characters.
             pass
     elif auth.lower().startswith('bearer '):
         candidates.append(auth[7:].strip())

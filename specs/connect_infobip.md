@@ -4,7 +4,7 @@
 
 - **Name**: Oduist Connect Infobip
 - **Technical Name**: `connect_infobip`
-- **Version**: 15.0.1.2.8
+- **Version**: 15.0.1.2.10
 - **Depends**: `connect`
 - **Python Dependencies**: none (plain `requests`; the official Infobip
   Python SDK does not cover the Voice/Calls and Numbers APIs — [ADR-036](decisions/036-connect-infobip-provider.md))
@@ -74,7 +74,7 @@ relative to the account host. Account, number, caller ID, sender and
 template sync actions and template submission call `_infobip_require_admin()`.
 The eager agent leg is marked for stale reconciliation immediately. When a
 webhook has already logged the leg (`_infobip_leg_logged()`), originate keeps
-that channel. `_infobip_dial_number()` keeps an existing extension as dialed and
+that channel. Originate does not wait for a webhook that holds the leg's lock. `_infobip_dial_number()` keeps an existing extension as dialed and
 turns other numbers into E.164 with the contact's or company's country.
 Number sync refuses a response without a number list and removes numbers only
 after a complete one. Webhook URLs are never sent in a notification.
@@ -118,7 +118,12 @@ Final events (`CALL_FINISHED`, `CALL_FAILED`) carry `properties.callLog`
 instead of `call`. `_infobip_lock()` locks the leg before a REST action that
 must run once. `_infobip_bridge_failed()` plays an apology and hangs up when
 the only destination did not answer. The call limit is the dialog's
-`maxDuration`.
+`maxDuration`. Dialogs send `propagationOptions.childCallHangup: false`, so an
+unanswered caller stays for the next step or the message, and
+`childCallRinging` for inbound parents. Odoo hangs up the parent when an
+answered child ends (`_infobip_hangup_parent()`). PHONE endpoints and their
+`from` go out without a plus, and `connectTimeout` is capped at 60 seconds. The
+stale cron reads the duration from `/calls/{id}/history`.
 
 ### call.py — `_inherit connect.call`
 
@@ -161,7 +166,10 @@ routing, chatter post — Telnyx-shaped); `_infobip_process_delivery_report()`
 (unified SMS+WhatsApp DLR: `status.groupName` → status, failed groups set
 error fields + WhatsApp chatter note); `action_retry()` (WhatsApp messages are
 repeated on WhatsApp; the module's form button covers undeliverable, expired and
-rejected). A late report never moves a final status back.
+rejected). A late report never moves a final status back. Inbound WhatsApp
+locations and reactions are stored as text, other types without text or media as
+`[TYPE]`. `_infobip_linked_record()` checks access and replaces a link to a ledger
+message with that message's own record or contact. Inbound media stays at Infobip.
 
 Each result runs in a savepoint, and so do the routing and the chatter post, so
 their failure keeps the message. Database conflicts are re-raised for a replay.
@@ -232,9 +240,10 @@ a session advisory lock, each in a fresh snapshot:
   Other compositions fall through to the next provider or native composer.
 - `whatsapp_composer.py` — `connect.infobip.whatsapp_composer`
   TransientModel: sender/recipient (`widget="phone"`)/template/variables/preview →
-  `whatsapp_sender.send_whatsapp()`. Both template approval and the
-  24-hour window are checked for the selected sender. Cleanup runs per
-  successfully listed sender and skips senders marked `no_sync`.
+  `whatsapp_sender.send_whatsapp()`. National numbers use the country of the
+  linked record. A reply selects only the sender the customer wrote to. Both
+  template approval and the 24-hour window are checked for the selected sender.
+  Cleanup runs per successfully listed sender and skips senders marked `no_sync`.
 
 ## Security (`security/access_rules.xml`)
 

@@ -2,6 +2,7 @@
 import basicFields from "web.basic_fields"
 import fieldRegistry from "web.field_registry"
 import "web._field_registry"
+import {_t} from "@web/core/l10n/translation"
 import {user} from "@connect/utils/client"
 import {ConnectPhone} from "@connect/utils/phone"
 
@@ -17,7 +18,7 @@ ConnectPhone.include({
         return Promise.all([allowed, rendered]).then(([isConnectUser]) => {
             if (!isConnectUser) return
             const link = $("<a/>", {
-                href: "#", title: "Send WhatsApp Message",
+                href: "#", title: _t("Send WhatsApp Message"),
                 class: "ml-3 d-inline-flex align-items-center o_field_phone_infobip_whatsapp",
             }).append($("<i/>", {class: "fa fa-whatsapp"}),
                 $("<small/>", {class: "font-weight-bold ml-1", text: "Message"}))
@@ -34,7 +35,7 @@ ConnectPhone.include({
         return this.do_action({
             type: "ir.actions.act_window",
             target: "new",
-            name: "Send WhatsApp Message",
+            name: _t("Send WhatsApp Message"),
             res_model: "connect.infobip.whatsapp_composer",
             views: [[false, "form"]],
             context: {

@@ -10,7 +10,6 @@ from odoo.exceptions import ValidationError
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
-from odoo.addons.connect import compat
 from odoo.addons.connect.models.settings import debug
 
 from .message import DLR_STATUS_MAP, FAILED_STATUSES
@@ -192,10 +191,9 @@ class InfobipWhatsappSender(models.Model):
         self.ensure_one()
         if not self.number:
             raise ValidationError('WhatsApp sender has no number configured.')
-        if res_model and res_id:
-            # The note is posted with sudo(), so check the sender first.
-            compat.check_access(self.env[res_model].browse(res_id).exists(), 'read')
         Message = self.env['connect.message']
+        # The note is posted with sudo(), so check the sender first.
+        res_model, res_id = Message._infobip_linked_record(res_model, res_id)
         recipient = Message._infobip_format_number(
             Message._infobip_clean_number(recipient))
         if not re.match(r'^\+[1-9][0-9]+$', recipient):

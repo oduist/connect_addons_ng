@@ -490,8 +490,11 @@ export class Phone extends Component {
             try {
                 await this.makeCall(props)
             } catch (error) {
-                this.state.phone_status = this.status.ended
-                await this.endCall()
+                if (!this.session) {
+                    // Keep a call that arrived while the request was pending.
+                    this.state.phone_status = this.status.ended
+                    await this.endCall()
+                }
                 const message = error?.data?.message || error?.message || String(error)
                 this.notification.add(message, {title: "Infobip", type: "danger"})
             }
@@ -729,6 +732,8 @@ export class Phone extends Component {
         // ringtone option); the mute preference applies immediately.
         if (this.state.isSoundMute) {
             this._stopRingtone()
+        } else if (this.session && this.state.inIncoming) {
+            this._playRingtone()
         }
     }
 
@@ -743,10 +748,8 @@ export class Phone extends Component {
 
     async makeCall(props) {
         const self = this
-        let phoneNumber = props.phone
-        if (phoneNumber.length > 8 && phoneNumber[0] !== '+') {
-            phoneNumber = `+${phoneNumber}`
-        }
+        // The call log and the extension lookup need the bare number.
+        const phoneNumber = props.phone.replace(/[().+\s-]/g, '')
         self.startCall()
 
         const syncParams = self.getJsonCallData()
@@ -785,7 +788,7 @@ export class Phone extends Component {
         }
         const options = api.ApplicationCallOptions.builder()
             .setAudio(true)
-            .setCustomData({dialed_number: phoneNumber.replace('+', '')})
+            .setCustomData({dialed_number: phoneNumber})
             .build()
         const call = self.userAgent.callApplication(self.callsConfigId, options)
         const session = new InfobipSession(call)
