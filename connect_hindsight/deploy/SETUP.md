@@ -69,6 +69,7 @@ S.set_param('memory_enabled', True)
 S.set_param('memory_service_token', '<random_token>')
 S.set_param('memory_default_engine', 'hindsight')
 S.set_param('memory_outbox_retention_days', 7)
+env.cr.commit()
 ```
 
 ---
@@ -170,7 +171,12 @@ curl -s "https://api.hindsight.vectorize.io/v1/default/banks" \
   -H "Authorization: Bearer hsk_..."
 ```
 
-Reflect check (inbox): create a `connect.memory.inbox` request (state=pending) with `request={'query':'...','scope':{'commercial_partner_id':2}}` — the gateway answers via Hindsight reflect and writes the `answer`.
+Reflect check (inbox): create a request in the Odoo shell. The gateway answers via Hindsight reflect and writes the `answer`.
+```python
+env['connect.memory.inbox']._submit(
+    query='What do we know about this customer?', scope={'commercial_partner_id': 2})
+env.cr.commit()
+```
 
 ---
 
