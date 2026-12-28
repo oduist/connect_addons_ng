@@ -137,16 +137,34 @@ export class BookApp extends Component {
         }
         el.scrollTop = 0;
         this.headings = [...el.querySelectorAll("h2,h3,h4")];
+        let target;
+        let block = "start";
         if (Number.isInteger(this.position)) {
-            const block = el.querySelectorAll(TEXT_BLOCKS)[this.position];
-            block?.classList.add("o_connect_book_hit");
-            block?.scrollIntoView({block: "center"});
+            target = el.querySelectorAll(TEXT_BLOCKS)[this.position];
+            target?.classList.add("o_connect_book_hit");
+            block = "center";
         } else if (this.heading) {
             // The page title can share its ID with a heading in the outline.
             const id = String(this.heading);
-            const target = this.headings.find(node => node.id === id) ||
+            target = this.headings.find(node => node.id === id) ||
                 el.querySelector("#" + CSS.escape(id));
-            target?.scrollIntoView({block: "start"});
+        }
+        this.target = target;
+        if (target) {
+            target.scrollIntoView({block});
+            // Embedded images get their height only once loaded, which moves the
+            // target away in browsers that do not adjust the scroll position.
+            const images = [...el.querySelectorAll("img[src^='data:']")].filter(image => !image.complete);
+            if (images.length) {
+                Promise.all(images.map(image => new Promise(resolve => {
+                    image.addEventListener("load", resolve);
+                    image.addEventListener("error", resolve);
+                }))).then(() => {
+                    if (this.target === target) {
+                        target.scrollIntoView({block});
+                    }
+                });
+            }
         }
         this.heading = "";
         this.position = null;
