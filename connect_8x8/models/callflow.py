@@ -165,7 +165,7 @@ class CallFlow(models.Model):
         callflow = self.sudo().browse(flow_id)
         answered = self.env['connect.channel'].sudo(
         )._eightx8_bridged_leg_answered(
-            request.get('sessionId'), exclude_sid=request.get('callId'))
+            request.get('sessionId'))
         flow = Callflow('callflow:{}:end'.format(flow_id))
         if answered or not callflow.exists():
             flow.hangup()

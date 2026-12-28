@@ -37,6 +37,7 @@ class OutgoingCallerID(models.Model):
     else:
         _sql_constraints = [('number_uniq', 'UNIQUE(number)', 'This number is already used!')]
 
+    @api.model
     def _search_name(self, operator, value):
         # Odoo 15 searches the record selector by this computed field.
         negative = operator.startswith('not') or operator == '!='

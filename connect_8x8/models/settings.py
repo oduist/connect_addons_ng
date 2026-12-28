@@ -431,8 +431,16 @@ class Settings(models.Model):
     def eightx8_get_bridge_callerid(self, request):
         """Caller ID for the leg that connects an incoming call to a user."""
         mode = self.sudo().get_param('eightx8_bridge_callerid')
-        caller = to_e164((request or {}).get('source'))
-        called = to_e164((request or {}).get('destination'))
+        request = request or {}
+        caller = to_e164(request.get('source'))
+        called = to_e164(request.get('destination'))
+        # A later request can describe the leg to a user's phone. The first
+        # leg knows who calls and which of our numbers was dialled.
+        root = self.env['connect.channel']._eightx8_session_root(
+            request.get('sessionId'))
+        if root.technical_direction == 'inbound':
+            caller = root.caller or caller
+            called = root.called or called
         if mode == 'caller' and caller:
             return caller
         if called:
