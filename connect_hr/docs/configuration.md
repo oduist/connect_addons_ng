@@ -10,6 +10,7 @@ Matching runs inside `connect.call.process_call_event()` — the hook every prov
 calls when a call is created — immediately after the core has recorded the call:
 
 1. A call started from an employee record is linked to that employee.
+   A call started from the public employee profile is matched by number instead.
 2. Otherwise the module picks the **other party's** number: the **caller** for an
    incoming call, the **called** number for an outgoing call.
 3. That number is normalized and looked up against the employee's normalized
