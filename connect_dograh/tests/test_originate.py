@@ -55,6 +55,15 @@ class TestDograhOriginate(DograhTestCommon):
             'origination_uuid={}'.format(result['call_uuid']), cmd)
         self.assertTrue(cmd.endswith('dograh_outbound XML default'))
 
+    def test_originate_keeps_both_codecs(self):
+        # The originate API strips quotes before it splits the variables.
+        _, _, fs_api = self._originate()
+        cmd = fs_api.call_args[0][-1]
+        self.assertTrue(cmd.startswith('{^^;'))
+        variables = cmd[4:cmd.index('}')].replace("'", '').split(';')
+        self.assertIn('absolute_codec_string=PCMU,PCMA', variables)
+        self.assertTrue(all('=' in variable for variable in variables))
+
     def test_originate_rejects_bad_run_id(self):
         for run_id in ('42,invalid', '42 ', -1, 0, False, [], {}):
             with self.subTest(run_id=run_id):
