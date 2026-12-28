@@ -89,8 +89,11 @@ note offsets, exchange differences, cash basis taxes, write-offs and other
 entries in miscellaneous journals are not payments and are skipped. A Point of
 Sale order invoiced after its session was closed is settled by an entry in the
 closing journal and produces no payment event either.
-A payment method without an outstanding account posts no journal entry, so its
-payment produces an event only once a bank statement line is reconciled.
+When a draft invoice or a draft payment is matched, the event follows once both
+are posted.
+With the Accounting app, a payment method without an outstanding account posts
+no journal entry, so its payment produces an event only once a bank statement
+line is reconciled. Without that app Odoo always posts an entry.
 
 Lateness is computed for invoices and bills, not refunds, from the date of the
 payment entry versus the invoice's `invoice_date_due`; when the payment lands after the due date the event adds a
