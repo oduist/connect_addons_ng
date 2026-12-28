@@ -365,6 +365,12 @@ class TestConnectBook(TransactionCase):
         result = self.book._read_module_doc(self.module_path, "admin/index.md", "en")
         self.assertIn('src="data:image/png;base64,c2FtcGxl"', result)
 
+    def test_embed_image_with_uppercase_extension(self):
+        self._write_doc("index.md", "![Screenshot](Demo.JPG)")
+        self._write_doc("Demo.JPG", "sample")
+        result = self.book._read_module_doc(self.module_path, "index.md", "en")
+        self.assertIn('src="data:image/jpeg;base64,c2FtcGxl"', result)
+
     def test_documentation_menu_opens_the_reader_directly(self):
         menu = self.env.ref("connect_book.menu_connect_documentation")
         self.assertEqual(menu.action, self.env.ref("connect_book.action_connect_book"))
