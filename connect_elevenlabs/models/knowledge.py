@@ -131,7 +131,7 @@ class ElevenlabsKnowledge(models.Model):
             body['text'] = self.text
         else:
             body['file'] = {'filename': self.file_name, 'data': self.with_context(bin_size=False).file.to_base64()}
-        self.env['connect.settings']._elevenlabs_lock_receipts()
+        self.env['connect.settings']._elevenlabs_check_conflict(self)
         try:
             result = client.request(operation, body=body)
         except ProviderError as error:
@@ -169,13 +169,16 @@ class ElevenlabsKnowledge(models.Model):
             # An earlier request without an answer may have started this crawl.
             if (job['seed_url'].rstrip('/') == url.rstrip('/')
                     and job.get('status', 'queued') in ('queued', 'processing')):
-                self.write({'crawl_id': job['id'], 'crawl_info': display(job),
-                            'error_message': self.error_message if self.state == 'unknown' else False})
+                values = {'crawl_id': job['id'], 'crawl_info': display(job)}
+                # This job does not settle an upload without an answer.
+                if self.state != 'unknown' or 'create_crawl_job_route' in (self.error_message or ''):
+                    values.update(error_message=False, state='draft' if self.state == 'unknown' else self.state)
+                self.write(values)
                 return notice('ElevenLabs is already crawling this site. No second crawl was started.', 'warning')
         if self.state == 'unknown':
             raise ValidationError('No running crawl found. Check the earlier request in ElevenLabs. '
                                   'Copy this document to send a new one.')
-        self.env['connect.settings']._elevenlabs_lock_receipts()
+        self.env['connect.settings']._elevenlabs_check_conflict(self)
         try:
             result = client.request('create_crawl_job_route', body={
                 'url': url, 'max_depth': self.crawl_depth, 'max_pages': self.crawl_pages,
@@ -247,7 +250,7 @@ class ElevenlabsKnowledge(models.Model):
                     'parent_folder_id': self.knowledge_id, 'page_size': 1})
                 if children['documents']:
                     raise ValidationError('Move the contents before deleting a folder.')
-            self.env['connect.settings']._elevenlabs_lock_receipts()
+            self.env['connect.settings']._elevenlabs_check_conflict()
             client.request('delete_knowledge_base_document', {'documentation_id': self.knowledge_id})
         except ProviderError as error:
             # Already deleted in ElevenLabs. Release the local link.

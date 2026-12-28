@@ -115,7 +115,7 @@ class TestCatalog(TransactionCase):
         create = 'create_secret_route'
         data = {'body': {'name': 'Test', 'type': 'new', 'value': 'private-input'}}
         ticket = self.review(create, data, {})['ticket']
-        with patch.object(type(self.settings), '_elevenlabs_lock_receipts', autospec=True,
+        with patch.object(type(self.settings), '_elevenlabs_check_conflict', autospec=True,
                           side_effect=TransactionRollbackError()):
             with self.assertRaises(TransactionRollbackError):
                 self.run_operation(create, data, {}, ticket)

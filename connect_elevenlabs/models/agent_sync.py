@@ -399,7 +399,7 @@ class AgentSync(models.Model):
             result = client.request('patch_agent_settings_route', {'agent_id': self.agent_uid},
                                     query={'branch_id': self.branch_id} if self.branch_id else {}, body=delta)
         else:
-            settings._elevenlabs_lock_receipts()
+            settings._elevenlabs_check_conflict()
             result = client.request('create_agent_route', body=delta)
             self.agent_uid = result['agent_id']
             settings._elevenlabs_owned('agent', self.agent_uid, add=True)
@@ -433,7 +433,7 @@ class AgentSync(models.Model):
         data = self._remote(client)
         if data.get('phone_numbers') or data.get('whatsapp_accounts') or self._sip_number(client).get('assigned_agent'):
             raise ValidationError('Detach phone numbers and messaging channels before deleting the agent.')
-        settings._elevenlabs_lock_receipts()
+        settings._elevenlabs_check_conflict(self)
         client.request('delete_agent_route', {'agent_id': self.agent_uid})
         settings._elevenlabs_owned('agent', self.agent_uid, remove=True)
         self.action_detach_agent()
