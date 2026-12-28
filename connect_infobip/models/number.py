@@ -152,6 +152,7 @@ class Number(models.Model):
         self.env['connect.settings']._infobip_require_admin()
         Settings = self.env['connect.settings']
         numbers = Settings._infobip_list_numbers()
+        auto_sync = Settings.get_param('infobip_auto_sync')
         seen_keys = []
         for number in numbers:
             number_key = number.get('numberKey') or number.get('key') or ''
@@ -176,14 +177,16 @@ class Number(models.Model):
             if not rec:
                 vals['friendly_name'] = number.get('friendlyName') or ''
                 rec = self.with_context(skip_infobip_sync=True).create(vals)
-                rec._update_infobip_number()
+                if auto_sync:
+                    rec._update_infobip_number()
                 Settings.connect_notify(
                     title='Infobip Sync',
                     message='Number {} added'.format(phone),
                 )
             else:
                 rec.with_context(skip_infobip_sync=True).write(vals)
-                rec._update_infobip_number()
+                if auto_sync:
+                    rec._update_infobip_number()
         if len(seen_keys) != len(numbers):
             # An incomplete list cannot establish which numbers were released.
             return

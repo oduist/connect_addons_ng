@@ -4,7 +4,7 @@
 
 - **Name**: Oduist Connect Infobip
 - **Technical Name**: `connect_infobip`
-- **Version**: 20.0.1.2.12
+- **Version**: 20.0.1.2.13
 - **Depends**: `connect`
 - **Python Dependencies**: none (plain `requests`; the official Infobip
   Python SDK does not cover the Voice/Calls and Numbers APIs — [ADR-036](decisions/036-connect-infobip-provider.md))
@@ -51,7 +51,7 @@ language list is NOT copied (no IVR in v1).
 | `display_infobip_api_key` | Masked twin, stored through the core `PROTECTED_FIELDS`: a masked value is ignored, an empty one removes the key |
 | `infobip_webhook_token` | Auto-generated shared webhook secret ([ADR-036](decisions/036-connect-infobip-provider.md)) |
 | `infobip_verify_requests` | Webhook auth toggle (default on, fail-closed) |
-| `infobip_auto_sync` | Push per-number config on write/sync |
+| `infobip_auto_sync` | Push per-number config on write/sync. When off, sync only updates Odoo |
 | `infobip_calls_configuration_id` | Calls application ID (auto-created as "Odoo Connect") |
 | `infobip_webrtc_application_id` | Optional WebRTC application for token minting |
 | `infobip_webphone_via_rest` | Web phone fallback: dial via REST originate |
@@ -75,7 +75,8 @@ template sync actions and template submission call `_infobip_require_admin()`.
 The eager agent leg is marked for stale reconciliation immediately. When a
 webhook has already logged the leg (`_infobip_leg_logged()`), originate keeps
 that channel. Originate does not wait for a webhook that holds the leg's lock. `_infobip_dial_number()` keeps an existing extension as dialed and
-turns other numbers into E.164 with the contact's or company's country. It refuses
+turns other numbers into E.164 with the contact's or company's country. Forwarding
+numbers are normalized the same way. It refuses
 service codes, names and fields with two numbers before the agent's phone rings.
 Number sync refuses a response without a number list and removes numbers only
 after a complete one. Webhook URLs are never sent in a notification.
@@ -131,7 +132,8 @@ stale cron reads the duration from `/calls/{id}/history`.
 caller hears the unavailable message. `_infobip_set_bridged_partner()` copies the
 contact of the first leg to a user's leg and to a forwarded leg: their own numbers
 can belong to our company or to the forwarding destination. A click-to-call leg
-keeps the clicked contact when a webhook logs it first.
+keeps the clicked contact when a webhook logs it first. A colleague's web phone shows
+the calling user, not that contact.
 
 ### call.py — `_inherit connect.call`
 
