@@ -1,11 +1,12 @@
 /** @odoo-module **/
 
 import {subscribe, unsubscribe} from "@connect/services/active_calls/bus"
-import { Component, onMounted, onWillDestroy, useEffect, useExternalListener, useRef, useState } from "@odoo/owl"
+import { Component, onMounted, onWillDestroy, useEffect, useExternalListener, useRef, useState, useSubEnv } from "@odoo/owl"
 import { registry } from "@web/core/registry"
 import { _t } from "@web/core/l10n/translation"
 import { useService } from "@web/core/utils/hooks"
 import { Layout } from "@web/search/layout"
+import { getDefaultConfig } from "@web/views/view"
 import { SelectCreateDialog } from "@web/views/view_dialogs/select_create_dialog"
 import { chatRequest, forgetConversation, mayReply, sameRoute, selectConversation } from "./session"
 
@@ -21,6 +22,8 @@ export class AssistantChats extends Component {
     static displayName = _t("Assistant chats")
 
     setup() {
+        // The layout of Odoo 16 takes its control panel from the configuration of a view.
+        useSubEnv({config: {...getDefaultConfig(), ...this.env.config}})
         this.orm = useService("orm")
         this.router = useService("router")
         this.dialog = useService("dialog")
