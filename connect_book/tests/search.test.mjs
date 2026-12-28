@@ -69,3 +69,16 @@ test("each reader searches only its own response and keeps excerpts short", () =
     assert.equal(find("admin secret").length, 0);
     assert.equal(searchGuide(other, "AI Call Quality").length, 0);
 });
+
+test("list items keep inline phrases and leave nested blocks to their own results", (t) => {
+    const text = (textContent, nodeName = "#text") => ({textContent, nodeName});
+    const item = {tagName: "LI", textContent: "", childNodes: [
+        text("Open "), text("Settings", "STRONG"), text(", General."),
+        text("WarningDo not restart", "DIV"), text("FieldValue", "TABLE"), text("Quoted", "BLOCKQUOTE"),
+        text("Then save."),
+    ]};
+    globalThis.document = {createElement: () => ({content: {querySelectorAll: () => [item]}})};
+    t.after(() => delete globalThis.document);
+    const index = indexGuide([{id: "m", title: "M", pages: [{id: "p", title: "P", html: ""}]}]);
+    assert.equal(index[0].pages[0].blocks[0].text, "Open Settings, General. Then save.");
+});
