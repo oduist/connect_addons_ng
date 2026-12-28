@@ -137,3 +137,41 @@ before delegating to core for deferred transcription.
   `connect.bird.message_template` (needed by the composers);
   `connect.bird.message_configuration` and `connect.bird.webhook` are
   admin-only (owner decision).
+
+### Follow-up on RPC boundaries, reconciliation and retries
+
+Only the signed controller invokes the private event adapters. The HTTP
+transport and paginator are private because they use the workspace key.
+Sync requires a Connect administrator. Sends require a Connect user and
+the caller's permission to post to the selected record before the API
+request. The provider and product must match before threading a reply.
+
+A receipt can commit before the corresponding send is visible. Keep
+unknown receipts as external messages, mark those placeholders, and
+reconcile concurrent inserts during polling. Retrying a database
+transaction that already submitted a send could bill the customer twice.
+
+Template retries use the original product and template identity. Clear
+parameters on delivery or read, and never reconstruct a template from
+its preview. Reuse the existing template composer for
+single-contact SMS templates. Multi-recipient composition stays with
+Odoo so its rendering and exclusion rules still apply.
+
+### Follow-up on the published API contract
+
+Bird has since published the voice, WhatsApp, numbers, template and webhook
+contracts (bird.com/openapi.json). They replace the asserted shapes above:
+
+- Events are named `voice_call.initiated/answered/ended`. `call_id` is one
+  leg, `session_id` the call. `bird_call_id` stores the session.
+- The callback is an inline voice sequence with a `voice.dial` step. It has no
+  recording or maximum duration field, so *Record Calls* cannot apply.
+- Recording listings carry no URL. The audio endpoint of a leg redirects to
+  signed storage, which must be requested without the access key.
+- WhatsApp sends name a template by `slug` with a `parameters` map. Template
+  lists carry no content, so the sync reads each live version.
+- `/v1/numbers` does not mark WhatsApp senders. They come from
+  `/v1/whatsapp/numbers`.
+
+The endpoint still answers 200 to an event that cannot be processed, but a
+retryable database conflict now propagates so that Odoo replays the request.

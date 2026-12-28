@@ -1,5 +1,10 @@
 # -*- coding: utf-8 -*-
+from unittest.mock import patch
+
+from psycopg2.extensions import TransactionRollbackError
+
 from odoo.tests import tagged
+from odoo.tools import mute_logger
 
 from .common import BirdTestCommon
 
@@ -154,3 +159,100 @@ class TestBirdMessageReceive(BirdTestCommon):
         self.assertTrue(reply)
         self.assertFalse(reply.parent_message)
         self.assertNotEqual(reply.res_id, partner.id)
+
+    def test_reply_survives_removed_target_model(self):
+        self.env['connect.message'].sudo().create({
+            'bird_message_id': 'sms_gone', 'message_type': 'sms',
+            'from_number': self.number.number, 'to_number': '+31676543211',
+            'status': 'sent', 'res_model': 'connect.removed.model', 'res_id': 1,
+        })
+        self.env['connect.message']._receive_bird(
+            inbound_data(message_id='sms_after', sender='+31676543211'),
+            'sms.received')
+        reply = self.env['connect.message'].search(
+            [('bird_message_id', '=', 'sms_after')])
+        self.assertEqual(reply.res_model, 'res.partner')
+        self.assertTrue(reply.res_id)
+
+    def test_failed_destination_keeps_message(self):
+        self.env['connect.bird.message_configuration'].create({
+            'number': self.number.id,
+            'default_values': "{'country_id': 999999999}",
+        })
+        with mute_logger('odoo.sql_db'):
+            self.env['connect.message']._receive_bird(
+                inbound_data(message_id='sms_kept', sender='+31676543212'),
+                'sms.received')
+        message = self.env['connect.message'].search(
+            [('bird_message_id', '=', 'sms_kept')])
+        self.assertEqual(message.body, 'Hello there')
+        self.assertFalse(message.res_id)
+
+    def test_inbound_whatsapp_published_shape(self):
+        Message = self.env['connect.message']
+        common = {
+            'direction': 'inbound',
+            'from': {'phone_number': '+31655555556', 'display_name': 'Alex'},
+            'to': {'phone_number': self.number.number},
+        }
+        media = {'url': 'https://media.example.com/a.jpg',
+                 'mime_type': 'image/jpeg', 'caption': 'My order'}
+        for bird_id, content, body in (
+                ('wam_text', {'text': {'body': 'Hello'}}, 'Hello'),
+                ('wam_image', {'image': media}, 'My order'),
+                ('wam_tap', {'interactive_reply': {
+                    'type': 'button', 'button': {'slug': 'yes', 'text': 'Yes'}}}, 'Yes')):
+            Message._receive_bird(
+                dict(common, whatsapp_id=bird_id, **content), 'whatsapp.received')
+            message = Message.search([('bird_message_id', '=', bird_id)])
+            self.assertEqual(message.from_number, '+31655555556')
+            self.assertEqual(message.to_number, self.number.number)
+            self.assertEqual(message.bird_number, self.number)
+            self.assertEqual(message.body, body)
+            if 'image' in content:
+                self.assertEqual(message.media_url, media['url'])
+                self.assertEqual(message.media_content_type, 'image/jpeg')
+
+    def test_inbound_whatsapp_user_without_phone_number(self):
+        self.env['connect.message']._receive_bird({
+            'whatsapp_id': 'wam_bsuid', 'direction': 'inbound',
+            'from': {'bsuid': 'US.13491208655302741918'},
+            'to': {'phone_number': self.number.number}, 'text': {'body': 'Hi'},
+        }, 'whatsapp.received')
+        message = self.env['connect.message'].search(
+            [('bird_message_id', '=', 'wam_bsuid')])
+        self.assertEqual(message.from_number, 'US.13491208655302741918')
+        self.assertEqual(message._format_bird_recipient(message.from_number),
+                         message.from_number)
+
+    def test_inbound_mms_published_shape(self):
+        self.env['connect.message']._receive_bird(inbound_data(
+            message_id='sms_mms', media=[
+                {'mime_type': 'image/png', 'url': None},
+                {'mime_type': 'image/jpeg', 'url': 'https://media.example.com/b.jpg'},
+            ]), 'sms.received')
+        message = self.env['connect.message'].search(
+            [('bird_message_id', '=', 'sms_mms')])
+        self.assertEqual(message.media_url, 'https://media.example.com/b.jpg')
+        self.assertEqual(message.media_content_type, 'image/jpeg')
+        self.assertEqual(message.num_media, 2)
+
+    def test_concurrent_update_reaches_the_controller(self):
+        partner = type(self.env['res.partner'])
+        for method in ('create_record_from_message', 'get_partner_by_number'):
+            with patch.object(partner, method, autospec=True,
+                              side_effect=TransactionRollbackError()), \
+                    self.assertRaises(TransactionRollbackError):
+                self.env['connect.message']._receive_bird(
+                    inbound_data(message_id='sms_' + method, sender='+31676543213'),
+                    'sms.received')
+
+    def test_failed_post_keeps_message(self):
+        with patch.object(type(self.env['res.partner']), 'message_post', autospec=True,
+                          side_effect=ValueError('post')), \
+                self.assertLogs('odoo.addons.connect_bird.models.message', 'ERROR'):
+            self.env['connect.message']._receive_bird(
+                inbound_data(message_id='sms_nopost', sender='+31676543214'),
+                'sms.received')
+        self.assertTrue(self.env['connect.message'].search(
+            [('bird_message_id', '=', 'sms_nopost')]))
