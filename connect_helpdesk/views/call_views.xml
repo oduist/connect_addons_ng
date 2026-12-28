@@ -19,7 +19,7 @@
         <field name="arch" type="xml">
             <button name="create_partner_button" position="after">
                 <button string="Ticket" name="create_ticket_button" type="object"
-                        class="oe_stat_button" icon="fa-ticket"/>
+                        class="oe_stat_button" icon="confirmation_number"/>
             </button>
             <notebook position="inside">
                 <page name="helpdesk" string="Helpdesk">

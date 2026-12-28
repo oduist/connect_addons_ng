@@ -33,7 +33,8 @@ is skipped.
 !!! note "Internal calls are ignored"
     Outgoing calls to local PBX users (`called_pbx_users` is set) never
     auto-create a ticket, so internal calls between colleagues do not generate
-    tickets.
+    tickets. Calls to extensions and service codes of up to four digits are
+    skipped too, unless the number belongs to a contact.
 
 ### Auto-create options
 
@@ -44,11 +45,12 @@ Shown only when either master toggle is on:
 | **Default Helpdesk Team** (`auto_create_tickets_team`) | Team (`helpdesk.team`) assigned to auto-created tickets. |
 | **Default Assignee** (`auto_create_tickets_user`) | Fallback assignee (`res.users`, internal users only) used when no PBX user maps to the call. |
 
-The assignee is resolved in this order: for incoming calls, the PBX user who
-answered, otherwise the first called PBX user, otherwise the **Default
-Assignee**; for outgoing calls, the calling user, otherwise the **Default
-Assignee**. The new ticket's name is the partner name, falling back to the
-external number and then to the call title when the caller withheld the number.
+The assignee is resolved in this order: for incoming calls, the user recorded as
+having answered, then the current user of the phone that answered, then the
+first called PBX user, otherwise the **Default Assignee**; for outgoing calls,
+the calling user, otherwise the **Default Assignee**.
+The new ticket's name is the partner name, falling back to the external number
+and then to the call title when the caller withheld the number.
 The number is stored in `partner_phone` when the caller is unknown.
 
 For callers with only a display name, Connect skips phone matching. The

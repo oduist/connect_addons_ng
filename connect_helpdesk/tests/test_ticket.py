@@ -158,6 +158,29 @@ class TestTicketFromCall(TransactionCase):
             self.assertFalse(second.ticket)
             self.assertNotIn('default_partner_phone', second.create_ticket_button()['context'])
 
+    def test_outgoing_extension_creates_no_ticket(self):
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('auto_create_tickets_for_out_calls', True)
+        settings.set_param('auto_create_tickets_for_out_missed_calls', True)
+        for called in ('600', '*97', False):
+            call = self._call(called=called, direction='outgoing')
+            self.assertFalse(call._auto_create_ticket())
+            self.assertFalse(call.ticket)
+        contact = self.env['res.partner'].create({'name': 'Hotline'})
+        call = self._call(called='600', direction='outgoing', partner=contact.id)
+        self.assertTrue(call._auto_create_ticket())
+        self.assertEqual(call.ticket.partner_id, contact)
+
+    def test_ticket_goes_to_the_user_recorded_on_the_call(self):
+        groups = 'base.group_user,helpdesk.group_helpdesk_user'
+        answered = new_test_user(self.env, login='helpdesk_answered', groups=groups)
+        successor = new_test_user(self.env, login='helpdesk_successor', groups=groups)
+        phone = self.env['connect.user'].create({'user': successor.id})
+        call = self._call(status='completed', answered_user=answered.id, answered_pbx_user=phone.id)
+        self.env['connect.settings'].sudo().set_param('auto_create_tickets_for_in_answered_calls', True)
+        self.assertTrue(call._auto_create_ticket())
+        self.assertEqual(call.ticket.user_id, answered)
+
     def test_helpdesk_user_without_connect_role_reads_tickets(self):
         agent = new_test_user(self.env, login='helpdesk_only', groups='helpdesk.group_helpdesk_user')
         ticket = self.tickets.create({'name': 'No phone role', 'team_id': self.team.id})
