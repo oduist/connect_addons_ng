@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect CRM',
-    'version': '15.0.1.0.12',
+    'version': '15.0.1.0.13',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
