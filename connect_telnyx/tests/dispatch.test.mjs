@@ -23,7 +23,7 @@ test("refresh preserves a choice for the same attempt and available agent only",
 
 test("a reloaded waiting list still knows its queue", async () => {
     const source = readFileSync(new URL("../static/src/components/queues/dispatch.js", import.meta.url), "utf8")
-    const hooks = {}, queues = []
+    const hooks = {}, queues = [], titles = []
     const DispatchBoard = runInNewContext(source.replace(/^import .*$/gm, "").replace("export class", "class") +
         "\nDispatchBoard", {
         owl: {Component: class {}, hooks: {
@@ -40,6 +40,7 @@ test("a reloaded waiting list still knows its queue", async () => {
     })
     const open = async params => {
         const view = new DispatchBoard(), saved = {}
+        view.env = { config: { setDisplayName: name => { titles.push(name) } } }
         view.props = { action: { params } }
         view.setup()
         view.router = {pushState: state => Object.assign(saved, state)}
@@ -50,4 +51,6 @@ test("a reloaded waiting list still knows its queue", async () => {
     const saved = await open({ queue_id: 9 })
     await open({ action: "connect_telnyx.dispatch_board", ...saved })
     assert.deepEqual(queues, [9, 9])
+    assert.equal(DispatchBoard.displayName, "Waiting calls")
+    assert.deepEqual(titles, ["Support", "Support"])
 })

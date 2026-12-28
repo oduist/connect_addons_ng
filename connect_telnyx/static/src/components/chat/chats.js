@@ -19,6 +19,8 @@ class AssignmentChanged extends Error {}
 
 export class AssistantChats extends Component {
     static template = "connect_telnyx.AssistantChats"
+    // A reloaded client action has no name of its own.
+    static displayName = _t("Assistant chats")
 
     setup() {
         this.orm = useService("orm")

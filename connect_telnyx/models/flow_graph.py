@@ -99,6 +99,18 @@ def ports(node):
     return []
 
 
+# The designer shows the same names on the nodes.
+PORT_LABELS = {
+    'next': 'Next', 'open': 'Open', 'closed': 'Closed', 'invalid': 'Invalid input', 'matched': 'Match',
+    'collected': 'Collected', 'incomplete': 'Incomplete', 'silence': 'Silence', 'timeout': 'Timeout',
+    'overflow': 'Overflow',
+}
+
+
+def port_label(port):
+    return 'Press ' + port[4:] if port.startswith('key:') else PORT_LABELS.get(port, port)
+
+
 def spoken_choice(value):
     return value.strip().casefold().rstrip('.!?').rstrip()
 
@@ -148,7 +160,7 @@ def graph_errors(graph, queue_extensions=()):
         expected = ports(node)
         for port in expected:
             if exits.get(port) not in nodes:
-                issue(node, 'Connect the %s exit.' % port)
+                issue(node, 'Connect the "%s" exit.' % port_label(port))
         if set(exits) - set(expected):
             issue(node, 'Remove unused exits.')
 

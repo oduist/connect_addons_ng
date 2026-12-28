@@ -64,6 +64,9 @@ class Exten(models.Model):
     @api.depends('number', 'dst')
     def _get_name(self):
         for rec in self:
+            if not rec.number:
+                rec.name = False
+                continue
             try:
                 rec.name = "{} <{}>".format(rec.number, rec.dst.name if rec.dst else '')
             except Exception:
@@ -318,6 +321,9 @@ class Exten(models.Model):
     @api.depends('number', 'dst')
     def _get_dialplan(self):
         for rec in self:
+            if not rec.dst:
+                rec.dialplan = ''
+                continue
             try:
                 result = rec._render_dst({})
                 rec.dialplan = str(result) if result else ''

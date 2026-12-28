@@ -58,9 +58,12 @@ def check_message_destination(data, channel, sender, customer, *, delivery=False
 
 
 def carrier_hint(error):
-    match = re.search(r"""['"]?code['"]?\s*:\s*['"]?(\d{5})\b""", str(error))
-    if match:
-        return BLOCKED if match[1] == '40300' else REASONS.get(match[1])
+    # The SDK prints the response body. Direct requests use carrier_detail: "text (40300, /to)".
+    for match in re.finditer(r"""['"]?code['"]?\s*:\s*['"]?(\d{5})\b|\((\d{5})[,)]""", str(error)):
+        code = match[1] or match[2]
+        hint = BLOCKED if code == '40300' else REASONS.get(code)
+        if hint:
+            return hint
     return False
 
 
@@ -257,6 +260,23 @@ class ConnectMessage(models.Model):
         if require_write or (post and hasattr(document, 'message_post')):
             compat.check_access(document, 'write' if require_write else getattr(document, '_mail_post_access', 'write'))
         return document
+
+    @api.model
+    def _telnyx_document_issue(self, model, record_id, **access):
+        """Explain a refusal of _telnyx_message_document before the employee writes a message."""
+        try:
+            self._telnyx_message_document(model, record_id, **access)
+        except AccessError:
+            label = self.env[model]._description if isinstance(model, str) and model in self.env else 'record'
+            return ('The message is saved in the history of this record ({}), and your account cannot edit it. '
+                    'Ask an administrator for permission before you write a message here.').format(label)
+        return False
+
+    @api.model
+    def _telnyx_sms_issue(self, model, record_id):
+        # A private profile leaves no copy in the chatter.
+        return self._telnyx_document_issue(
+            model, record_id, post=not self.env['connect.telnyx.sms.profile']._current()._private())
 
     @api.depends('status', 'message_type')
     def _compute_status_display(self):
