@@ -112,5 +112,7 @@ class SaleCall(models.Model):
         targets = super()._get_registration_targets()
         record = self.sale_order
         if record:
-            targets.append(record)
+            # Posting runs as superuser. Resolving the contact must not fail
+            # for a user who cannot read the linked order.
+            targets.append(record.sudo())
         return targets
