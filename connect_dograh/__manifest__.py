@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Dograh',
-    'version': '16.0.1.0.11',
+    'version': '16.0.1.0.12',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
