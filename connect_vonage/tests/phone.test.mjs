@@ -74,6 +74,10 @@ test("only numbers are dialled", () => {
     assert.equal(dialNumber("1 (202) 555-0144"), "+12025550144")
     assert.equal(dialNumber("0012025550144"), "+12025550144")
     assert.equal(dialNumber("101"), "101")
+    assert.equal(dialNumber("+49 30/123\u2011456"), "+4930123456")
+    assert.equal(dialNumber("\u202a+1 202 555 0144\u202c"), "+12025550144")
+    assert.equal(dialNumber("*98"), "*98")
+    assert.equal(dialNumber("+"), "")
     assert.equal(dialNumber("bob"), "")
     assert.equal(dialNumber("client:bob"), "")
     assert.equal(dialNumber(undefined), "")
@@ -257,6 +261,72 @@ test("a token refresh keeps a live call, and a lost session recovers", async () 
     assert.equal(timers.at(-1)[1], 30000)
 })
 
+test("a session lost during a dial frees the phone", async () => {
+    const {phone, clients, client, notes, closeCallScreen} = setup()
+    phone.prepareCall({phone: "101"})
+    await settle()
+    client.fail = ["refreshSession"]
+    phone.sessionLost = true
+    await phone.updateToken()
+    assert.equal(clients.length, 2)
+    assert.equal(phone.pendingDial, null)
+    assert.equal(notes.length, 1)
+    closeCallScreen()
+    client.connected("A")
+    await settle()
+    assert.equal(phone.session, null)
+    assert.deepEqual(client.log.at(-1), ["hangup", "A"])
+})
+
+test("parallel token updates replace the session once", async () => {
+    const {phone, clients, client} = setup()
+    await settle()
+    const refused = []
+    client.refreshSession = () => new Promise((resolve, reject) => refused.push(reject))
+    const updates = [phone.updateToken()]
+    phone.lastTokenRefresh = 0
+    updates.push(phone.updateToken())
+    await settle()
+    refused.forEach((reject) => reject(new Error("offline")))
+    await Promise.all(updates)
+    assert.equal(clients.length, 2)
+})
+
+test("a token error is retried, a disabled phone is not", async () => {
+    const {phone, timers} = setup()
+    await settle()
+    const before = timers.length
+    phone.orm.call = async () => ({token: false})
+    await phone.updateToken()
+    assert.equal(timers.length, before)
+    phone.orm.call = async () => ({error: "database"})
+    phone.lastTokenRefresh = 0
+    await phone.updateToken()
+    assert.equal(timers.at(-1)[1], 30000)
+})
+
+test("a double click on Call dials once without a warning", async () => {
+    const {phone, client, notes} = setup()
+    phone.state.phoneNumber = "101"
+    phone._onClickMakeCall()
+    phone._onClickMakeCall()
+    await settle()
+    assert.equal(notes.length, 0)
+    assert.equal(client.log.filter(([name]) => name === "serverCall").length, 1)
+    assert.equal(phone.state.callerId.partnerName, "Azure")
+})
+
+test("an incoming call rings before the caller lookup answers", async () => {
+    const {phone, client} = setup()
+    let found
+    phone.orm.call = () => new Promise((resolve) => { found = resolve })
+    client.emit("callInvite", "A", "12025550144")
+    assert.equal(phone.state.inIncoming, true)
+    found({id: 5, name: "Azure"})
+    await settle()
+    assert.equal(phone.state.callerId.partnerName, "Azure")
+})
+
 test("a slow contact search does not replace a newer one", async () => {
     const answers = {}
     const Contacts = runInNewContext(contactsSource, {
@@ -279,4 +349,11 @@ test("a slow contact search does not replace a newer one", async () => {
     await settle()
     assert.deepEqual(plain(contacts.state.partners), [{id: 2}])
     assert.deepEqual(plain(contacts.state.users), [{id: 3}])
+})
+
+test("the tray hang-up button matches its styles", () => {
+    const tray = (type) => readFileSync(
+        new URL(`../static/src/components/phone/tray/tray.${type}`, import.meta.url), "utf8")
+    const scope = tray("scss").match(/^\.([\w-]+) \{/)[1]
+    assert.match(tray("xml"), new RegExp(`<div t-name="connect_vonage.menu"[^>]* class="${scope}"`))
 })
