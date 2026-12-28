@@ -51,7 +51,11 @@ class Channel(models.Model):
             return self.env['connect.channel']
         channel = self.process_channel_event(generic)
         parent = channel.parent_channel
-        if parent and channel.partner != parent.partner and (
+        # The caller can become a contact while the phones ring one by one.
+        new_contact = (
+            not parent.partner and parent.technical_direction == 'inbound'
+            and channel.called_pbx_user and channel.caller == parent.caller)
+        if parent and channel.partner != parent.partner and not new_contact and (
                 channel.called_pbx_user or parent.technical_direction == 'inbound'):
             # The leg to a user's phone can show our own number as the caller,
             # which belongs to our own company. The first leg has the contact.
