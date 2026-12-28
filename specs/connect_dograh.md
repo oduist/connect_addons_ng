@@ -10,7 +10,8 @@ Two-part integration (ADR-041):
    under `connect_dograh/deploy/`, shipped as the overlay image
    `oduist/dograh-api:<dograh-ver>-<module-ver>` (base image pinned;
    `register_freeswitch_provider.py` applies the two upstream
-   registration edits and fails the build on drift).
+   registration edits and fails the build on drift or on abstract provider
+   methods the package does not implement).
 
 ## Models
 
@@ -39,7 +40,9 @@ Methods:
 - `generate_dialplan(params, exten=None)` — private dst-Reference dispatch
   target. Success: renders `dialplan_dograh_agent` (answer →
   `uuid_audio_fork <ws_url> mono 16k dograh {} true true 16000` →
-  optional `record_session` → park). Archived agents skip the webhook.
+  optional `record_session` → park). A pattern extension uses the dialed
+  number for the condition and `to_number`. A recording started by an
+  earlier menu or queue is not started again. Archived agents skip the webhook.
   A disabled agent, malformed reply or failed run returns a 486 dialplan.
 
 ### connect.freeswitch.exten (inherit)
@@ -59,8 +62,10 @@ Methods:
   run_id=None, media_watchdog=False)` accepts positive decimal run IDs
   and validates inputs against originate-dialstring
   metacharacters ([ADR-140](decisions/140-originate-dialstring-injection.md)), resolves the outgoing route
-  (`connect.freeswitch.outgoing_route`), falls back to the default
-  `outgoing_callerid`, and runs
+  (`connect.freeswitch.outgoing_route._matching_route`), falls back to the
+  default `outgoing_callerid` when `from_number` is empty or reaches a
+  FreeSWITCH extension without being a configured CallerID, stamps
+  `odoo_destination_number` and `odoo_caller_id_number` for the CDR, and runs
   `originate {origination_uuid,...,dograh_ws_url=...}<gateway-leg>
   dograh_outbound XML default`. Returns `(dict, http_status|None)`.
 
@@ -73,7 +78,7 @@ All Dograh→Odoo routes: `type='http'`, `auth='public'`, `csrf=False`,
 
 | Route | Purpose |
 |-------|---------|
-| POST /dograh/api/hangup | `uuid_kill <call_uuid>`; 404 when the channel is already gone, 502 when FS is unreachable |
+| POST /dograh/api/hangup | `uuid_kill <call_uuid>`; 400 for an invalid UUID, 404 when the channel is already gone, 502 when FS is unreachable |
 | POST /dograh/api/originate | outbound leg for Dograh campaigns/test calls (see `dograh_originate`) |
 | POST /dograh/api/connected | cancel the startup timer for a validated channel UUID with `sched_del dograh_<uuid>` |
 
@@ -106,7 +111,10 @@ account_id_credential_field="account_id")`. Config credentials:
   `{websocket_url, workflow_run_id}` back to Odoo, `handle_websocket` →
   `run_pipeline_telephony` (version-adaptive: `organization_id` on
   current Dograh, `user_id` on <= 1.41.0), `initiate_call` → builds the
-  media WS URL and POSTs Odoo `/dograh/api/originate`,
+  media WS URL, POSTs Odoo `/dograh/api/originate` and stores the
+  returned UUID on the run (the public API route does not). When a
+  connected call ends, `handle_websocket` releases its campaign slot and
+  caller number, as there is no status callback to do it.
   `supports_transfers()` → False (v1).
 - `serializers.py` — `FreeswitchFrameSerializer`: binary L16 both ways
   (stream-resampled), `{"type": "killAudio"}` on interruption, hangup
@@ -142,7 +150,8 @@ webhook, recording toggle, failure paths), `test_settings` (URL
 normalization, health check, token validation), `test_controllers`
 (hangup auth/dispatch), `test_originate` (route matching, caller-ID
 fallback, input validation, HTTP endpoint, dialplan hook), `test_media`
-(scope compatibility and delayed UUID persistence).
+(scope compatibility, delayed UUID persistence, the provider's run and
+campaign bookkeeping, and the overlay's abstract method check).
 
 ## Limitations (v1)
 
@@ -150,4 +159,5 @@ fallback, input validation, HTTP endpoint, dialplan hook), `test_media`
 - Dograh-side transcripts are not synced into the ledger; recordings
   made via `record_calls` use the core OpenAI transcription instead.
 - Outbound originate is synchronous (blocks up to ~25 s until answer);
-  no ringing/AMD status callbacks yet.
+  no ringing/AMD status callbacks yet. Dograh counts busy and unanswered
+  campaign calls as failed initiations and does not retry them.
