@@ -87,5 +87,6 @@ class AccountPartialReconcile(models.Model):
                       "invoice_ref": invoice.name,
                       "invoice_id": invoice.id})
             # A corrected invoice is posted again with the same payment.
-            envelope["content_hash"] = mixin._memory_sale_repost_hash(dedup_key, text)
+            envelope["content_hash"] = mixin._memory_sale_repost_hash(
+                dedup_key, text, partner.commercial_partner_id)
             self.env["connect.hindsight.mixin"]._memory_emit(envelope)
