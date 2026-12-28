@@ -14,10 +14,9 @@ export const pbxActionService = {
 
     start(env, {action, notification, bus_service}) {
         // These adapters subscribe to the same provider-neutral channels.
-        // A second subscriber would show every notification twice.
-        const services = registry.category("services")
-        if (["connectActionService", "connectInfobipActionService"]
-            .some(name => services.contains(name))) return
+        // A second subscriber would show every notification twice. The Infobip
+        // and Telnyx adapters yield to this one, so do not yield back to them.
+        if (registry.category("services").contains("connectActionService")) return
         this.routerBus = env.bus
         this.action = action
         this.notification = notification

@@ -83,6 +83,22 @@ def to_e164(number):
     return number
 
 
+def is_vonage_caller_number(digits):
+    """Vonage takes only a full phone number in the `from` field."""
+    return bool(re.match(r'^[1-9]\d{6,14}$', digits or ''))
+
+
+def lock_vonage_event(cr, key):
+    """Hold the lock of the webhook controller until the transaction ends.
+
+    Events about a resource just created through the API can arrive before
+    its record is committed. They wait and then find it.
+    """
+    cr.execute(
+        'SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))',
+        ('connect_vonage.webhook', str(key)))
+
+
 def lock_vonage_webhook(cr, resource, identifier):
     """Serialize webhook retries for one provider resource UUID."""
     cr.execute(
@@ -332,8 +348,6 @@ class Settings(models.Model):
             raise ValidationError(
                 'WhatsApp calls are not supported by the Vonage module!')
         dialed = re.sub(r'[\s().\-]', '', number) if isinstance(number, str) else ''
-        if not strip_number(dialed):
-            raise ValidationError('Enter a phone number to call.')
         short = len(strip_number(dialed)) <= MAX_EXTEN_LEN
         if short:
             dialed = dialed.lstrip('+')
@@ -342,6 +356,9 @@ class Settings(models.Model):
         exten = self.env['connect.vonage.exten']
         if short or dialed.isdecimal():
             exten = exten.search([('number', '=', dialed)], limit=1)
+        # An extension can consist of zeros only. A phone number cannot.
+        if not exten and not strip_number(dialed):
+            raise ValidationError('Enter a phone number to call.')
         partner_id = False
         obj = self.env[res_model].browse(res_id) if res_model and res_id else False
         if res_model == 'res.partner' and obj:
@@ -416,12 +433,8 @@ class Settings(models.Model):
         except Exception as e:
             logger.exception('Vonage call error:')
             raise ValidationError(format_connect_response(e))
-        # Events of this call can arrive before the channel is committed. Hold
-        # the lock of the webhook controller, so they wait and find it.
-        self.env.cr.execute(
-            'SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))',
-            ('connect_vonage.webhook',
-             response.get('conversation_uuid') or response['uuid']))
+        lock_vonage_event(
+            self.env.cr, response.get('conversation_uuid') or response['uuid'])
         self.env['connect.channel'].sudo().create({
             'sid': response['uuid'],
             'conversation_uuid': response.get('conversation_uuid'),
