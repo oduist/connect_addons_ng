@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect
 - **Technical:** `connect`
-- **Version:** 20.0.4.6.10
+- **Version:** 20.0.4.6.11
 - **Depends:** `base`, `mail`, `contacts`, `sms`, `resource`
 - **Python deps:** `phonenumbers`, `jinja2`, `httpx` (HTTP client used by settings), `openai` (for transcription - not Twilio-specific)
 - **Application:** True
@@ -50,7 +50,7 @@ for easy access from other models.
 |-------|------|-------|
 | `name` | Char | Computed |
 | `debug_mode` | Boolean | |
-| `number_search_operation` | Selection | `=` or `like` |
+| `number_search_operation` | Selection | `=` or `like`. Numbers under seven digits always match exactly |
 | `proxy_recordings` | Boolean | Default: True |
 | `transcript_calls` | Boolean | Enable automatic transcription |
 | `delete_recording_after_transcription` | Boolean | Default: False; delete successfully processed recording rows after preserving analysis on the linked call |
@@ -401,7 +401,7 @@ Order: `id desc`
 | `_get_transcription_price()` | Calculate the Whisper estimate from OpenAI usage seconds or response duration |
 | `get_transcript()` | Trigger transcription workflow |
 | `transcribe_recording()` | Call OpenAI Whisper API for speech-to-text |
-| `make_summary()` | Call the configured OpenAI model for call summary generation |
+| `make_summary()` | Call the configured OpenAI model for call summary generation. Plain text answers are converted to HTML so line breaks survive |
 | `update_transcript()` | Async callback handler for transcript updates |
 | `_cron_transcribe_recordings()` | Cron: transcribe `transcription_pending` recordings out of the request path (replaces the old inline transcription + `cr.commit()` in `create()`) |
 
