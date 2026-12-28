@@ -1,8 +1,4 @@
-import logging
-
 from odoo import api, models
-
-_logger = logging.getLogger(__name__)
 
 
 class AccountPartialReconcile(models.Model):
@@ -12,37 +8,60 @@ class AccountPartialReconcile(models.Model):
     def create(self, vals_list):
         records = super().create(vals_list)
         if self.env["connect.hindsight.mixin"]._memory_enabled():
-            try:  # capture must never break reconciliation (ADR-009)
-                records._memory_sale_emit_payment_events()
-            except Exception:
-                _logger.exception("memory_sale: payment capture failed")
+            with self.env["connect.hindsight.sale.mixin"]._memory_sale_guard("payment"):
+                # Sudo: the author may not read everything an event describes.
+                records.sudo()._memory_sale_emit_payment_events()
         return records
+
+    def _memory_sale_payment_lines(self):
+        """Return the (invoice line, payment line) pair of this reconcile, or
+        False when it does not settle an invoice with a payment."""
+        self.ensure_one()
+        mixin = self.env["connect.hindsight.sale.mixin"]
+        lines = self.debit_move_id | self.credit_move_id
+        invoice_line = lines.filtered(
+            lambda line: mixin._memory_sale_document_label(line.move_id))
+        # A credit note offset is not a payment.
+        if len(invoice_line) != 1:
+            return False
+        payment_line = lines - invoice_line
+        # Money moves through a bank or cash journal. Exchange differences,
+        # cash basis taxes and write-offs use other journals.
+        if payment_line.journal_id.type not in ("bank", "cash"):
+            # The Point of Sale books payments of invoiced orders in its own journal.
+            move = payment_line.move_id
+            if "pos_payment_ids" not in move._fields or not move.pos_payment_ids:
+                return False
+        return invoice_line, payment_line
 
     def _memory_sale_emit_payment_events(self):
         mixin = self.env["connect.hindsight.sale.mixin"]
         for partial in self:
-            moves = (partial.debit_move_id.move_id | partial.credit_move_id.move_id)
-            invoices = moves.filtered(
-                lambda m: m.is_invoice(include_receipts=True)
-                and m.move_type in ("out_invoice", "out_refund", "in_invoice", "in_refund")
-            )
-            # A credit note offset is not a payment.
-            if len(invoices) != 1:
+            pair = partial._memory_sale_payment_lines()
+            if not pair:
                 continue
-            invoice = invoices
+            invoice = pair[0].move_id
             partner = invoice.partner_id
             if not mixin._memory_sale_should_capture(partner):
                 continue
             role = "vendor" if invoice.move_type.startswith("in_") else "customer"
-            pay_date = partial.max_date
+            is_refund = "refund" in invoice.move_type
+            # Not max_date: that is the invoice's accounting date when it is later.
+            pay_date = pair[1].date
             days_late = 0
-            if invoice.invoice_date_due and pay_date and pay_date > invoice.invoice_date_due:
+            # A refund paid out late says nothing about how the partner pays.
+            if not is_refund and invoice.invoice_date_due and pay_date \
+                    and pay_date > invoice.invoice_date_due:
                 days_late = (pay_date - invoice.invoice_date_due).days
-            doc_label = "Credit note" if "refund" in invoice.move_type else "Invoice"
+            if is_refund:
+                verb = "was refunded"
+            else:
+                verb = "was paid" if role == "vendor" else "received payment"
             late_str = " (%d days late)" % days_late if days_late else ""
-            text = "%s %s (%s) received payment %g %s on %s%s." % (
-                doc_label, invoice.name or "", partner.display_name,
-                partial.amount, partial.company_currency_id.name,
+            text = "%s %s (%s) %s %s on %s%s." % (
+                mixin._memory_sale_document_label(invoice), invoice.name or "",
+                partner.display_name, verb,
+                mixin._memory_sale_format_amount(partial.amount, partial.company_currency_id),
                 pay_date, late_str)
             tags = mixin._memory_sale_base_tags(
                 "account", role, partner.commercial_partner_id.id) \

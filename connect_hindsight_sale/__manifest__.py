@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Hindsight — Sale & Payment Behavior',
-    'version': '16.0.1.0.1',
+    'version': '16.0.1.0.2',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
