@@ -33,6 +33,10 @@ class TestThreeCXSettings(ThreeCXTestCommon):
         self.assertEqual(
             self.Settings.get_param('threecx_client_secret'), 'synthetic-secret')
 
+    def test_pbx_url_gets_a_scheme(self):
+        self.settings_rec.write({'threecx_pbx_url': ' pbx.example.com '})
+        self.assertEqual(self.Settings.get_param('threecx_pbx_url'), PBX_URL)
+
     def test_generate_api_key(self):
         self.settings_rec.threecx_generate_api_key()
         stored = self.Settings.get_param('threecx_api_key')

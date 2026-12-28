@@ -144,3 +144,53 @@ async def test_cache_holds_only_odoo_values(settings, tmp_path):
     assert cache.stat().st_mode & 0o777 == 0o600
     assert load_runtime_cache(settings.state_path) == {"last_rec_id": 7}
     reconciler.on_pbx_change.assert_awaited_once_with()
+
+
+async def test_restart_ends_calls_finished_while_down(settings, tmp_path):
+    ended = "/callcontrol/101/participants/5"
+    live = "/callcontrol/101/participants/6"
+    path = str(tmp_path / "participants.json")
+    before = ParticipantRegistry(path=path)
+    before.on_upsert(ended, "101", "5",
+                     {"status": "Connected", "callid": 1, "legid": 1})
+    before.on_upsert(live, "101", "6",
+                     {"status": "Connected", "callid": 2, "legid": 1})
+    answered_at = before.get(live).answered_at
+    before.save()
+    state = {"id": 6, "status": "Connected", "callid": 2, "legid": 1}
+    reconciler = make_reconciler(
+        settings, [{"dn": "101", "participants": [state]}], state)
+    reconciler.registry.path = path
+    reconciler.registry.load()
+    saved_at = reconciler.registry.get(ended).last_seen
+    await reconciler.run_once({"participants"})
+    events = [c.args[0]
+              for c in reconciler.odoo.enqueue_event.call_args_list]
+    # The live call is sent again: its last events may have been lost.
+    assert [(e["event"], e["entity"]) for e in events] == [
+        ("upsert", live), ("remove", ended)]
+    assert events[0]["answered_at"] == answered_at
+    assert events[1]["state"]["callid"] == 1
+    assert events[1]["answered_at"] is not None
+    # Not the time of the restart: that would inflate the duration.
+    assert events[1]["ts"] == saved_at
+    # Once is enough.
+    reconciler.odoo.enqueue_event.reset_mock()
+    await reconciler.run_once({"participants"})
+    reconciler.odoo.enqueue_event.assert_not_called()
+
+
+async def test_reconcile_detects_reused_participant_id(settings):
+    entity = "/callcontrol/101/participants/5"
+    state = {"id": 5, "status": "Connected", "callid": 2, "legid": 1}
+    reconciler = make_reconciler(
+        settings, [{"dn": "101", "participants": [state]}], state)
+    old = reconciler.registry.on_upsert(
+        entity, "101", "5", {"status": "Connected", "callid": 1, "legid": 1})
+    old.answered_at = 100.0
+    await reconciler.run_once({"participants"})
+    events = [c.args[0]
+              for c in reconciler.odoo.enqueue_event.call_args_list]
+    assert [(e["event"], e["state"]["callid"]) for e in events] == [
+        ("remove", 1), ("upsert", 2)]
+    assert events[1]["answered_at"] != 100.0
