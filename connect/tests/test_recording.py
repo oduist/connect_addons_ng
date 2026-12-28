@@ -296,6 +296,14 @@ class TestRecording(ConnectTestCommon):
         self.assertNotIn('max_tokens', params)
         self.assertNotIn('temperature', params)
 
+    def test_plain_text_summary_keeps_its_lines(self):
+        for answer, expected in (
+                ('Agreed:\n- price < 5\n- delivery', 'Agreed:<br/>- price &lt; 5<br/>- delivery'),
+                ('<p>Agreed</p>', '<p>Agreed</p>')):
+            with self.subTest(answer=answer), self.mock_openai_client(summary_text=answer) as client:
+                result = self.recording.make_summary(client, 'Summarize this', 'Test transcript')
+                self.assertIn(expected, str(result['summary']))
+
     def test_make_summary_uses_selected_legacy_model(self):
         """Test administrators can retain the previous GPT-4o behavior."""
         self.env['connect.settings'].set_param('openai_summary_model', 'gpt-4o')
