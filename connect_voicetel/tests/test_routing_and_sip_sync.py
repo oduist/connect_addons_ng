@@ -76,6 +76,23 @@ class TestRoutingAndSipSync(VoiceTelTestCommon):
         self.assertEqual(self.employee.voicetel_sid, 'CRremote')
         self.credentials.update.assert_called_once_with('CRremote', password='Secret123456')
 
+    def _adopt_domain(self):
+        self.client.sip.domains.iter.return_value = iter([
+            SimpleNamespace(sid='SDremote', domain_name=self.domain.domain_name)])
+        for resource in (self.client.sip.domains.auth.registrations, self.client.sip.domains.auth.calls):
+            resource.credential_list_mappings.return_value.list.return_value = SimpleNamespace(
+                credential_list_mappings=[], contents=[{'sid': 'CLremote'}])
+        self.credentials.list.return_value = SimpleNamespace(credentials=[
+            SimpleNamespace(sid='CRremote', username='vtrouting')])
+        self.domain._import_existing_domain_by_name(self.client)
+
+    def test_adopting_a_domain_replaces_a_lost_password(self):
+        self.employee.with_context(skip_voicetel_sync=True).voicetel_password = False
+        self._adopt_domain()
+        self.assertTrue(self.employee.voicetel_password)
+        self.credentials.update.assert_called_once_with(
+            'CRremote', password=self.employee.voicetel_password)
+
     def test_removing_a_domain_keeps_the_employee(self):
         with self.assertRaises(ValidationError):
             self.domain.unlink()
@@ -222,6 +239,14 @@ class TestRoutingAndSipSync(VoiceTelTestCommon):
         with mute_logger('odoo.sql_db'), self.assertRaises(IntegrityError):
             app.unlink()
         self.client.applications.delete.assert_not_called()
+
+    def test_copied_call_flow_keeps_its_menu(self):
+        exten = self.env['connect.voicetel.exten'].create({'number': '7394'})
+        flow = self.env['connect.voicetel.callflow'].create({'name': 'Menu', 'choices': [
+            (0, 0, {'choice_digits': '1', 'exten': exten.id})]})
+        copy = flow.copy()
+        self.assertEqual(copy.choices.mapped('choice_digits'), ['1'])
+        self.assertEqual(len(flow.choices), 1)
 
     def test_copies_do_not_share_remote_objects(self):
         app = self.env['connect.voicetel.voiceml'].with_context(no_voicetel_create=True).create({

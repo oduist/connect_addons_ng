@@ -7,6 +7,9 @@ validating with those counts every query parameter twice: the
 ``?done_callflows=`` marker on the ``<Dial>`` action URL made every rejected
 call answer "Invalid VoiceTel request!".
 """
+from contextlib import nullcontext
+from unittest.mock import patch
+
 from voiceml.webhooks import RequestValidator
 
 from odoo.tests import HttpCase, tagged, new_test_user
@@ -35,17 +38,18 @@ class TestWebhookSignature(HttpCase):
                 'voicetel_sip_enabled': False,
             })
 
-    def _post(self, path, signed_path=None):
+    def _post(self, path, signed_path=None, payload=None):
+        payload = payload or PAYLOAD
         url = self.base_url() + path
         # The controller https-izes the URL before validating, because that
         # is the scheme VoiceTel signed.
         signature = RequestValidator(API_KEY).compute_signature(
             (self.base_url() + (signed_path or path)).replace(
                 'http:', 'https:', 1),
-            PAYLOAD,
+            payload,
         )
         return self.url_open(
-            url, data=PAYLOAD, headers={'X-Twilio-Signature': signature})
+            url, data=payload, headers={'X-Twilio-Signature': signature})
 
     def test_action_url_with_query_string_validates(self):
         response = self._post(
@@ -88,3 +92,31 @@ class TestWebhookSignature(HttpCase):
         )
 
         self.assertIn('Invalid VoiceTel request', response.text)
+
+    def test_events_of_one_call_or_message_share_a_lock(self):
+        leg = {'CallSid': 'CAparent', 'CallStatus': 'ringing', 'Caller': '+15550001111',
+               'Called': '+15550002222', 'To': '+15550002222', 'Direction': 'inbound'}
+        child = dict(leg, CallSid='CAchild', ParentCallSid='CAparent')
+        recording = {'CallSid': 'CAparent', 'RecordingSid': 'RElock', 'RecordingStatus': 'absent'}
+        inbound = {'SmsStatus': 'received', 'MessageSid': 'SMlock', 'From': '+15550001111'}
+        receipt = {'SmsStatus': 'sent', 'MessageSid': 'SMlock', 'From': '+15550002222'}
+        with patch('odoo.addons.connect_voicetel.controllers.voicetel_webhooks._event_lock',
+                   side_effect=lambda key: nullcontext()) as lock:
+            for name, payload in (
+                    ('number', leg), ('callstatus', child), ('recordingstatus', recording),
+                    ('message', inbound), ('message', receipt)):
+                response = self._post('/voicetel/webhook/' + name, payload=payload)
+                self.assertEqual(response.status_code, 200, name)
+        self.assertEqual([call.args[0] for call in lock.call_args_list],
+                         ['CAparent', 'CAparent', 'RElock', '+15550001111', 'SMlock'])
+
+    def test_locked_events_are_stored_in_one_call(self):
+        leg = {'CallSid': 'CAlocked', 'CallStatus': 'ringing', 'Caller': '+15550001111',
+               'Called': '+15550002222', 'To': '+15550002222', 'Direction': 'inbound'}
+        child = dict(leg, CallSid='CAlockedchild', ParentCallSid='CAlocked', Direction='outbound-dial')
+        for name, payload in (('number', leg), ('callstatus', child), ('callstatus', child)):
+            self.assertEqual(
+                self._post('/voicetel/webhook/' + name, payload=payload).status_code, 200)
+        legs = self.env['connect.channel'].search([('sid', 'in', ['CAlocked', 'CAlockedchild'])])
+        self.assertEqual(len(legs), 2)
+        self.assertEqual(len(legs.call), 1)

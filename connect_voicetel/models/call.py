@@ -185,9 +185,14 @@ class Call(models.Model):
         )
         for call in calls_to_fetch:
             try:
-                if self._voicetel_fetch_call_price(call, call.voicetel_call_sid):
-                    call.write({'voicetel_is_price_fetched': True})
+                # A database error must not abort the remaining calls.
+                with self.env.cr.savepoint():
+                    if self._voicetel_fetch_call_price(call, call.voicetel_call_sid):
+                        call.write({'voicetel_is_price_fetched': True})
             except Exception as e:
                 logger.error(
                     'Error fetching price for call %s: %s', call.id, e
                 )
+            # A cron timeout must not discard the prices already fetched, and
+            # a webhook must not wait until the whole batch is done.
+            self.env.cr.commit()

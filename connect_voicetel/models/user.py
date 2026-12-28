@@ -153,14 +153,26 @@ class User(models.Model):
                 if user:
                     debug(self, 'Found user: {} by {}.'.format(user.name, userinfo))
                     return user
-            elif userinfo.isalnum():
-                # A bare username: the registrar reports the From user part
-                # on calls placed from a registered device.
-                user = self.env['connect.user'].sudo().search(
-                    [('voicetel_username', '=', userinfo)], limit=1)
-                if user:
-                    return user
         return super().get_user_by_uri(userinfo)
+
+    @api.model
+    def _voicetel_user_by_username(self, userinfo):
+        """Find the user of a bare username in a VoiceML request.
+
+        The registrar reports the From user part on calls placed from a
+        registered device. get_user_by_uri() must not match it: other
+        providers look up their own bare names and extensions there.
+        """
+        users = self.env['connect.user'].sudo()
+        if not isinstance(userinfo, str) or not userinfo.isalnum():
+            return users
+        return users.search([('voicetel_username', '=', userinfo)], limit=1)
+
+    @api.model
+    def _voicetel_request_user(self, userinfo):
+        """User behind the Caller of a VoiceML request."""
+        return (self._voicetel_user_by_username(userinfo)
+                or self.env['connect.user'].get_user_by_uri(userinfo))
 
     voicetel_sid = fields.Char('VoiceTel Credential SID', readonly=True)
     # Kept readable by its owner: the browser phone registers with the SIP
@@ -643,9 +655,7 @@ class User(models.Model):
         ]
 
     def _voicetel_get_caller_id(self, request, params):
-        caller_user = self.env['connect.user'].get_user_by_uri(
-            request.get('Caller')
-        )
+        caller_user = self._voicetel_request_user(request.get('Caller'))
         if caller_user:
             callerId = caller_user.voicetel_caller_id()
         else:
@@ -655,9 +665,7 @@ class User(models.Model):
         return callerId
 
     def _voicetel_get_caller_name(self, request, params):
-        caller_user = self.env['connect.user'].get_user_by_uri(
-            request.get('Caller')
-        )
+        caller_user = self._voicetel_request_user(request.get('Caller'))
         caller_name = params.get('CallerName', False)
         if caller_user:
             caller_name = caller_user.name
