@@ -146,7 +146,8 @@ class FreeswitchProvider(TelephonyProvider):
                 return CallInitiationResult(
                     call_id=call_uuid,
                     status=response_data.get("status", "originated"),
-                    caller_number=response_data.get("from_number") or from_number,
+                    # Empty when Odoo placed the call anonymously.
+                    caller_number=response_data.get("from_number", from_number),
                     provider_metadata={"call_id": call_uuid},
                     raw_response=response_data,
                 )
