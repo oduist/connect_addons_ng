@@ -1,41 +1,24 @@
-.connect-tray {
-  .hang-up-popup {
-    $color-gray: #90a0af;
-    $color-red: #d92929;
+.o_infobip_phone_tray {
+  display: flex;
+  align-items: center;
 
-    height: 36px !important;
-    position: absolute !important;
-    top: 48px;
-    border: none;
+  // Odoo 16 styles every systray button with a more specific selector.
+  .o_main_navbar & > .hang-up-popup {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    margin: 0 4px;
+    padding: 0;
+    border: 0;
     border-radius: 50%;
-    background: transparent;
+    color: white;
+    background: #d92929;
+    font-size: 18px;
 
     &:hover {
-      cursor: pointer;
-    }
-
-    i {
-      color: white;
-      background: #d92929 !important;
-      font-size: x-large;
-      border-radius: 50%;
-      padding: 5px;
-    }
-  }
-
-  .toggle-phone {
-    padding: 0 5px !important;
-
-    i {
-      height: 30px;
-      width: 30px;
-      font-size: large;
-      border-radius: 30%;
-
-      &::before {
-        margin-top: 5px;
-        display: block;
-      }
+      background: #b51c1c;
     }
   }
 }

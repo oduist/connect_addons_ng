@@ -5,6 +5,8 @@ import re
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
+from odoo.addons.connect.compat import sanitized_phone
+
 
 class InfobipWhatsappComposer(models.TransientModel):
     _name = 'connect.infobip.whatsapp_composer'
@@ -33,21 +35,37 @@ class InfobipWhatsappComposer(models.TransientModel):
         res_id = ctx.get('active_id') or ctx.get('default_res_id')
         vals.update({'res_model': res_model, 'res_id': res_id})
         Sender = self.env['connect.infobip.whatsapp_sender']
-        # A reply must leave from the number the customer wrote to.
-        sender = Sender.search([
-            ('number', '=', ctx['infobip_reply_number']),
-            ('no_sync', '=', False),
-        ], limit=1) if ctx.get('infobip_reply_number') else Sender
-        sender = sender or Sender.get_default_sender(self.env.user)
+        reply_number = ctx.get('infobip_reply_number')
+        if not reply_number and res_model == 'connect.message' and res_id:
+            source = self.env[res_model].browse(res_id)
+            if source.message_type == 'WhatsApp':
+                reply_number = (source.to_number if source.direction == 'incoming'
+                                else source.from_number)
+        if reply_number:
+            # A reply must leave from the number the customer wrote to. The
+            # user picks another sender when that one is gone.
+            sender = Sender.search(
+                [('number', '=', reply_number)], limit=1)
+        else:
+            sender = Sender.get_default_sender(self.env.user)
         if sender:
             vals['whatsapp_sender_id'] = sender.id
         phone = ctx.get('default_phone')
         try:
-            if not phone and res_model and res_id and res_model in self.env:
+            rec = self.env['res.partner']
+            if res_model and res_id and res_model in self.env:
                 rec = self.env[res_model].browse(res_id)
-                phone = rec.phone_sanitized
+                if not phone:
+                    phone = rec.phone_sanitized
             if phone:
-                phone = self.env['res.partner']._phone_format(number=phone)
+                # A national number belongs to the country of the record. Only
+                # contacts have _phone_format in Odoo 16.
+                country = False
+                for owner in (rec, 'partner_id' in rec and rec.partner_id):
+                    if owner and 'country_id' in owner:
+                        country = country or owner.country_id
+                phone = sanitized_phone(
+                    rec, phone, country or self.env.company.country_id) or phone
         except Exception:
             pass
         if phone:
