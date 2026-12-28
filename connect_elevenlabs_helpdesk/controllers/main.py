@@ -40,6 +40,12 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
         return str(value).strip()
 
     @staticmethod
+    def _description_text(ticket):
+        # Numbered references would come back as text in the next update and
+        # expose access tokens of images and links.
+        return html2plaintext(ticket.description or '', include_references=False).strip()
+
+    @staticmethod
     def _caller_phone(call):
         phone = call.called if call.direction == 'outgoing' else call.caller
         # A withheld or display-only caller has no number to call back.
@@ -125,7 +131,7 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
                 'ticket_name': ticket.name,
                 'stage': ticket.stage_id.name if ticket.stage_id else 'New',
                 'create_date': str(ticket.create_date),
-                'description': html2plaintext(ticket.description or '').strip(),
+                'description': self._description_text(ticket),
             })
         return http.request.make_json_response({'tickets': result})
 
@@ -139,7 +145,7 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
         result = {
             'ticket_id': ticket.id,
             'ticket_name': ticket.name,
-            'description': html2plaintext(ticket.description or '').strip(),
+            'description': self._description_text(ticket),
             'stage': ticket.stage_id.name if ticket.stage_id else 'New',
             'partner_name': ticket.partner_id.name if ticket.partner_id else '',
             'partner_email': ticket.partner_email or '',
