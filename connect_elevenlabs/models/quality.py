@@ -182,7 +182,8 @@ class AgentQuality(models.Model):
         client = self._release_client()
         path = {'agent_id': self.agent_uid}
         branches = self._branches(client)
-        current = client.request('get_branch_route', dict(path, branch_id=self.branch_id))
+        # An agent that was never loaded has no selected branch to describe.
+        current = client.request('get_branch_route', dict(path, branch_id=self.branch_id)) if self.branch_id else {}
         self.branch_inventory = display({
             'branches': [{k: entry.get(k) for k in (
                 'id', 'name', 'current_live_percentage', 'draft_exists', 'protection_status', 'is_archived',

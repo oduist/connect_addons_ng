@@ -6,7 +6,7 @@ from odoo import Command
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import TransactionCase, new_test_user, tagged
 
-from ..api.changes import merge
+from ..api.changes import compare, merge, snapshot
 from ..api.client import ProviderError
 
 
@@ -377,3 +377,38 @@ class TestAgentSync(TransactionCase):
         agent.action_review()
         agent.update_elevenlabs_agent()
         self.assertEqual(self.writes, [{'conversation_config': {'agent': {'language': 'de'}}}])
+
+    def test_create_keeps_the_remote_id_when_the_follow_up_read_is_incomplete(self):
+        agent = self.agents.create({'name': 'New agent', 'text_only': True})
+        agent.action_review()
+        self.client.request.side_effect = [
+            {'agent_id': 'agent_kept'}, {'agent_id': 'agent_kept', 'conversation_config': {'withheld': True}}]
+        agent.update_elevenlabs_agent()
+        # Losing the ID here would create a second remote agent on the next publication.
+        self.assertEqual(agent.agent_uid, 'agent_kept')
+        self.assertTrue(self.settings._elevenlabs_owned('agent', 'agent_kept'))
+        self.assertEqual(agent.baseline['local'], agent._local_config())
+        self.assertEqual(self.client.request.call_count, 2)
+
+    def test_import_skips_an_incomplete_draft_and_loads_the_rest(self):
+        draft = self._import()
+        draft.write({'memory_mode': 'enable', 'zero_retention': True})
+        with self.assertRaises(ValidationError):
+            draft._local_config()
+        self.client.request.side_effect = lambda operation, path=None, **kw: dict(
+            deepcopy(self.remote), agent_id=path['agent_id'])
+        self.assertEqual(self.agents._import_agents(self.client, ['agent_remote', 'agent_second']), (1, 1))
+        self.assertTrue(self.agents.search([('agent_uid', '=', 'agent_second')]))
+        self.assertEqual(draft.memory_mode, 'enable')
+
+    def test_review_survives_a_setting_reshaped_between_an_object_and_a_plain_value(self):
+        def settings(avatar):
+            return {'platform_settings': {'widget': {'avatar': avatar}}}
+        nested, plain = settings({'type': 'orb'}), settings('image')
+        patch_, report, conflicts = compare(snapshot(plain, plain), nested, plain)
+        self.assertEqual((patch_, conflicts), (nested, []))
+        patch_, report, conflicts = compare(snapshot(nested, nested), plain, nested)
+        self.assertEqual(patch_, plain)
+        # Replacing a whole remote object is shown for an explicit decision.
+        self.assertEqual(conflicts, ['platform_settings.widget.avatar'])
+        self.assertIn('Conflict', report)

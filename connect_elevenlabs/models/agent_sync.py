@@ -5,7 +5,6 @@ from odoo import Command, api, fields, models
 from odoo.exceptions import ValidationError
 
 from ..api.changes import compare, digest, merge, parse_object, redact, snapshot
-from ..api.client import ProviderError
 from .settings import ADMIN, notice
 
 
@@ -272,9 +271,16 @@ class AgentSync(models.Model):
             if rec and rec.company_id not in self.env.companies:
                 skipped += 1
                 continue
-            if rec and (not rec.baseline or rec.advanced_config or rec._local_config() != rec.baseline['local']):
-                skipped += 1
-                continue
+            if rec:
+                try:
+                    unchanged = bool(rec.baseline and not rec.advanced_config
+                                     and rec._local_config() == rec.baseline['local'])
+                except ValidationError:
+                    # An incomplete local draft is left for review like any other draft.
+                    unchanged = False
+                if not unchanged:
+                    skipped += 1
+                    continue
             if not rec:
                 rec = self.create({'name': uid, 'agent_uid': uid, 'use_context': False})
             rec._load_agent(rec._remote(client))
@@ -374,8 +380,9 @@ class AgentSync(models.Model):
         if not result.get('conversation_config'):
             try:
                 result = self._remote(client)
-            except ProviderError:
-                # A successful write must not be repeated because a follow-up GET failed.
+            except ValidationError:
+                # A successful write must not be repeated because a follow-up GET
+                # failed or returned an incomplete agent.
                 result = merge(remote, delta)
         self.include_delivery = False
         self._save_baseline(local, result, self.baseline)
