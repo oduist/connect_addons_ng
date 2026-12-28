@@ -2,7 +2,6 @@ from unittest.mock import patch
 
 from psycopg2.errors import SerializationFailure
 
-from odoo.exceptions import AccessError
 from odoo.tests import tagged
 from odoo.tools import mute_logger
 
@@ -55,7 +54,8 @@ class TestProcessCallEvent(ConnectCrmTestCommon):
 
     def test_salesperson_cannot_redirect_another_users_call(self):
         call = self._create_call()
-        with self.assertRaises(AccessError):
-            self.Lead.with_user(self.salesperson).with_context(connect_call_id=call.id).create({
-                'name': 'Unrelated lead',
-            })
+        lead = self.Lead.with_user(self.salesperson).with_context(connect_lead_call_id=call.id).create({
+            'name': 'Unrelated lead',
+        })
+        self.assertTrue(lead)
+        self.assertFalse(call.lead)

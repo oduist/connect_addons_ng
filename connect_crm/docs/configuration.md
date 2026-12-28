@@ -137,7 +137,8 @@ route.
   match when one is found) for users with Sales access, and a **CRM** tab
   shows the linked **Lead** and **Source** with an **Unlink** button. Later
   events of an unlinked call do not link or create a lead. The **Lead** button
-  then opens a new one.
+  then opens a new one. Opportunities created from other forms opened from the
+  call, such as the contact, do not take the call.
 - **Call list** — a **Lead** column (shown by default) and an optional
   **Source** column (hidden by default).
 
