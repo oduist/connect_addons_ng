@@ -214,7 +214,8 @@ class Conversation(models.Model):
             if call:
                 recording = self.env['connect.recording'].search([
                     ('call', '=', call.id), ('sid', '=', uid)], limit=1)
-                vals.update(call=call.id, partner=call.partner.id, recording=recording.id)
+                # A campaign knows its recipient even when the number matches several contacts.
+                vals.update(call=call.id, partner=(call.partner or rec.partner).id, recording=recording.id)
         rec.write(vals)
         return rec
 

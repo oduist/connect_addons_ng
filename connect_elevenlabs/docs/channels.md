@@ -59,7 +59,9 @@ It also verifies the number with ElevenLabs. An expired WhatsApp token,
 a missing outbound SIP trunk or a sender assigned to another agent blocks
 the request. Resume requires the original recipients and consent details.
 **Edit schedule** returns unsubmitted work to draft. For an active
-campaign use Pause, Resume, Stop or Suppress recipient. Blocking a contact
+campaign use Pause, Resume, Stop or Suppress recipient. The provider status
+`attention` means that some calls are held back while the others go ahead.
+Fix the cause in ElevenLabs, then select Resume. Blocking a contact
 in Odoo alone cannot withdraw a request already sent to the provider.
 Suppress that recipient in every live campaign as well.
 

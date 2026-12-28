@@ -53,7 +53,7 @@
                             <field name="method" attrs="{'invisible': [('tool_type', '!=', 'webhook')]}"/>
                             <field name="client_expects_response" attrs="{'invisible': [('tool_type', '!=', 'client')]}"/>
                             <field name="response_timeout_secs" attrs="{'invisible': [('tool_type', '=', 'system')]}"/>
-                            <field name="disable_interruptions" attrs="{'invisible': [('tool_type', '!=', 'system')]}"/>
+                            <field name="disable_interruptions" attrs="{'invisible': [('tool_type', '=', 'linked')]}"/>
                             <field name="voicemail_message" attrs="{'invisible': [('name', '!=', 'voicemail_detection')]}"/>
                             <field name="use_out_of_band_dtmf" attrs="{'invisible': [('name', '!=', 'play_keypad_touch_tone')]}"/>
                         </group>

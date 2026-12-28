@@ -80,7 +80,8 @@ class TestInitiationPayload(TransactionCase):
         values = {'partner': partner.id, 'elevenlabs_agent': agent.id, 'caller': partner.phone,
                   'called': '+15559999999', 'direction': 'incoming'}
         calls = self.env['connect.call'].sudo()
-        calls.create(dict(values, status='completed', elevenlabs_conversation_id='conv_sip_before'))
+        calls.create(dict(values, status='completed', elevenlabs_conversation_id='conv_sip_before',
+                          elevenlabs_summary='<p>Prices &amp; delivery</p>'))
         call = calls.create(dict(values, status='in-progress'))
         self.env['connect.channel'].sudo().create({'call': call.id, 'sid': 'CAsiphistory'})
         # ElevenLabs reports the DID as the caller and the agent ID as the called number.
@@ -88,6 +89,7 @@ class TestInitiationPayload(TransactionCase):
                             call_ref=str(call.id), parent_sid='CAsiphistory')['dynamic_variables']
         self.assertEqual((dyn['caller_number'], dyn['called_number']), (partner.phone, '+15559999999'))
         self.assertEqual(dyn['previous_conversation_id'], 'conv_sip_before')
+        self.assertEqual(dyn['previous_topics'], 'Prices & delivery')
 
     def test_zero_retention_and_completed_native_call_have_no_personal_context(self):
         agent = self.env['connect.elevenlabs_agent'].sudo().create({
