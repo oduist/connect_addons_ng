@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Project
 - **Technical:** `connect_project`
-- **Version:** 19.0.1.0.1
+- **Version:** 19.0.1.0.5
 - **Depends:** `connect`, `project`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -46,47 +46,46 @@ Links calls to tasks/projects.
 |-------|------|-------|
 | `task` | Many2one → `project.task` | `ondelete='set null'`, tracked |
 | `project` | Many2one → `project.project` | `ondelete='set null'`, tracked |
+| `project_unlinked` | Boolean | Read-only. Set by `write()` when the link is removed and reset when one is set, stops automatic matching for this call |
 | `ref` | Reference (selection_add) | Adds both `project.task` and `project.project` as `ref` options |
 
 **Additional Methods:**
 
 | Method | Description |
 |--------|-------------|
-| `_match_call_records()` | Override: if the call has a partner and neither `task` nor `project` is set yet, looks up an open task first, falling back to a project |
+| `_match_call_records()` | Override: runs `_match_project_records()` in a savepoint, logs errors and re-raises serialization failures so Odoo retries the event |
+| `_match_project_records()` | If the call has a partner, was not unlinked and has neither `task` nor `project`, looks up an open task first, falling back to a project |
 | `_get_ref()` | Override: returns `project.task,<id>` if `task` is set, else `project.project,<id>` if `project` is set, else falls through to `super()` |
-| `create_task_button()` | UI action: opens the linked task's form, or a blank "New Task" form pre-filled with `default_partner_id` and a `default_name` derived from the caller |
+| `_check_project_company()` | Constraint: a call with `routing_company_id` accepts only records of that company or shared records |
+| `create_task_button()` | UI action: opens the linked task's form, or a blank "New Task" form pre-filled with `default_partner_id` and a `default_name` derived from the external party |
 | `unlink_task()` | UI action: clears **both** `task` and `project` on this call |
 | `get_widget_fields()` | Override: adds `'task'` and `'project'` to the active-calls widget field list |
 | `_get_registration_targets()` | Adds `task`, else `project` to the core registration targets, so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
 
-**`_match_call_records()` lookup order (by-partner, open task first):**
+**`_match_project_records()` lookup order (by-partner, open task first):**
 
 ```python
-if not call.task and not call.project and call.partner:
-    task = self.env['project.task'].sudo().search(
-        [('partner_id', '=', call.partner.id),
-         ('stage_id.fold', '=', False)], order='id desc', limit=1)
-    if task:
-        call.task = task
-    else:
-        project = self.env['project.project'].sudo().search(
-            [('partner_id', '=', call.partner.id)], order='id desc', limit=1)
-        if project:
-            call.project = project
+task = tasks.search(domain + [
+    ('stage_id.fold', '=', False),
+    ('state', 'not in', ['1_done', '1_canceled']),
+], order='id desc', limit=1)
+if not task:
+    project = projects.search(
+        domain, order='id desc', limit=1)
 ```
 
-An **open** task (`stage_id.fold = False` — the task's kanban stage is not marked
-"folded", i.e. not a Done/Cancelled-style stage) for the partner wins over a
-project match. If no open task exists, the most recent project owned by the partner
-is linked instead. The lookup is wrapped in a broad `try/except` so a lookup failure never breaks
-call ingestion. Unlike `connect_hr`/`connect_sale`/`connect_account`, this lookup
+An **open** task (its stage is not folded and its state is not Done or Cancelled)
+for the partner wins over a project match. If no open task exists, the most recent project owned by the partner
+is linked instead. A routed call searches in
+its `routing_company_id`. The lookup runs in a savepoint inside a broad `try/except`,
+so a lookup failure never breaks call ingestion. Unlike `connect_hr`/`connect_sale`/`connect_account`, this lookup
 runs inline in `call.py` rather than delegating to a model method on the target —
 there is no `get_task_by_partner()` helper on `project.task`.
 
 **`create_task_button()` behavior:** does not re-run the by-partner lookup (unlike
 `connect_sale.create_sale_order_button()`); it always opens either the already-linked
 task or a blank form. `default_partner_id` and `connect_call_id` travel in the
-action context; `project.task.create()` reads `connect_call_id` from context to
+action context of a new task only; `project.task.create()` reads `connect_call_id` from context to
 back-link the new task onto the call (see below).
 
 ---
@@ -110,7 +109,7 @@ Extends tasks with call tracking, recordings, and phone display.
 | Method | Description |
 |--------|-------------|
 | `_get_connect_calls_count()` | Group visible calls by linked record for this user |
-| `create()` | Override (`@api.model_create_multi`): if `connect_call_id` is present in context, back-links the first created task onto that call (`call.task = recs[0]`) |
+| `create()` | Override (`@api.model_create_multi`): if `connect_call_id` is present in context, back-links the first created task onto that call (`call.task = recs[0]`). Subtasks created with it never take the link |
 
 There is no `get_task_by_partner()` classmethod on this model — the by-partner
 lookup lives entirely in `call.py`'s `_match_call_records()` (see above).
