@@ -1,5 +1,7 @@
 import logging
 
+from psycopg2.extensions import TransactionRollbackError
+
 from odoo import api, fields, models
 
 from odoo.addons.connect.models.settings import debug
@@ -32,15 +34,18 @@ class HelpdeskCall(models.Model):
         super()._match_call_records()
         call = self
         try:
-            number = call._get_contact_number()
-            if number and not call.ticket:
-                tickets = call._routed_business_model('helpdesk.ticket')
-                ticket = tickets.get_ticket_by_number(number)
-                if ticket:
-                    debug(self, 'Call {} assign <{}> "{}"'.format(
-                        call.id, ticket.id, ticket.name,
-                    ))
-                    call.ticket = ticket
+            with self.env.cr.savepoint():
+                number = call._get_contact_number()
+                if number and not call.ticket:
+                    tickets = call._routed_business_model('helpdesk.ticket')
+                    ticket = tickets.get_ticket_by_number(number)
+                    if ticket:
+                        debug(self, 'Call {} assign <{}> "{}"'.format(
+                            call.id, ticket.id, ticket.name,
+                        ))
+                        call.ticket = ticket
+        except TransactionRollbackError:
+            raise
         except Exception:
             logger.exception('Helpdesk call matching error:')
 
@@ -48,6 +53,10 @@ class HelpdeskCall(models.Model):
         try:
             with self.env.cr.savepoint():
                 channel.call.sudo()._auto_create_ticket()
+        except TransactionRollbackError:
+            # Entering the savepoint flushes pending call updates. A
+            # conflict there requires a fresh transaction from Odoo.
+            raise
         except Exception:
             logger.exception('Auto create ticket error (handled):')
         return super().register_call(channel, params)
@@ -90,7 +99,7 @@ class HelpdeskCall(models.Model):
             if not user_id:
                 user_id = default_user.id if default_user else False
             data = {
-                'name': self.partner.name or self.caller,
+                'name': self.partner.name or self.caller or self.name,
                 'partner_id': self.partner.id,
                 'user_id': user_id,
             }
@@ -112,15 +121,15 @@ class HelpdeskCall(models.Model):
                 default_user.id if default_user else False
             )
             data = {
-                'name': self.partner.name or self.called,
+                'name': self.partner.name or self.called or self.name,
                 'partner_id': self.partner.id,
                 'user_id': user_id,
             }
         if data:
             number = self._get_contact_number()
-            if number and not self.partner:
-                data['partner_phone'] = number
             tickets = self._routed_business_model('helpdesk.ticket')
+            if not self.partner and tickets._connect_phone_digits(number):
+                data['partner_phone'] = number
             if self.sudo().routing_company_id:
                 team = tickets._connect_routing_team(tickets.env.company)
                 if not team:
@@ -143,9 +152,9 @@ class HelpdeskCall(models.Model):
             'connect_call_id': self.id,
             'default_partner_id': self.partner.id,
         }
-        if number:
-            context['default_partner_phone'] = number
         tickets = self._routed_business_model('helpdesk.ticket')
+        if tickets._connect_phone_digits(number):
+            context['default_partner_phone'] = number
         if self.sudo().routing_company_id:
             company = tickets.env.company
             context.update(default_team_id=tickets._connect_routing_team(company).id,
