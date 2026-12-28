@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Hindsight — Sale & Payment Behavior
 - **Technical:** `connect_hindsight_sale`
-- **Version:** 19.0.1.0.3
+- **Version:** 19.0.1.0.5
 - **Depends:** `connect_hindsight`, `sale`, `account`
 - **Python deps:** none
 - **Application:** False
@@ -43,7 +43,7 @@ Shared envelope builders for all sale paths:
 - `_memory_sale_content_hash(text)` — `sha256:` helper.
 - `_memory_sale_guard(what)` — context manager that flushes pending business
   writes, then isolates the capture in a savepoint.
-- `_memory_sale_repost_hash(dedup_key, text)` — content hash of a replacing event.
+- `_memory_sale_repost_hash(dedup_key, text, commercial)` — content hash of a replacing event.
 - `_memory_sale_format_amount`, `_memory_sale_format_qty` and
   `_memory_sale_document_label` — event text helpers.
 
@@ -62,6 +62,7 @@ Tracked scalars: `amount_total`, `amount_untaxed`, `currency_id`, `date_order`,
     emits nothing (`dedup_key=sale.order-<id>@<label>`, repeats add `-<n>`).
   - on an order already in `sale` or `done` → `state_change` (renegotiation):
     before/after diff of tracked scalars and product lines (update/add/delete),
+    records compared by ID, datetimes marked `UTC`,
     `tag signal:renegotiation`, `dedup_key=sale.order-<id>@edit-<uuid>`.
 
 ### `account.move` (extension) — models/account_move.py
@@ -70,7 +71,7 @@ Tracked scalars: `amount_total`, `amount_untaxed`, `currency_id`, `date_order`,
 `in_refund` (`role` customer/vendor, `domain=account`, `kind=lifecycle`,
 `dedup_key=account.move-<id>@posted`), `data` with move type, totals, due date,
 payment state. A later post replaces the earlier text of the same key in the engine. An unchanged
-repost is dropped, while a return to an earlier text gets a new `content_hash`.
+repost is dropped, while a return to an earlier text or a change of customer gets a new `content_hash`.
 
 ### `account.partial.reconcile` (extension) — models/account_partial_reconcile.py
 
