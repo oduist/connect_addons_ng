@@ -121,6 +121,28 @@ class TestPaymentCapture(TestSaleCommon):
         events = self._payment_events(self.partner)
         self.assertEqual([event["data"]["amount"] for event in events], [11.0])
 
+    def _register_payment(self, invoice, **values):
+        self.env["account.payment.register"].with_context(
+            active_model="account.move", active_ids=invoice.ids
+        ).create(values)._create_payments()
+        return self._payment_events(self.partner)[-1]
+
+    def test_written_off_difference_is_not_paid_money(self):
+        invoice = self._post_document("out_invoice", invoice_date=date.today())
+        event = self._register_payment(
+            invoice, amount=invoice.amount_total - 50.0,
+            payment_difference_handling="reconcile",
+            writeoff_account_id=self.company_data["default_account_expense"].id)
+        self.assertTrue(invoice.currency_id.is_zero(invoice.amount_residual))
+        self.assertAlmostEqual(event["data"]["amount"], invoice.amount_total - 50.0)
+        self.assertIn("another 50.00 ", event["text"])
+
+    def test_partial_payment_names_no_deduction(self):
+        invoice = self._post_document("out_invoice", invoice_date=date.today())
+        event = self._register_payment(invoice, amount=300.0)
+        self.assertAlmostEqual(event["data"]["amount"], 300.0)
+        self.assertNotIn("write-off", event["text"])
+
     def test_sql_error_in_capture_keeps_the_payment(self):
         def broken_enqueue(outbox, envelope):
             outbox.env.cr.execute("SELECT * FROM memory_sale_missing_table")
