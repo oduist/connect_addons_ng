@@ -136,7 +136,7 @@ class Settings(models.Model):
             # The answered leg moves to dograh_outbound, which replaces the
             # destination in its CDR. Keep the dialed number for the call log.
             'odoo_destination_number={}'.format(to_number),
-            "absolute_codec_string='PCMU,PCMA'",
+            'absolute_codec_string=PCMU,PCMA',
             'dograh_ws_url={}'.format(websocket_url),
         ]
         if caller_number:
@@ -148,8 +148,10 @@ class Settings(models.Model):
             variables.append('odoo_dograh_run_id={}'.format(run_id))
         if media_watchdog is True:
             variables.append('dograh_media_watchdog=true')
-        cmd = '{{{}}}{} dograh_outbound XML default'.format(
-            ','.join(variables), dial_string)
+        # The originate API strips quotes, so another delimiter has to protect
+        # the comma of the codec list. None of the values can contain it.
+        cmd = '{{^^;{}}}{} dograh_outbound XML default'.format(
+            ';'.join(variables), dial_string)
         logger.info('Dograh originate %s for run %s', call_uuid, run_id)
         result = self.sudo().freeswitch_api('originate', cmd)
         if result is False:
