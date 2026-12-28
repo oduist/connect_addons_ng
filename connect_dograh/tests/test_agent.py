@@ -71,10 +71,35 @@ class TestDograhAgent(DograhTestCommon):
         exten = self._create_extension(self._create_agent())
         with patch('odoo.addons.connect_dograh.models.agent.requests.post') as post:
             post.return_value = make_response(200, RUN_REPLY)
-            exten.generate_dialplan({
-                **DIALPLAN_PARAMS, 'Caller-Caller-ID-Number': '9001',
-                'variable_odoo_caller_id_number': '1001'})
-        self.assertEqual(post.call_args[1]['json']['from_number'], '1001')
+            for presented, own_number in (
+                    ('9001', '1001'),
+                    # A web phone user without an extension has no number. After
+                    # a menu the leg presents its own address.
+                    ('9001', ''), ('0a1b2c3d-web-phone', '')):
+                with self.subTest(presented=presented, own_number=own_number):
+                    exten.generate_dialplan({
+                        **DIALPLAN_PARAMS, 'Caller-Caller-ID-Number': presented,
+                        'Channel-HIT-Dialplan': 'false',
+                        'variable_odoo_destination_number': '9001',
+                        **({'variable_odoo_caller_id_number': own_number}
+                           if own_number else {})})
+                    self.assertEqual(
+                        post.call_args[1]['json']['from_number'], own_number)
+
+    def test_transferred_customer_is_the_caller(self):
+        exten = self._create_extension(self._create_agent())
+        # The leg to the customer still presents the company number.
+        for hit, callee, expected in (
+                ('false', '+37120000002', '+37120000002'),
+                ('false', 'web-phone', '+37120000001'),
+                ('true', '9001', '+37120000001')):
+            with self.subTest(hit=hit, callee=callee), \
+                    patch('odoo.addons.connect_dograh.models.agent.requests.post') as post:
+                post.return_value = make_response(200, RUN_REPLY)
+                exten.generate_dialplan({
+                    **DIALPLAN_PARAMS, 'Channel-HIT-Dialplan': hit,
+                    'Caller-Callee-ID-Number': callee})
+                self.assertEqual(post.call_args[1]['json']['from_number'], expected)
 
     def test_archived_agent_does_not_start_a_run(self):
         agent = self._create_agent()
