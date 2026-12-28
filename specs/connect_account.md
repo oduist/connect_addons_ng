@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Account
 - **Technical:** `connect_account`
-- **Version:** 19.0.1.0.1
+- **Version:** 19.0.1.0.4
 - **Depends:** `connect`, `account`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -33,8 +33,8 @@ created from a call; the link is a pure lookup against existing, open invoices.
 ported from matched any open `account.move` regardless of type, which meant vendor
 bills (`in_invoice`), credit notes, and other move types could get attached to a
 customer support call. `get_invoice_by_partner()` here explicitly filters on
-`move_type = 'out_invoice'`, `state = 'posted'`, `payment_state != 'paid'` — this is
-a deliberate correction, not an oversight.
+`move_type = 'out_invoice'`, `state = 'posted'` and a `payment_state` other than
+`in_payment`, `paid` or `reversed` — this is a deliberate correction, not an oversight.
 
 ---
 
@@ -48,30 +48,35 @@ Links calls to invoices.
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `invoice` | Many2one → `account.move` | `ondelete='set null'`, tracked |
+| `invoice` | Many2one → `account.move` | `ondelete='set null'`, tracked; must belong to the call's routing company, if set |
+| `invoice_unlinked` | Boolean | Set by `write()` when the invoice is cleared, reset when one is linked. Stops automatic relinking |
 | `ref` | Reference (selection_add) | Adds `account.move` as a `ref` option |
 
 **Additional Methods:**
 
 | Method | Description |
 |--------|-------------|
-| `_match_call_records()` | Override: if the call has a partner and no invoice yet, looks up an open customer invoice for that partner via `get_invoice_by_partner()` and links it |
+| `_match_call_records()` | Override: if the call has no invoice yet, links the invoice the click-to-call started from, or else the partner's open customer invoice from `get_invoice_by_partner()` |
+| `_get_origin_invoice()` | Invoice a click-to-call started from, when it is an open customer invoice of the call's partner and the routing company allows it |
+| `_check_invoice()`, `_check_invoice_company()` | Constraints: accept only an open customer invoice of the call's partner, in the routing company or, without one, in the user's active companies |
 | `_get_ref()` | Override: returns `account.move,<id>` if `invoice` is set, else falls through to `super()` |
 | `unlink_invoice()` | UI action: clear `invoice` on this call |
 | `get_widget_fields()` | Override: adds `'invoice'` to the active-calls widget field list |
-| `_get_registration_targets()` | Adds the linked invoice to the core registration targets, so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
+| `_get_registration_targets()` | Adds the linked invoice to the core registration targets, so the call log and, with **Register Summary**, the summary reach it and its contact once, even when the user saving the summary cannot read the invoice — no separate `summary` constrains (ADR-065) |
 
 **`_match_call_records()` behavior:**
 
 ```python
-if not call.invoice and call.partner:
-    invoice = self.env['account.move'].get_invoice_by_partner(call.partner)
+if not call.invoice and not call.invoice_unlinked:
+    invoice = (call._get_origin_invoice()
+               or call._routed_business_model('account.move').get_invoice_by_partner(call.partner))
     if invoice:
         call.invoice = invoice
 ```
 
-The lookup is wrapped
-in a broad `try/except` so a lookup failure never breaks call ingestion. There is no
+The lookup searches the call's routing company. A savepoint and a broad `try/except`
+keep a lookup failure from breaking call ingestion. Serialization failures are raised
+so Odoo retries the event. There is no
 `create_invoice_button` — the "Invoice" notebook page on the call form only ever
 shows an `field name="invoice"` picker plus an Unlink button, no create-from-call
 action.
@@ -86,8 +91,8 @@ Extends invoices with call tracking, partner lookup, and phone display.
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `connect_calls` | One2many → `connect.call` (field: `invoice`) | All calls linked to this invoice |
-| `connect_calls_count` | Integer | Nonstored count under the viewer’s call record rules |
+| `connect_calls` | One2many → `connect.call` (field: `invoice`) | All calls linked to this invoice; Connect users only |
+| `connect_calls_count` | Integer | Nonstored count under the viewer’s call record rules; Connect users only |
 | `partner_phone` | Char | `related='partner_id.phone'` — read-only display convenience on the invoice form/search |
 | `partner_mobile` | Char | `related='partner_id.mobile'` — same |
 
@@ -96,7 +101,7 @@ Extends invoices with call tracking, partner lookup, and phone display.
 | Method | Description |
 |--------|-------------|
 | `_get_connect_calls_count()` | Group visible calls by linked record for this user |
-| `get_invoice_by_partner(partner)` | `@api.model` lookup: returns the most recent (`order='invoice_date desc, id desc'`, `limit=1`) invoice for `partner` where `state = 'posted'`, `move_type = 'out_invoice'`, and `payment_state != 'paid'`; runs `.sudo()` |
+| `get_invoice_by_partner(partner)` | `@api.model` lookup: returns the most recent (`order='invoice_date desc, id desc'`, `limit=1`) invoice for `partner` where `state = 'posted'`, `move_type = 'out_invoice'`, and `payment_state` is not `in_payment`, `paid` or `reversed`. Runs with the caller's rights: sudo during call events |
 
 `get_invoice_by_partner` returns an empty recordset (not `False`) on no match,
 consistent with the ORM convention used across the other bridges' lookup helpers.
@@ -113,8 +118,8 @@ back to "any move" when touching this method.
 
 **Why read-only suffices:** `_match_call_records()` only sets `call.invoice` — a
 field on `connect.call`, already writable by the webhook user through core security
-— it never creates or writes `account.move` directly. `get_invoice_by_partner()`
-and `register_summary_to_rec()` both run with elevated rights (`.sudo()` /
+— it never creates or writes `account.move` directly. During call events the
+invoice lookup and `register_summary_to_rec()` run with elevated rights (`.sudo()` /
 `with_user(SUPERUSER_ID)`), bypassing ACLs entirely. There is no create button —
 invoices are never created from a call — and `unlink_invoice()` runs as the
 interactive Connect user (their own rights), not the webhook user. The webhook
@@ -164,8 +169,9 @@ hook, `get_widget_fields()`, `register_summary_to_rec()`, `connect.call.partner`
 (already populated by core's own partner-matching) and `connect.settings`, all
 already present in core.
 
-Automatic matching runs in the current company before the call log is posted,
-even if the first event arrives at hangup. The Calls button counts only calls
-the current user can open.
+Automatic matching runs in the call's routing company or, without one, the current
+company. It happens before the call log is posted, even if the first event arrives
+at hangup. The Calls button counts only calls the current user can open.
 Unlinking during a call prevents later status events from restoring the link.
-Fully reversed invoices are excluded.
+Fully reversed invoices and invoices whose payment awaits bank reconciliation are
+excluded.
