@@ -34,10 +34,33 @@ class HelpdeskCall(models.Model):
             else:
                 super(HelpdeskCall, rec)._get_ref()
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        calls = super().create(vals_list)
+        # The ticket can also come from a context default.
+        calls._check_ticket_access(calls.sudo().ticket)
+        return calls
+
     def write(self, vals):
         if 'ticket' in vals:
+            ticket = self.env['helpdesk.ticket'].browse(vals['ticket'] or [])
+            if any(call.ticket != ticket for call in self.sudo()):
+                self._check_ticket_access(ticket)
             vals = dict(vals, ticket_unlinked=not vals['ticket'])
         return super().write(vals)
+
+    def _check_ticket_access(self, tickets):
+        # Not a constraint: Odoo 19 runs constraints as superuser. Call events
+        # also run as superuser, and their lookup already scopes the ticket.
+        if tickets and not self.env.su:
+            tickets.with_env(self.env).check_access('read')
+
+    def _mail_track(self, tracked_fields, initial_values):
+        # Odoo names the old ticket with the rights of the user who removed it.
+        # A Connect user may unlink a ticket they cannot read.
+        if initial_values.get('ticket'):
+            initial_values = dict(initial_values, ticket=initial_values['ticket'].sudo())
+        return super()._mail_track(tracked_fields, initial_values)
 
     def _get_origin_ticket(self):
         """Return the ticket a click-to-call started from, if this call may use it."""
