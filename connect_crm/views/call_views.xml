@@ -21,7 +21,9 @@
         <field name="inherit_id" ref="connect.view_connect_call_form"/>
         <field name="arch" type="xml">
             <button name="create_partner_button" position="after">
-                <button string="Lead" name="create_lead_button" type="object" class="oe_stat_button" icon="fa-money"/>
+                <button string="Lead" name="create_lead_button" type="object"
+                        class="oe_stat_button" icon="fa-money"
+                        groups="sales_team.group_sale_salesman"/>
             </button>
             <notebook position="inside">
                 <page name="crm" string="CRM">
