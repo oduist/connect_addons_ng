@@ -301,6 +301,17 @@ class TestCatalog(TransactionCase):
         with self.assertRaises(ValidationError):
             self.settings.elevenlabs_prepare_webhook()
 
+    def test_conflict_during_the_listing_stops_the_endpoint_registration(self):
+        self.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://odoo.example.test')
+        self.settings.invalidate_cache()
+        self.client.request.return_value = {'webhooks': []}
+        with patch.object(type(self.settings), '_elevenlabs_check_conflict', autospec=True,
+                          side_effect=TransactionRollbackError()):
+            with self.assertRaises(TransactionRollbackError):
+                self.settings.elevenlabs_prepare_webhook()
+        # The signing secret of an endpoint created before the conflict would be lost.
+        self.client.request.assert_called_once_with('get_workspace_webhooks_route')
+
     def test_reference_voice_data_is_masked_in_review(self):
         params = {'body': {'voice_description': 'A friendly original conversational voice',
                            'reference_audio_base64': 'YXVkaW8='}}
