@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 import json
 import logging
+import re
 
 from odoo import fields, models, api
+from odoo.exceptions import ValidationError
 
 from vonage_numbers import ListOwnedNumbersFilter, UpdateNumberParams
 
@@ -30,6 +32,15 @@ class Number(models.Model):
     country = fields.Char(readonly=True)
     features = fields.Char(readonly=True)
     ncco = fields.Many2one('connect.ncco', string='NCCO', ondelete='set null')
+
+    @api.constrains('phone_number')
+    def _check_phone_number(self):
+        # Calls and messages are matched by the exact number, stored as
+        # to_e164() returns it.
+        for rec in self:
+            if not re.match(r'^(\+[0-9]+|[0-9]{1,4})$', rec.phone_number or ''):
+                raise ValidationError(
+                    'Number must be in E.164 form: a + followed by digits only.')
 
     def write(self, vals):
         if 'destination' in vals:

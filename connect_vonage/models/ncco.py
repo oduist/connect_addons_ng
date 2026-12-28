@@ -10,6 +10,7 @@ import jinja2
 from odoo import fields, models, api
 from odoo.exceptions import ValidationError
 from odoo.addons.connect.models.settings import debug
+from .settings import debug_json
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +88,7 @@ class Ncco(models.Model):
         elif self.code_type == 'model_method':
             res = getattr(self.env[self.model], self.method)(
                 request=request, params=params)
-        debug(self, 'NCCO render result: %s' % json.dumps(res, indent=2))
+        debug(self, 'NCCO render result: %s' % debug_json(res))
         return res
 
     @api.private
