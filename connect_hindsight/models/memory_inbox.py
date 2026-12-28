@@ -89,6 +89,9 @@ class MemoryInbox(models.Model):
         rec = self.sudo().browse(int(inbox_id)).exists()
         if not rec:
             return False
+        if rec.state == "done":
+            # Duplicate or late delivery. Keep the answer the user has seen.
+            return True
         answer_text = ""
         if isinstance(answer, dict):
             answer_text = answer.get("text") or answer.get("answer") or ""

@@ -18,9 +18,21 @@ class MailThread(models.AbstractModel):
 
     def message_post(self, **kwargs):
         message = super().message_post(**kwargs)
+        if self._name in EXCLUDED_MODELS \
+                or message.sudo().message_type not in ("email", "comment") \
+                or not self._memory_enabled():
+            return message
+        # Errors in pending business writes belong to the caller. Flush them
+        # before the savepoint, so only capture errors are swallowed below.
+        self.flush()
         try:
-            self._memory_capture_message(message)
+            # The savepoint keeps the transaction usable after an SQL error.
+            # A flushing one would also run the caller's precommit hooks here.
+            # Sudo: the author may not read every recipient or linked user.
+            with self.env.cr.savepoint(flush=False):
+                self.sudo()._memory_capture_message(message.sudo())
         except Exception:  # capture must never break the business operation
+            self.env.clear()  # drop cached records that were rolled back
             _logger.exception(
                 "memory: capture failed for message %s",
                 getattr(message, "id", False))
@@ -38,12 +50,19 @@ class MailThread(models.AbstractModel):
         partners = companies.partner_id | companies.partner_id.commercial_partner_id
         return set(partners.ids)
 
+    @api.model
+    def _memory_internal_users(self, partner):
+        """Employees behind a partner. Archived users (former employees,
+        OdooBot) and users of other companies count too, hence sudo."""
+        users = partner.sudo().with_context(active_test=False).user_ids
+        return users.filtered(lambda u: not u.share)
+
     def _memory_is_external(self, partner):
         """External = a real partner that is neither an internal employee
         (linked to a non-share user) nor one of our own companies."""
         if not partner:
             return False
-        if partner.user_ids.filtered(lambda u: not u.share):
+        if self._memory_internal_users(partner):
             return False
         if partner.commercial_partner_id.id in self._memory_company_partner_ids():
             return False
@@ -113,8 +132,7 @@ class MailThread(models.AbstractModel):
         if len(contacts) == 1 and contacts != commercial:
             scope["partner_id"] = contacts.id
             scope["partner_name"] = contacts.display_name
-        internal_users = author.user_ids.filtered(
-            lambda u: not u.share) if author else author
+        internal_users = self._memory_internal_users(author)
         is_internal = bool(internal_users)
         if is_internal:
             scope["user_id"] = internal_users[0].id
@@ -152,6 +170,10 @@ class MailThread(models.AbstractModel):
         if lang:
             tags.append("lang:%s" % lang)
 
+        company = self.company_id if "company_id" in self._fields \
+            else self.env["res.company"]
+        company = company or self.env.company
+
         return {
             "event_id": str(uuid.uuid4()),
             "event_version": 1,
@@ -159,8 +181,7 @@ class MailThread(models.AbstractModel):
             "source": {
                 "system": "odoo",
                 "db": self.env.cr.dbname,
-                "company_id": self.company_id.id if "company_id" in self._fields
-                and self.company_id else self.env.company.id,
+                "company_id": company.id,
                 "model": self._name,
                 "res_id": self.id,
                 "record_name": record_name,

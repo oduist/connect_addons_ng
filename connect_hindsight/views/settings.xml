@@ -31,7 +31,7 @@
                 <div colspan="2" class="text-muted">
                   <small>External service that pulls the outbox and answers requests.</small>
                 </div>
-                <field name="memory_service_url" placeholder="http://memory-gateway:8080"/>
+                <field name="memory_service_url" placeholder="http://memory-gateway:8790"/>
                 <field name="memory_service_token" password="1" placeholder="shared token"/>
                 <field name="memory_default_engine" placeholder="hindsight"/>
                 <field name="memory_outbox_retention_days"/>

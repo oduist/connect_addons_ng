@@ -5,7 +5,8 @@
 #   docker compose logs -f
 #
 # The gateway only needs network access to Odoo (ODOO_BASE_URL) and to
-# Hindsight (HINDSIGHT_BASE). It never exposes a port — it polls (pull model).
+# Hindsight (HINDSIGHT_BASE). It polls, so no published port is needed unless a
+# caller uses the synchronous /recall endpoint (see README.md).
 services:
   memory-hindsight-gateway:
     build: .
@@ -15,6 +16,9 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    # Publish /recall only when a caller outside this compose network needs it:
+    # ports:
+    #   - "127.0.0.1:8790:8790"
     # If Odoo runs in a compose network on the same host, join it so
     # ODOO_BASE_URL can be an internal hostname (e.g. http://odoo:8069):
     # networks:

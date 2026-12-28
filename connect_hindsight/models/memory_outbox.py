@@ -105,7 +105,9 @@ class MemoryOutbox(models.Model):
         slot = self._memory_content_hash(json.dumps([dedup_key, content_hash]))
         vals["dedup_slot"] = slot
         try:
-            with self.env.cr.savepoint():
+            # Not flushing: that would run the caller's precommit hooks inside
+            # the capture savepoint, where a later error could undo them.
+            with self.env.cr.savepoint(flush=False):
                 return self.sudo().create(vals)
         except UniqueViolation as exc:
             if exc.diag.constraint_name != self._table + "_dedup_slot_uniq":
@@ -125,13 +127,27 @@ class MemoryOutbox(models.Model):
         if engine:
             criteria += ["|", ("engine", "=", engine), ("engine", "=", False)]
         rows = self.sudo().search(criteria, limit=limit, order="id asc")
-        return [{
-            "id": row.id,
-            "event_id": row.event_id,
-            "domain": row.domain,
-            "kind": row.kind,
-            "payload": json.loads(row.payload),
-        } for row in rows]
+        events = []
+        for row in rows:
+            try:
+                payload = json.loads(row.payload or "")
+            except ValueError:
+                # E.g. a vacuumed row that was set back to pending. It must
+                # not block the events queued behind it.
+                row.write({
+                    "state": "failed",
+                    "dedup_slot": False,
+                    "last_error": "The event payload is missing or invalid.",
+                })
+                continue
+            events.append({
+                "id": row.id,
+                "event_id": row.event_id,
+                "domain": row.domain,
+                "kind": row.kind,
+                "payload": payload,
+            })
+        return events
 
     @api.model
     def _ack(self, ids, ok=True, error=None):
