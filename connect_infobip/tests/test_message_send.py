@@ -139,6 +139,22 @@ class TestInfobipMessageSend(InfobipTestCommon):
         self.assertTrue(message.exists())
         self.assertEqual(message.to_number, '+15550002222')
 
+    def test_message_belongs_to_the_contact_written_to(self):
+        contacts = self.env['res.partner'].create([
+            {'name': name, 'phone': '+15550002222'} for name in ('First', 'Second')])
+        sender = self.env['connect.infobip.whatsapp_sender'].create({'number': '+15550004444'})
+        self.env['connect.message'].sudo().create({
+            'message_type': 'WhatsApp', 'status': 'received',
+            'from_number': '+15550002222', 'to_number': sender.number})
+        for contact in contacts:
+            link = {'res_model': 'res.partner', 'res_id': contact.id}
+            with patch(REQUESTS_PATH, return_value=self._send_response()):
+                sms = self.env['connect.message'].send('+15550002222', 'Hello!', **link)
+            with patch(REQUESTS_PATH, return_value=make_response(
+                    json_data={'messageId': 'wa-shared'})):
+                whatsapp = sender.send_whatsapp('+15550002222', 'Hello!', **link)
+            self.assertEqual((sms.partner, whatsapp.partner), (contact, contact))
+
     def test_note_shows_the_text_as_typed(self):
         partner = self.env['res.partner'].create({'name': 'Customer'})
         with patch(REQUESTS_PATH, return_value=self._send_response()):
