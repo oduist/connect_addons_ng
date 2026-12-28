@@ -24,3 +24,18 @@ class ElevenLabsTransfer(http.Controller):
             response.say(UNAVAILABLE)
         response.hangup()
         return http.request.make_response(str(response), headers=[('Content-Type', 'text/xml')])
+
+    @http.route('/connect_elevenlabs/agent_call/<int:agent_id>', methods=['POST'], type='http', auth='public',
+                csrf=False)
+    def agent_call_webhook(self, agent_id, **kw):
+        """Connect a click-to-call leg to the agent now that Twilio reports its call ID."""
+        if not ConnectTwilioController.check_signature():
+            return ConnectTwilioController._reject()
+        data = http.request.httprequest.form.to_dict()
+        env = http.request.env(user=http.request.env.ref('connect.user_connect_webhook').id)
+        # Routing reads agent and carrier settings that the webhook user cannot.
+        agent = env['connect.elevenlabs_agent'].sudo().browse(agent_id).exists()
+        if not agent or not data.get('CallSid'):
+            return http.request.not_found()
+        env['connect.call'].on_call_status(data)
+        return http.request.make_response(str(agent.render(data)), headers=[('Content-Type', 'text/xml')])
