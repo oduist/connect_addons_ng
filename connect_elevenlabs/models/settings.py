@@ -141,14 +141,23 @@ class ElevenLabsSettings(models.Model):
         rec.write(dict(values, elevenlabs_permissions='\n'.join(status)))
         return notice('Connection verified. Review the read permissions below.')
 
-    def _elevenlabs_lock_receipts(self):
+    def _elevenlabs_check_conflict(self, record=None):
         """Call this before a request that adds or removes an owned resource.
 
-        A heartbeat or another administrator can update the same row meanwhile. Odoo then
-        replays the action, which must happen before ElevenLabs accepts it, not after.
+        Odoo replays an action after a database conflict, which must happen before ElevenLabs
+        accepts the request. The record that stores the remote ID stays locked. The settings
+        row is only checked: caller lookups and heartbeats of other providers write to it
+        and must never wait for ElevenLabs.
         """
-        self.env.cr.execute('SELECT id FROM connect_settings WHERE id = %s FOR NO KEY UPDATE',
-                            (self._elevenlabs_settings().id,))
+        if record:
+            record.ensure_one()
+            self.env.cr.execute('SELECT id FROM %s WHERE id = %%s FOR NO KEY UPDATE' % record._table, (record.id,))
+        settings = self._elevenlabs_settings()
+        self.env.cr.execute('SAVEPOINT elevenlabs_conflict')
+        self.env.cr.execute('SELECT id FROM connect_settings WHERE id = %s FOR NO KEY UPDATE', (settings.id,))
+        # Releases the row lock.
+        self.env.cr.execute('ROLLBACK TO SAVEPOINT elevenlabs_conflict')
+        self.env.cr.execute('RELEASE SAVEPOINT elevenlabs_conflict')
 
     def _elevenlabs_owned(self, kind, uid, add=False, remove=False):
         """Only server-created IDs in this database may be deleted remotely."""
@@ -226,7 +235,7 @@ class ElevenLabsSettings(models.Model):
         rec._check_elevenlabs_url()
         client = self._elevenlabs_api()
         # The signing secret is returned only once.
-        self._elevenlabs_lock_receipts()
+        self._elevenlabs_check_conflict()
         url = rec.elevenlabs_post_call_url
         existing = client.request('get_workspace_webhooks_route')['webhooks']
         # Earlier versions could leave several endpoints for this URL. Check the one in use first.
