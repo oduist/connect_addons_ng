@@ -156,7 +156,7 @@ class TestVoicemailWebhook(HttpCase):
         self.assertIn('/web/content?model=connect.recording', call.voicemail_url)
         self.assertIn('field=recording_attachment', call.voicemail_url)
         self.assertEqual(call.voicemail_duration, 12)
-        self.assertIn('fa-envelope-o', call.voicemail_icon)
+        self.assertIn('data-icon="mail"', call.voicemail_icon)
         self.assertIn('/web/content?model=connect.recording', call.voicemail_widget)
 
 

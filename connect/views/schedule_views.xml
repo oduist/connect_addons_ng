@@ -22,13 +22,13 @@
                 <header>
                     <button name="generate_slots" type="object"
                             string="Regenerate Availability"
-                            class="btn-secondary" icon="fa-refresh"
+                            class="btn-secondary" icon="refresh"
                             groups="connect.group_admin"/>
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
                         <button name="action_view_slots" type="object"
-                                class="oe_stat_button" icon="fa-calendar"
+                                class="oe_stat_button" icon="calendar_today"
                                 string="Availability"/>
                     </div>
                     <group>

@@ -31,11 +31,11 @@
                 <sheet>
                     <div class="oe_button_box" name="button_box">
                         <button name="create_partner_button" type="object"
-                                class="oe_stat_button" icon="fa-user-plus"
+                                class="oe_stat_button" icon="person_add"
                                 string="Create Partner"
                                 invisible="partner"/>
                         <button name="transfer_button" type="object"
-                                class="oe_stat_button" icon="fa-exchange"
+                                class="oe_stat_button" icon="swap_horiz"
                                 string="Transfer"
                                 invisible="1"/>
                     </div>
