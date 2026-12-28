@@ -156,7 +156,10 @@ class TestResPartner(ConnectTestCommon):
     def test_normalize_phone_without_country(self):
         partners = self.env['res.partner']
         with patch.object(type(partners), '_get_country', return_value=None):
-            self.assertEqual(partners._normalize_phone('044 668 18 00'), '044 668 18 00')
+            # A caller ID has no separators, and bridges compare exact values.
+            for number in ('044 668 18 00', '(044) 668-18-00', '0446681800'):
+                with self.subTest(number=number):
+                    self.assertEqual(partners._normalize_phone(number), '0446681800')
             self.assertEqual(partners._normalize_phone('0041 44 668 18 00'), '+41446681800')
             self.assertEqual(partners._normalize_phone('41446681800'), '+41446681800')
 
