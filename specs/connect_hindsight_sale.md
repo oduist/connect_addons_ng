@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Hindsight — Sale & Payment Behavior
 - **Technical:** `connect_hindsight_sale`
-- **Version:** 18.0.1.0.2
+- **Version:** 18.0.1.0.3
 - **Depends:** `connect_hindsight`, `sale`, `account`
 - **Python deps:** none
 - **Application:** False
@@ -87,8 +87,9 @@ amount, currency, payment date, days late, invoice ref.
   with paid invoices in the period whose digest is stale (> 7 days / never) and
   who are external: emit one `observation` (`domain=account`) with avg/max days
   late and late ratio over the last N months, then advance the cursor. Partners
-  with fewer than `digest_min_invoices` just get their cursor advanced. Refunds and
-  reversed invoices count only toward the total. A failing partner is logged and skipped.
+  with fewer than `digest_min_invoices` just get their cursor advanced. Refunds,
+  reversed invoices and invoices settled without a payment count only toward the total.
+  Payments are recognized by the same rule as in the payment events. A failing partner is logged and skipped.
 
 ## Security
 

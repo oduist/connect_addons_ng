@@ -87,8 +87,9 @@ invoice/refund and a payment. A payment is an entry in a bank, cash or credit
 card journal, or a Point of Sale payment. Credit note offsets, exchange
 differences, cash basis taxes, write-offs and other entries in miscellaneous
 journals are not payments and are skipped.
-A payment method without an outstanding account posts no journal entry, so its
-payment produces an event only once a bank statement line is reconciled.
+With the Accounting app, a payment method without an outstanding account posts
+no journal entry, so its payment produces an event only once a bank statement
+line is reconciled. Without that app Odoo always posts an entry.
 
 Lateness is computed for invoices and bills, not refunds, from the date of the
 payment entry versus the invoice's `invoice_date_due`; when the payment lands after the due date the event adds a

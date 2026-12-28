@@ -125,9 +125,43 @@ class TestPaymentDigest(TestSaleCommon):
             move = self._pay_invoice(
                 invoice_date=date.today() - timedelta(days=40),
                 invoice_date_due=date.today() - timedelta(days=30))
+        self.assertTrue(move.matched_payment_ids)
         self.assertFalse(move.matched_payment_ids.move_id)
         self.assertFalse(move._get_reconciled_payments())
         data = self._digest_data(self.partner)
+        self.assertEqual(data["late_count"], 1)
+        self.assertEqual(data["max_days_late"], 30)
+
+    def _settle_with_entry(self, invoice, journal):
+        """Settle the whole invoice with a manual entry of the journal."""
+        receivable = invoice.line_ids.filtered(
+            lambda line: line.account_id.account_type == "asset_receivable")
+        entry = self.env["account.move"].create({
+            "move_type": "entry",
+            "journal_id": journal.id,
+            "line_ids": [
+                Command.create({"account_id": receivable.account_id.id,
+                                "partner_id": self.partner.id,
+                                "credit": invoice.amount_total}),
+                Command.create({"account_id": self.company_data["default_account_expense"].id,
+                                "debit": invoice.amount_total}),
+            ],
+        })
+        entry.action_post()
+        (receivable | entry.line_ids.filtered(
+            lambda line: line.account_id == receivable.account_id)).reconcile()
+
+    def test_only_invoices_settled_by_a_payment_count(self):
+        written_off = self._pay_invoice(pay=False)
+        self._settle_with_entry(written_off, self.company_data["default_journal_misc"])
+        self.assertEqual(written_off.payment_state, "paid")
+        late = self._pay_invoice(
+            pay=False,
+            invoice_date=date.today() - timedelta(days=40),
+            invoice_date_due=date.today() - timedelta(days=30))
+        self._settle_with_entry(late, self.company_data["default_journal_bank"])
+        data = self._digest_data(self.partner)
+        self.assertEqual(data["invoices_count"], 1, "a write-off is not a payment")
         self.assertEqual(data["late_count"], 1)
         self.assertEqual(data["max_days_late"], 30)
 
