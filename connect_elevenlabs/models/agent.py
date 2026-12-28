@@ -323,6 +323,7 @@ class ElevenlabsAgent(models.Model):
                     inbound[key] = current[key]
             client.request("update_phone_number_route", path, body={"inbound_trunk_config": inbound} if owner else values)
         else:
+            settings._elevenlabs_lock_receipts()
             result = client.request("create_phone_number_route", body=dict(
                 values, provider="sip_trunk", phone_number=self.agent_uid, label="Connect " + self.name))
             if not result.get("phone_number_id"):
@@ -394,11 +395,14 @@ class ElevenlabsAgent(models.Model):
             caller = call.caller or ""
             called = call.called or called
 
+        # On an outgoing call the caller number is ours and the contact was called.
+        contact = call.called if call.direction == "outgoing" else caller
+
         partner = call.partner if call else self.env["res.partner"]
-        if not partner and caller:
+        if not partner and contact:
             partner = self.env["connect.call"]._elevenlabs_partner(
-                caller, agent.company_id if agent else self.env.company) or partner
-            if partner and agent and call.direction == "incoming":
+                contact, agent.company_id if agent else self.env.company) or partner
+            if partner and agent and call.direction in ("incoming", "outgoing"):
                 # The agent hears that the contact is known. Its tools read it from the call.
                 call.partner = partner
         if not partner and call and call.direction in ("outgoing", "internal"):
