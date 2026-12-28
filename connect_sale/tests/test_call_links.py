@@ -1,5 +1,10 @@
+from unittest.mock import patch
+
+from psycopg2.extensions import TransactionRollbackError
+
 from odoo.exceptions import ValidationError
 from odoo.tests import new_test_user, tagged
+from odoo.tools import mute_logger
 
 from .common import ConnectSaleTestCommon
 
@@ -72,3 +77,45 @@ class TestCallLinks(ConnectSaleTestCommon):
         call.unlink()
         self.assertTrue(self.Order.with_context(connect_call_id=call_id).create({
             'partner_id': self.partner.id}))
+
+    def test_origin_order_wins_over_a_newer_order(self):
+        newer = self.Order.create({'partner_id': self.partner.id})
+        call = self._create_call(
+            partner=self.partner.id, direction='outgoing',
+            origin_model='sale.order', origin_res_id=self.order.id)
+        call._match_call_records()
+        self.assertEqual(call.sale_order, self.order)
+        call.unlink_sale_order()
+        call._match_call_records()
+        self.assertFalse(call.sale_order)
+        other_call = self._create_call(partner=self.partner.id)
+        other_call._match_call_records()
+        self.assertEqual(other_call.sale_order, newer)
+
+    def test_origin_order_of_another_company_is_not_linked(self):
+        call = self._create_call(
+            partner=self.partner.id, routing_company_id=self.other_company.id,
+            direction='outgoing', origin_model='sale.order', origin_res_id=self.order.id)
+        call._match_call_records()
+        self.assertFalse(call.sale_order)
+
+    def test_failed_lookup_keeps_the_transaction(self):
+        call = self._create_call(partner=self.partner.id)
+
+        def broken_lookup(orders, partner):
+            orders.env.cr.execute('SELECT missing_column FROM sale_order')
+
+        with patch.object(type(self.Order), 'get_order_by_partner',
+                          autospec=True, side_effect=broken_lookup), \
+                mute_logger('odoo.sql_db', 'odoo.addons.connect_sale.models.call'):
+            call._match_call_records()
+        call.invalidate_recordset()
+        self.assertEqual(call.partner, self.partner)
+        self.assertFalse(call.sale_order)
+
+    def test_serialization_failure_reaches_the_retry(self):
+        call = self._create_call(partner=self.partner.id)
+        with patch.object(type(self.Order), 'get_order_by_partner',
+                          autospec=True, side_effect=TransactionRollbackError), \
+                self.assertRaises(TransactionRollbackError):
+            call._match_call_records()
