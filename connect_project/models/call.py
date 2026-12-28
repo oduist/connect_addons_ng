@@ -108,7 +108,20 @@ class ProjectCall(models.Model):
             return None
         return origin if self._is_project_record_allowed(origin) else None
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        calls = super().create(vals_list)
+        # The link can also come from a context default.
+        calls._check_project_access(calls.sudo().task)
+        calls._check_project_access(calls.sudo().project)
+        return calls
+
     def write(self, vals):
+        for name in ('task', 'project'):
+            if vals.get(name):
+                record = self.env[self._fields[name].comodel_name].browse(vals[name])
+                if any(call[name] != record for call in self.sudo()):
+                    self._check_project_access(record)
         if vals.get('task'):
             vals = dict(vals, project=False, project_unlinked=False)
         elif vals.get('project'):
@@ -116,6 +129,12 @@ class ProjectCall(models.Model):
         elif 'task' in vals or 'project' in vals:
             vals = dict(vals, project_unlinked=True)
         return super().write(vals)
+
+    def _check_project_access(self, records):
+        # Not a constraint: Odoo 19 runs constraints as superuser. Call events
+        # also run as superuser, and their lookup already scopes the record.
+        if records and not self.env.su:
+            records.with_env(self.env).check_access('read')
 
     def create_task_button(self):
         self.ensure_one()
