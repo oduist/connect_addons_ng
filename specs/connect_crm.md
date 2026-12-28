@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect CRM
 - **Technical:** `connect_crm`
-- **Version:** 19.0.1.0.13
+- **Version:** 19.0.1.0.14
 - **Depends:** `connect`, `crm`, `utm`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -71,6 +71,8 @@ conflict and can leave one line unfinished.
 | `_match_call_records()` | Override: on channel event, match phone to `lead` / `source` and attach to the call record |
 | `register_call()` | Override: after call fully ends, run `_auto_create_lead()` if configured |
 | `_auto_create_lead()` | Private: implements auto-creation logic based on call direction, status, and config; the unknown-callers rule fires only when the call has no matched `partner`. An outgoing call without a contact to four digits or fewer is skipped |
+| `_check_lead_access()` | Called by `create()` and `write()`: a user can link only a lead they can read, because the summary is posted there as superuser. Anyone who can edit the call can unlink its lead |
+| `_mail_track()` | Override: name the old lead as superuser, so a user without access to it can unlink it |
 | `_get_origin_lead()` | Lead a click-to-call started from, when the routing company allows it. It takes priority over the number match |
 | `_get_lead_phone_field()` | Stores the call number in `phone` without a contact, or in `mobile` when it differs from the contact's main phone, so Odoo does not overwrite that phone. Labels of withheld callers are not stored |
 | `_get_ref()` | Override: returns `crm.lead,<id>` if lead is set |
