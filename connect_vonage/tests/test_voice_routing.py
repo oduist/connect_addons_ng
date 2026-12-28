@@ -1,0 +1,195 @@
+# -*- coding: utf-8 -*-
+"""User call steps, web phone calls and dialplans on retried and sparse events."""
+from odoo.exceptions import ValidationError
+from odoo.tests import tagged
+
+from .common import VonageTestCommon, make_channel_event
+
+
+@tagged('at_install', '-post_install')
+class TestVonageVoiceRouting(VonageTestCommon):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.agent = cls._create_connect_user(
+            'vonage_agent', voicemail_enabled=True, record_calls=False)
+        cls.caller = cls._create_connect_user('vonage_caller', record_calls=False)
+        cls.exten = cls.env['connect.vonage.exten'].create({
+            'number': '10001', 'model': 'connect.user', 'res_id': cls.agent.id})
+        cls.env['connect.vonage.number'].create({
+            'phone_number': '+15550001111', 'destination': 'user', 'user': cls.agent.id})
+
+    def _leg_event(self, status, uuid='leg-client', **kwargs):
+        return make_channel_event(
+            uuid=uuid, from_='15550001111', to=self.agent.vonage_username,
+            status=status, direction='outbound', **kwargs)
+
+    def _actions(self, ncco):
+        return [action['action'] for action in ncco]
+
+    def _client_call(self, to, **kwargs):
+        return self.env['connect.user'].vonage_on_client_call(dict({
+            'uuid': 'leg-web', 'conversation_uuid': 'conv-1',
+            'from_user': self.caller.vonage_username, 'to': to}, **kwargs))
+
+    def test_retried_answer_request_rings_the_user_again(self):
+        Number = self.env['connect.vonage.number']
+        self.assertIn('connect', self._actions(Number.route_call(make_channel_event())))
+        retried = self._actions(Number.route_call(make_channel_event()))
+        self.assertIn('connect', retried)
+        self.assertNotIn('record', retried)
+
+    def test_repeated_leg_failure_keeps_the_voicemail(self):
+        self.env['connect.vonage.number'].route_call(make_channel_event())
+        User = self.env['connect.user']
+        first = User.on_vonage_call_action(self.agent.id, self._leg_event('timeout'))
+        self.assertIn('record', self._actions(first))
+        # Vonage repeats the event when it did not receive the answer.
+        retried = User.on_vonage_call_action(self.agent.id, self._leg_event('timeout'))
+        self.assertEqual(retried, first)
+        # Another final status of the leg must not replace the voicemail.
+        self.assertIsNone(
+            User.on_vonage_call_action(self.agent.id, self._leg_event('unanswered')))
+
+    def test_internal_call_rings_once_before_voicemail(self):
+        first = self._client_call('10001')
+        self.assertEqual(self._actions(first), ['connect'])
+        self.env['connect.call'].vonage_on_voice_event(make_channel_event(
+            uuid='leg-web', from_=self.caller.vonage_username, to='10001'))
+        after = self.env['connect.user'].on_vonage_call_action(
+            self.agent.id, self._leg_event('timeout'))
+        self.assertNotIn('connect', self._actions(after))
+        self.assertIn('record', self._actions(after))
+
+    def test_web_phone_number_survives_an_earlier_status_event(self):
+        self.env['connect.call'].vonage_on_voice_event(make_channel_event(
+            uuid='leg-web', from_=self.caller.vonage_username, to=''))
+        self.env['connect.vonage.outgoing_callerid'].create({
+            'friendly_name': 'Main', 'number': '+15550001111', 'is_default': True})
+        ncco = self._client_call('+1 (555) 999-8888')
+        self.assertEqual(ncco[-1]['endpoint'], [{'type': 'phone', 'number': '15559998888'}])
+        channel = self.env['connect.channel'].search([('sid', '=', 'leg-web')])
+        self.assertEqual(len(channel), 1)
+        self.assertEqual(channel.called, '+15559998888')
+        self.assertEqual(channel.caller_pbx_user, self.caller)
+
+    def test_custom_data_as_text(self):
+        self.assertEqual(
+            self._actions(self._client_call('', custom_data='{"to": "10001"}')), ['connect'])
+
+    def test_empty_or_broken_voicemail_prompt_still_records(self):
+        for prompt in (False, '{{ user.env.cr }}', '{% broken'):
+            self.agent.voicemail_prompt = prompt
+            ncco = []
+            self.agent.vonage_render_voicemail(ncco, {}, {})
+            self.assertEqual(self._actions(ncco), ['record'], prompt)
+        self.agent.write({'voicemail_prompt': 'Call {{ user.name }}', 'language': 'de-DE'})
+        ncco = []
+        self.agent.vonage_render_voicemail(ncco, {}, {})
+        self.assertEqual(ncco[0]['text'], 'Call {}'.format(self.agent.name))
+        self.assertEqual(ncco[0]['language'], 'de-DE')
+
+    def test_ring_timeout_stays_in_the_accepted_range(self):
+        for value, expected in ((0, 1), (45, 45), (300, 120)):
+            self.agent.vonage_client_ring_timeout = value
+            ncco = []
+            self.agent.vonage_render_client(ncco, make_channel_event(), {})
+            self.assertEqual(ncco[-1]['timeout'], expected)
+
+    def test_sip_address_is_not_a_caller_number(self):
+        ncco = []
+        self.agent.vonage_render_client(
+            ncco, {'from': 'sip:+15551234567@10.0.0.1'}, {})
+        self.assertNotEqual(ncco[-1].get('from'), '1555123456710001')
+
+    def test_callflow_uses_a_real_caller_number(self):
+        self.env['connect.vonage.outgoing_callerid'].search([]).unlink()
+        self.env['connect.vonage.outgoing_callerid'].create({
+            'friendly_name': 'Main', 'number': '+15550001111', 'is_default': True})
+        flow = self.env['connect.vonage.callflow'].create({
+            'name': 'Ring', 'prompt_message': False, 'ring_users': [(6, 0, self.agent.ids)]})
+        self.assertEqual(flow.render({})[0]['from'], '15550001111')
+
+    def test_callflow_without_a_reachable_phone_takes_voicemail(self):
+        self.agent.vonage_client_enabled = False
+        flow = self.env['connect.vonage.callflow'].create({
+            'name': 'Ring', 'prompt_message': False, 'ring_users': [(6, 0, self.agent.ids)],
+            'voicemail_enabled': True, 'voicemail_prompt': 'Leave a message'})
+        self.assertEqual(self._actions(flow.render(make_channel_event())), ['talk', 'record'])
+
+    def test_speech_choice_ignores_case(self):
+        flow = self.env['connect.vonage.callflow'].create({
+            'name': 'IVR', 'gather_input': True, 'gather_input_type': 'speech',
+            'invalid_input_message': False,
+            'choices': [(0, 0, {'choice_digits': '1', 'speech': 'Agent', 'exten': self.exten.id})]})
+        result = flow.gather_action(
+            flow.id, {'speech': {'results': [{'text': 'the agent please'}]}})
+        self.assertIn('connect', self._actions(result))
+        result = flow.gather_action(flow.id, {'dtmf': {'digits': '9'}})
+        self.assertTrue(all(a['text'] for a in result if a['action'] == 'talk'))
+
+    def test_python_app_functions_see_the_request(self):
+        app = self.env['connect.ncco'].create({
+            'name': 'Function', 'code_type': 'nccopy',
+            'nccopy': "def pick():\n    return request['from']\n"
+                      "ncco = [{'action': 'talk', 'text': pick()}]"})
+        self.assertEqual(app.render({'from': '1555'})[0]['text'], '1555')
+
+    def test_extension_form_does_not_run_code(self):
+        app = self.env['connect.ncco'].create({
+            'name': 'Writer', 'code_type': 'nccopy',
+            'nccopy': "env['res.partner'].create({'name': 'Vonage side effect'})\nncco = []"})
+        exten = self.env['connect.vonage.exten'].create({
+            'number': '10002', 'model': 'connect.ncco', 'res_id': app.id})
+        self.assertTrue(exten.dialplan)
+        self.assertFalse(self.env['res.partner'].search_count(
+            [('name', '=', 'Vonage side effect')]))
+
+    def test_block_template_is_saved_and_static_json_is_checked(self):
+        app = self.env['connect.ncco'].create({
+            'name': 'Blocks',
+            'ncco': '[{% if vip %}{"action": "talk", "text": "Hi"}{% endif %}]'})
+        self.assertEqual(app.render({}), [])
+        script = self.env['connect.ncco'].create({
+            'name': 'Script', 'code_type': 'nccopy', 'ncco': 'not json'})
+        with self.assertRaises(ValidationError):
+            script.code_type = 'ncco'
+
+    def test_duplicated_records_do_not_keep_the_extension(self):
+        self.env['connect.vonage.exten'].create([{'number': '999'}, {'number': '1000'}])
+        # copy() takes one record on Odoo 16.
+        copies = [exten.copy() for exten in self.env['connect.vonage.exten'].search(
+            [('number', 'in', ['999', '1000'])])]
+        self.assertEqual(len({copy.number for copy in copies}), 2)
+        flow = self.env['connect.vonage.callflow'].create({'name': 'Original'})
+        self.env['connect.vonage.exten'].create({
+            'number': '10003', 'model': flow._name, 'res_id': flow.id})
+        self.assertTrue(flow.exten)
+        self.assertFalse(flow.copy().exten)
+
+    def test_vonage_account_follows_the_user(self):
+        user = self._create_connect_user('vonage_late', vonage_username=False)
+        self.settings.set_param('vonage_auto_sync', True)
+        with self.mock_vonage_client() as client:
+            client.users.create_user.return_value.id = 'USR-late'
+            user.vonage_username = 'vonagelate'
+            self.assertEqual(user.vonage_user_id, 'USR-late')
+            user.unlink()
+            client.users.delete_user.assert_called_once_with('USR-late')
+
+    def test_webhook_handlers_are_not_callable_over_rpc(self):
+        for model, names in {
+            'connect.call': ['vonage_on_voice_event'],
+            'connect.channel': ['vonage_on_voice_event'],
+            'connect.recording': ['vonage_on_recording_event', 'vonage_on_vm_recording_event'],
+            'connect.user': ['vonage_on_client_call', 'on_vonage_call_action', 'render_vonage'],
+            'connect.vonage.number': ['route_call', 'render', 'sync'],
+            'connect.vonage.callflow': ['gather_action', 'on_call_action', 'render'],
+            'connect.vonage.exten': ['render'],
+            'connect.ncco': ['render', 'render_ncco', 'render_python'],
+        }.items():
+            for name in names:
+                self.assertTrue(
+                    getattr(getattr(self.env[model], name), '_api_private', False),
+                    '{}.{}'.format(model, name))

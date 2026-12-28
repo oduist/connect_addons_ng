@@ -28,6 +28,17 @@ export function getNotifyMessage(isPartner, contact) {
         `
 }
 
+// What can be dialled as a number, as opposed to a name search.
+const DIALABLE = /^[+0-9*#().\s-]+$/
+
+/** A bare extension or E.164, or '' when the value holds no number to dial. */
+export function dialNumber(value) {
+    const text = String(value || '').trim()
+    if (!DIALABLE.test(text)) return ''
+    const number = text.replace(/[().\s-]/g, '').replace(/^00(?=[1-9]\d{6})/, '+')
+    return number.length > 8 && /^\d+$/.test(number) ? `+${number}` : number
+}
+
 export function cleanNumber(number) {
     return number ? number.replace(/[^0-9+]/g, '') : ''
 }
