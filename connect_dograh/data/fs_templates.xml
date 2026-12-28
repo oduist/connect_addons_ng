@@ -20,7 +20,7 @@ Variables:
   run_id        - Dograh workflow run ID (exported for CDR correlation)
   media_watchdog - Whether Dograh acknowledges media setup
   record_calls  - Whether to record the session
-  recording_url - Recording webhook base URL (empty disables recording)</field>
+  recording_url - Recording webhook base URL (empty when recording is off or already running)</field>
         <field name="content"><![CDATA[<extension name="dograh_agent_{{ agent_id }}">
   <condition field="destination_number" expression="^{{ number }}$">
     <action application="answer"/>
@@ -34,7 +34,9 @@ Variables:
     {% if record_calls and recording_url %}
     <action application="set" data="RECORD_STEREO=true"/>
     <action application="set" data="media_bug_answer_req=true"/>
-    <action application="record_session" data="{{ recording_url }}/${uuid}.wav"/>
+    <action application="set" data="odoo_recording_path={{ recording_url }}/${uuid}.wav"/>
+    <action application="record_session" data="${odoo_recording_path}"/>
+    <action application="set" data="odoo_recording_state=on"/>
     {% endif %}
     <action application="set" data="park_timeout=1800"/>
     <action application="park"/>
@@ -53,7 +55,9 @@ Variables:
     {% if record_calls and recording_url %}
     <action application="set" data="RECORD_STEREO=true"/>
     <action application="set" data="media_bug_answer_req=true"/>
-    <action application="record_session" data="{{ recording_url }}/${uuid}.wav"/>
+    <action application="set" data="odoo_recording_path={{ recording_url }}/${uuid}.wav"/>
+    <action application="record_session" data="${odoo_recording_path}"/>
+    <action application="set" data="odoo_recording_state=on"/>
     {% endif %}
     <action application="set" data="park_timeout=1800"/>
     <action application="park"/>

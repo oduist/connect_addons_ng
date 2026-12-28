@@ -32,7 +32,7 @@ class Settings(models.Model):
         help='Base URL of the self-hosted Dograh API, reachable from Odoo '
              '(e.g. https://dograh-api.example.com). FreeSWITCH must also '
              'reach the media WebSocket URL that Dograh advertises via its '
-             'BACKEND_ENDPOINT setting.')
+             'BACKEND_API_ENDPOINT setting.')
     dograh_account_id = fields.Char(
         default='odoo',
         help='Sent as account_id in inbound webhooks; must equal the '
@@ -92,7 +92,7 @@ class Settings(models.Model):
             return {'error': 'invalid from_number'}, 400
         if not valid_run_id(run_id):
             return {'error': 'invalid workflow_run_id'}, 400
-        to_number = re.sub(r'[\s()\-]', '', to_number)
+        to_number = re.sub(r'[\s()\-.]', '', to_number)
         # Both values are interpolated into the FreeSWITCH originate
         # dialstring, so they must not carry originate metacharacters
         # ({}[]<>,&'|" etc. — ADR-140).
@@ -100,27 +100,29 @@ class Settings(models.Model):
             return {'error': 'invalid to_number'}, 400
         if not valid_media_url(websocket_url):
             return {'error': 'invalid websocket_url'}, 400
-        caller_number = re.sub(r'[\s()\-]', '', from_number or '')
+        caller_number = re.sub(r'[\s()\-.]', '', from_number or '')
+        CallerID = self.env['connect.freeswitch.outgoing_callerid'].sudo()
+        if (caller_number
+                and not CallerID.search_count([('number', '=', caller_number)], limit=1)
+                and self.env['connect.freeswitch.exten'].sudo()._find_by_dialed_number(
+                    caller_number)):
+            # Campaigns draw from every Dograh phone number, including the
+            # agent extensions, which a trunk cannot present as caller ID.
+            caller_number = ''
         if caller_number and not re.fullmatch(r'\+?[0-9*#]{1,20}',
                                               caller_number):
             return {'error': 'invalid from_number'}, 400
         if not caller_number:
-            default_cid = self.env[
-                'connect.freeswitch.outgoing_callerid'].sudo().search(
-                    [('is_default', '=', True)], limit=1)
+            default_cid = CallerID.search([('is_default', '=', True)], limit=1)
             caller_number = default_cid.number or '' if default_cid else ''
 
-        Route = self.env['connect.freeswitch.outgoing_route'].sudo()
-        dial_string = None
-        for route in Route.search([('active', '=', True)]):
-            if re.match(route.pattern, to_number):
-                dial_string = Route._build_bridge_data(
-                    route.gateway.name, to_number,
-                    strip=route.strip, prefix=route.prefix or '')
-                break
-        if not dial_string:
+        route = self.env['connect.freeswitch.outgoing_route'].sudo()._matching_route(to_number)
+        if not route:
             return {'error': 'no outgoing route for {}'.format(
                 to_number)}, 404
+        dial_string = route._build_bridge_data(
+            route.gateway.name, to_number,
+            strip=route.strip, prefix=route.prefix or '')
 
         call_uuid = str(uuid.uuid4())
         variables = [
@@ -130,19 +132,24 @@ class Settings(models.Model):
             # Never disclose a name on the PSTN leg (ADR-139).
             "origination_caller_id_name=''",
             'odoo_call_direction=outgoing',
+            # The answered leg moves to dograh_outbound, which replaces the
+            # destination in its CDR. Keep the dialed number for the call log.
+            'odoo_destination_number={}'.format(to_number),
             "absolute_codec_string='PCMU,PCMA'",
             'dograh_ws_url={}'.format(websocket_url),
         ]
         if caller_number:
-            variables.append(
-                'origination_caller_id_number={}'.format(caller_number))
+            variables += [
+                'origination_caller_id_number={}'.format(caller_number),
+                'odoo_caller_id_number={}'.format(caller_number),
+            ]
         if run_id:
             variables.append('odoo_dograh_run_id={}'.format(run_id))
         if media_watchdog is True:
             variables.append('dograh_media_watchdog=true')
         cmd = '{{{}}}{} dograh_outbound XML default'.format(
             ','.join(variables), dial_string)
-        logger.info('Dograh originate: %s', cmd)
+        logger.info('Dograh originate %s for run %s', call_uuid, run_id)
         result = self.sudo().freeswitch_api('originate', cmd)
         if result is False:
             return {'error': 'freeswitch unreachable'}, 502
