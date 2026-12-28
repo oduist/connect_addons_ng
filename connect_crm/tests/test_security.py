@@ -70,3 +70,52 @@ class TestWebhookAccess(ConnectCrmTestCommon):
         self.assertNotIn('create_lead_button', views.get_view(view_id, 'form')['arch'])
         agent.group_ids += self.env.ref('sales_team.group_sale_salesman')
         self.assertIn('create_lead_button', views.get_view(view_id, 'form')['arch'])
+
+    def test_unreadable_lead_cannot_be_linked(self):
+        agent = new_test_user(
+            self.env, login='crm_link_agent', groups='base.group_user,connect.group_user')
+        lead = self.Lead.create({'name': 'Private'})
+        call = self._create_call(answered_user=agent.id)
+        calls = self.Call.with_user(agent)
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            calls.browse(call.id).lead = lead.id
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            calls.create({'answered_user': agent.id, 'lead': lead.id})
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            calls.with_context(default_lead=lead.id).create({'answered_user': agent.id})
+        call.invalidate_recordset()
+        self.assertFalse(call.lead)
+
+    def test_salesperson_links_only_readable_leads(self):
+        agent = new_test_user(
+            self.env, login='crm_sales_agent',
+            groups='base.group_user,connect.group_user,sales_team.group_sale_salesman')
+        own = self.Lead.create({'name': 'Own', 'user_id': agent.id})
+        other = self.Lead.create({'name': 'Other', 'user_id': self.salesperson.id})
+        call = self._create_call(answered_user=agent.id).with_user(agent)
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            call.lead = other.id
+        call.lead = own.id
+        self.assertEqual(call.lead, own)
+        call = self._create_call(answered_user=agent.id, caller='+380672939393').with_user(agent)
+        context = call.create_lead_button()['context']
+        lead = self.Lead.with_user(agent).with_context(**context).create({'name': 'From the button'})
+        self.assertEqual(call.lead, lead)
+
+    def test_lead_is_unlinked_without_access_to_it(self):
+        agent = new_test_user(
+            self.env, login='crm_unlink_agent', groups='base.group_user,connect.group_user')
+        lead = self.Lead.create({'name': 'Private'})
+        call = self._create_call(answered_user=agent.id, lead=lead.id)
+        # Run the pending tracking of the fixtures. It would cache the lead.
+        self.env.cr.flush()
+        self.env.invalidate_all()
+        # The fixture call disables tracking, so take the call without its context.
+        self.Call.with_user(agent).browse(call.id).unlink_crm_lead()
+        self.env.cr.flush()
+        self.assertFalse(call.lead)
+        # Odoo 20 keeps the tracked values in the message body.
+        tracking = self.env['mail.message'].sudo().search([
+            ('model', '=', 'connect.call'), ('res_id', '=', call.id), ('message_type', '=', 'tracking')])
+        self.assertEqual(len(tracking), 1)
+        self.assertIn('Private', tracking.body)
