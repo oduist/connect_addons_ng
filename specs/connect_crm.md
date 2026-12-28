@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect CRM
 - **Technical:** `connect_crm`
-- **Version:** 20.0.1.0.10
+- **Version:** 20.0.1.0.11
 - **Depends:** `connect`, `crm`, `utm`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -111,12 +111,12 @@ first filled `mobile`.
 
 | Method | Description |
 |--------|-------------|
-| `create_record_from_message()` | `@api.model`: create a lead from an inbound message if no existing lead matches the number. Short codes and names that calls skip are matched exactly against `phone`/`mobile` |
+| `create_record_from_message()` | `@api.model`: create a lead from an inbound message if no existing lead matches the number. Short codes and names that calls skip are matched exactly against `phone`/`mobile`. The new lead has no salesperson unless the default values set one, and belongs to the current company |
 | `_get_phone_normalized()` | Compute: normalize phone/mobile using partner phone normalization |
 | `_get_connect_calls_count()` | Group visible calls by linked record for this user |
-| `get_lead_by_number()` | Search open leads by phone/mobile (E.164 in the company country, then as received, then +prefix, then stripped). Skips extensions and labels of withheld callers |
+| `get_lead_by_number()` | Search open leads by phone/mobile (E.164 in the company country, then as received, then +prefix, then stripped). Skips extensions and withheld callers, including the numbers Twilio sends for them |
 | `_prepare_customer_values()` | Override: copy `mobile` to a contact created from the lead |
-| `_merge_dependences()` | Override: move calls to the surviving lead, except routed calls of another company |
+| `_merge_dependences()` | Override: move calls to the surviving lead, except routed calls of another company, and move message links |
 | `_search_lead_by_number()` | Private: search active leads in open (non-won) stages by `phone_normalized`/`mobile_normalized`, or by the given fields |
 | `create()` | Override: set `source_id` from context `connect_call_id` if provided, and back-link the new lead onto that call |
 
