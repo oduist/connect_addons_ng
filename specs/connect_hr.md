@@ -100,7 +100,8 @@ groups Odoo would refuse every employee read by a user without HR access.
 |--------|-------------|
 | `_get_connect_calls_count()` | Group visible calls by linked record for this user |
 | `_get_phone_normalized()` | Compute from `work_phone`, `mobile_phone` and the company's country: normalizes both fields via `_connect_normalize_phone()` |
-- **Version:** 16.0.1.0.7
+| `_connect_normalize_phone(number, country)` | E.164 in the given country, or `+<digits>` if the number cannot be converted. An unconverted national number keeps its leading zero |
+| `check_field_access_rights()` | Override: `connect_calls` and `connect_calls_count` need `connect.group_user` in addition to HR access |
 | `_search_employee_by_number()` | Private: searches `phone_normalized`/`mobile_normalized` (OR), most recent match wins (`order='id desc'`), logs the match via `connect.debug` |
 | `get_employee_by_number(number, country=None)` | Public lookup: skips names and numbers of up to `MAX_EXTEN_LEN` digits, then tries the number normalized in the company's country and, for a number without a single leading zero, `+<digits>` |
 
