@@ -37,6 +37,18 @@ if TYPE_CHECKING:
     from fastapi import WebSocket
 
 
+async def report_status(workflow_run_id: int, call_id: str, status: str) -> None:
+    """Record the end of a call as the status callbacks of other providers do."""
+    from api.services.telephony.status_processor import (
+        StatusCallbackRequest,
+        _process_status_update,
+    )
+
+    await _process_status_update(
+        workflow_run_id, StatusCallbackRequest(call_id=call_id, status=status)
+    )
+
+
 class FreeswitchProvider(TelephonyProvider):
     """FreeSWITCH (Oduist Connect / Odoo) implementation of TelephonyProvider."""
 
@@ -206,9 +218,6 @@ class FreeswitchProvider(TelephonyProvider):
         import inspect
 
         from api.db import db_client
-        from api.services.campaign.campaign_call_dispatcher import (
-            campaign_call_dispatcher,
-        )
         from api.services.pipecat.run_pipeline import run_pipeline_telephony
 
         scope_kwarg = (
@@ -218,9 +227,14 @@ class FreeswitchProvider(TelephonyProvider):
             else "user_id"
         )
 
-        call_uuid = await resolve_call_uuid(
-            db_client.get_workflow_run, workflow_run_id, {scope_kwarg: scope_id}
-        )
+        try:
+            call_uuid = await resolve_call_uuid(
+                db_client.get_workflow_run, workflow_run_id, {scope_kwarg: scope_id}
+            )
+        except ValueError:
+            # Without a channel the media timeout ends the call.
+            await report_status(workflow_run_id, "", "failed")
+            raise
 
         logger.info(
             f"[FreeSWITCH] Starting pipeline for workflow_run {workflow_run_id}, "
@@ -233,9 +247,11 @@ class FreeswitchProvider(TelephonyProvider):
             "odoo_url": self.odoo_url,
             "service_token": self.service_token,
         }
+        status = "failed"
         try:
             if not await control.connected(context):
                 raise RuntimeError("Could not acknowledge FreeSWITCH media connection")
+            status = "completed"
             await run_pipeline_telephony(
                 websocket,
                 provider_name=self.PROVIDER_NAME,
@@ -248,9 +264,9 @@ class FreeswitchProvider(TelephonyProvider):
         finally:
             # The serializer may never see EndFrame on a dropped WebSocket.
             await control.execute_hangup(context)
-            # Other providers do this on a status callback, which Odoo does not
-            # send. A campaign would wait 20 minutes for the slot and caller ID.
-            await campaign_call_dispatcher.release_call_slot(workflow_run_id)
+            # Odoo sends no status callback. Without one a campaign would wait 20
+            # minutes for the slot and caller ID, and count only failed calls.
+            await report_status(workflow_run_id, call_uuid, status)
 
     # ======== INBOUND CALL METHODS ========
 
