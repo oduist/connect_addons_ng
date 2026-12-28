@@ -1,3 +1,5 @@
+from unittest.mock import MagicMock
+
 from odoo.tests import tagged
 from odoo.exceptions import ValidationError
 
@@ -77,3 +79,58 @@ class TestLivekitAgent(LivekitTestCommon):
         messages = self.partner.message_ids.filtered(
             lambda m: 'invoice' in (m.body or ''))
         self.assertTrue(messages)
+
+    def test_tools_fall_back_to_the_live_caller(self):
+        agent = self._create_agent()
+        self.env['connect.channel'].create({
+            'sid': 'SIP_live', 'technical_direction': 'inbound',
+            'caller': self.partner.phone, 'called': '+15550000001'})
+        self.assertEqual(agent._live_phone('SIP_live'), self.partner.phone)
+        result = agent._execute_tool('lookup_contact', {'phone': ''}, 'SIP_live')
+        self.assertEqual(result['partner_id'], self.partner.id)
+        self.env['connect.channel'].create({
+            'sid': 'SIP_hidden', 'technical_direction': 'inbound',
+            'caller': 'anonymous', 'called': '+15550000001'})
+        self.assertEqual(agent._live_phone('SIP_hidden'), '')
+
+    def test_wizard_accepts_formatted_number(self):
+        trunk = self._create_trunk(outbound_trunk_sid='ST_out')
+        callerid = self.env['connect.livekit.outgoing_callerid'].create({
+            'friendly_name': 'Main', 'number': '+15550000001',
+            'trunk': trunk.id})
+        wizard = self.env['connect.livekit.ai_call_wizard'].create({
+            'agent': self._create_agent().id, 'caller_id': callerid.id,
+            'to_number': '+1 (555) 999.88-77'})
+        with self.mock_api(
+                return_value=MagicMock(sip_call_id='CALL_ai')) as api:
+            wizard.action_call()
+            self.assertEqual(api.call_args.args[1].sip_call_to, '+15559998877')
+            wizard.to_number = 'sales'
+            api.reset_mock()
+            with self.assertRaises(ValidationError):
+                wizard.action_call()
+        api.assert_not_called()
+
+    def test_failed_ai_dial_closes_the_room(self):
+        trunk = self._create_trunk(outbound_trunk_sid='ST_out')
+        callerid = self.env['connect.livekit.outgoing_callerid'].create({
+            'friendly_name': 'Main', 'number': '+15550000001',
+            'trunk': trunk.id})
+        wizard = self.env['connect.livekit.ai_call_wizard'].create({
+            'agent': self._create_agent().id, 'caller_id': callerid.id,
+            'to_number': '+15559998877'})
+        rooms = []
+
+        def _api(path, request):
+            if path == 'room.create_room':
+                rooms.append(request.name)
+            if path == 'sip.create_sip_participant':
+                raise ValidationError('refused')
+            return MagicMock()
+
+        with self.mock_api(side_effect=_api):
+            with self.assertRaises(ValidationError):
+                wizard.action_call()
+        undone = self.run_livekit_rollback()
+        self.assertEqual([(path, request.room) for path, request in undone],
+                         [('room.delete_room', rooms[0])])

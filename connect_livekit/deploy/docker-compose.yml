@@ -40,6 +40,15 @@ services:
       - redis
       - livekit
 
+  # The egress container runs as an unprivileged user while a new named
+  # volume belongs to root, so recordings could not be written to /out.
+  egress-init:
+    image: redis:7-alpine
+    restart: "no"
+    entrypoint: ["chmod", "0777", "/out"]
+    volumes:
+      - egress-out:/out
+
   egress:
     image: livekit/egress:v1.13.0
     restart: unless-stopped
@@ -52,8 +61,12 @@ services:
     cap_add:
       - SYS_ADMIN
     depends_on:
-      - redis
-      - livekit
+      redis:
+        condition: service_started
+      livekit:
+        condition: service_started
+      egress-init:
+        condition: service_completed_successfully
 
   # Voice-AI agent worker (Level 3). The image is built from
   # deploy/agent/ and published as oduist/livekit-agent (multi-arch);

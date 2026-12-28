@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect LiveKit
 - **Technical:** `connect_livekit`
-- **Version:** 18.0.1.0.1
+- **Version:** 18.0.1.0.4
 - **Depends:** `connect`
 - **Python deps:** `livekit-api`
 - **Application:** False
@@ -70,7 +70,7 @@ the worker/uploader sidecar + `action_generate_livekit_agent_token()`),
 keys, no livekit_ prefix on purpose), `livekit_worker_last_seen`
 (readonly heartbeat marker written by the worker sidecar).
 
-Methods: `_livekit_api_call("<service>.<method>", request)` — sync wrapper
+Methods: `_livekit_api_call("<service>.<method>", *args)` — sync wrapper
 running one asyncio loop per call around `livekit.api.LiveKitAPI`
 (threaded workers only); `_livekit_create_token(identity, ...)` — sync JWT
 mint; `livekit_sync()` — connectivity check + push of trunk/number/
@@ -84,6 +84,11 @@ payload directly in the originating tab. The tab closes a late room after
 cancellation and tears down the carrier leg if joining fails. LiveKit
 requires an enabled phone, a Connect user and a configured WS URL before
 dialing. Other providers still handle their own originate requests.
+`_livekit_push_sip()` updates a trunk or rule in place, recreates it only
+when LiveKit no longer has it, and deletes a newly created one if the
+transaction rolls back. Click-to-call and the AI call wizard delete their
+room on rollback, which ends the carrier leg. Emptying a masked field
+removes the secret.
 
 ### user.py — `connect.user` (inherit)
 
@@ -127,8 +132,11 @@ Inbound: `inbound_trunk_sid` (readonly), `inbound_addresses`,
 `outbound_trunk_sid` (readonly), `outbound_address`, `outbound_transport`,
 `outbound_auth_username/password`. `sync()` + auto-push on write
 (`livekit_auto_sync`, `skip_livekit_sync` context guard).
-Replacing an inbound trunk refreshes all its DID rules with the new
-trunk SID, including the remaining rules on a trunk a DID moved away from.
+Trunks are updated in place. An inbound trunk is pushed only while it has a
+DID, because LiveKit accepts just one trunk without numbers. If a trunk is
+recreated, all its DID rules are pushed with the new SID, including the rules
+left on a trunk a DID moved away from. With `livekit_auto_sync` off, a server
+that cannot be reached does not block deleting trunks and numbers.
 Removing the last caller ID or the carrier address clears the outbound
 trunk remotely and locally.
 
@@ -143,7 +151,10 @@ agent_name='connect-livekit-agent', metadata={'agent_id': id})]`;
 room → Direct rule to `room.room_name`.
 The nested `CreateSIPDispatchRuleRequest.dispatch_rule` stores the
 dialed DID in `SIPDispatchRuleInfo.numbers`. The caller filter
-`inbound_numbers` remains empty.
+`inbound_numbers` remains empty. LiveKit creates a destination room on the
+first join. When it empties, a room with a DID returns to `draft` and its
+guest link stays valid. Other rooms become `finished`. A number whose
+destination was deleted loses its dispatch rule at the next push.
 
 ### outgoing_callerid.py — `connect.livekit.outgoing_callerid`
 
@@ -166,11 +177,15 @@ upsert_helpdesk_ticket (Telnyx AI adaptation).
 webhook base + AI keys). `action_call_with_agent()` opens the outbound
 wizard.
 
-The CRM and Helpdesk tools require the respective Connect bridge lookup
+Without a phone argument, tools use the live caller's number unless it is
+hidden. The CRM and Helpdesk tools require the respective Connect bridge lookup
 methods. Realtime prompts use `generate_reply` and pipeline prompts use
 `say`. The worker starts audio Egress when `record_calls` is enabled,
 closes the room at the time limit, and reports elapsed session seconds
 and a short extract of the caller's first message and last agent reply.
+On `ai-out-` rooms the worker waits for `sip.callStatus=active` before
+speaking. It also closes the room when the agent cannot start or the
+session ends.
 
 ### call.py / channel.py / recording.py — ledger (inherit)
 
@@ -187,6 +202,12 @@ Inbound SIP callers ring the destination until its browser joins as the
 answering leg. An abandoned ring is `no-answer`. Browser legs retain the
 outbound number for redial. Terminal participant events are final for
 that SID, preventing duplicate chatter and late joins reopening a call.
+An outbound SIP leg that ends with a LiveKit failure reason is recorded as
+`no-answer`, `busy` or `failed`. SIP legs in `meet-` rooms are incoming.
+Recorder participants, and the agent in `ai-out-` rooms, get no channel.
+Webhooks and recording uploads of one room are serialized with an advisory
+lock, which dialing also holds until its transaction commits. A
+`room_finished` event of an earlier LiveKit session is ignored.
 The uploader retries files still growing at its polling limit and
 records successful deliveries only for HTTP 2xx responses.
 
@@ -215,7 +236,12 @@ Vendored pinned `livekit-client` UMD build in `static/lib/` (sources in
 `static/src/`). Web phone: Twilio
 main.js layout (service + systray + main_components gated by
 `get_livekit_phone_config`), bus channel `connect_livekit.call`
-(`join`/`ring` actions), lazy SDK load, fresh token per join. Meet page:
+(`join`/`ring` actions), lazy SDK load, fresh token per join.
+The phone shows an outbound call as answered on `sip.callStatus=active`,
+because the SIP leg publishes audio before dialing. A Web Lock lets one tab
+join a click-to-call room; a `BroadcastChannel` stops ringing in the other
+tabs of the same browser. A new click-to-call ends the current call. A lost
+connection or a closed tab ends the room, a full reconnect does not. Meet page:
 standalone asset bundle, name entry → join → participant tiles,
 mute/camera/leave controls.
 
@@ -225,7 +251,8 @@ mute/camera/leave controls.
 `livekit/sip`, `livekit/egress` (shared egress-out volume),
 `oduist/livekit-agent` (`run` + `upload-recordings` commands); TLS is
 provided by the customer's existing reverse proxy, not by the stack.
-`livekit.yaml` carries the webhook URL of the paired Odoo
+`egress-init` makes the shared volume writable for the unprivileged Egress
+user. `livekit.yaml` carries the webhook URL of the paired Odoo
 (one stack = one Odoo). Sidecar image versioning: rebuilt only when a
 release changes `deploy/agent/`; tag = short manifest version;
 multi-arch amd64+arm64.
