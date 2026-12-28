@@ -37,3 +37,9 @@ test("templates reach component members through this", () => {
         }
     }
 })
+
+test('the navbar phone icon uses the color of the other navbar entries', () => {
+    const style = readFileSync(new URL('../static/src/components/phone/tray/tray.scss', import.meta.url), 'utf8')
+    assert.match(style, /color: var\(--NavBar-entry-color, #\{\$o-navbar-entry-color\}\)/)
+    assert.doesNotMatch(style, /color: inherit/)
+})
