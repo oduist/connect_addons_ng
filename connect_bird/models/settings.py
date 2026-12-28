@@ -5,10 +5,13 @@ from urllib.parse import urljoin
 
 import httpx
 
-from odoo import fields, models, api, release
+from odoo import fields, models, api
 from odoo.exceptions import AccessError, ValidationError
 
+from odoo.addons.connect.models.res_partner import format_number
 from odoo.addons.connect.models.settings import debug, get_system_param
+
+from .user import bird_e164
 
 
 logger = logging.getLogger(__name__)
@@ -25,11 +28,9 @@ BIRD_PROTECTED_FIELDS = [
     'display_bird_webhook_signing_key',
 ]
 
-# Events requested when registering the webhook endpoint. The SMS event
-# names are published (SDK/webhooks guide); the inbound/voice/whatsapp
-# names are asserted from the platform's naming convention and verified
-# against the live API — _register_webhook_endpoint() falls back to the
-# known-safe subset when the full list is rejected.
+# Events requested when registering the webhook endpoint, from the published
+# catalog (bird.com/docs/guides/webhooks). One unknown name makes Bird refuse
+# the whole list, and _register_webhook_endpoint() then falls back to SMS.
 BIRD_WEBHOOK_EVENTS_SAFE = [
     'sms.accepted',
     'sms.sent',
@@ -38,17 +39,23 @@ BIRD_WEBHOOK_EVENTS_SAFE = [
     'sms.failed',
     'sms.rejected',
     'sms.expired',
+    'sms.received',
 ]
 BIRD_WEBHOOK_EVENTS = BIRD_WEBHOOK_EVENTS_SAFE + [
-    'sms.received',
     'whatsapp.received',
+    'whatsapp.accepted',
     'whatsapp.sent',
     'whatsapp.delivered',
+    'whatsapp.read',
     'whatsapp.failed',
-    'voice.call.created',
-    'voice.call.updated',
-    'voice.call.completed',
+    'whatsapp.rejected',
+    'voice_call.initiated',
+    'voice_call.answered',
+    'voice_call.ended',
 ]
+
+# How long Bird rings the destination once the agent has answered (1-120).
+BIRD_DESTINATION_RING_TIMEOUT = 60
 
 
 def strip_number(number):
@@ -91,8 +98,7 @@ class Settings(models.Model):
         prefix (bk_{region}_...); ir.config_parameter connect.bird_api_url
         overrides the whole base for debugging.
         """
-        override = get_system_param(self.env, 
-            'connect.bird_api_url')
+        override = get_system_param(self.env, 'connect.bird_api_url')
         if override:
             return override.rstrip('/')
         access_key = self.sudo().get_param('bird_access_key') or ''
@@ -247,6 +253,23 @@ class Settings(models.Model):
         existing = self.env['connect.bird.webhook'].search(
             [('url', '=', url)], limit=1)
         if existing and self.sudo().get_param('bird_webhook_signing_key'):
+            subscribed = [name.strip() for name in (existing.events or '').split(',')
+                          if name.strip()]
+            missing = [name for name in BIRD_WEBHOOK_EVENTS if name not in subscribed]
+            if existing.sid and missing:
+                # Registered by an earlier version or with the SMS fallback.
+                res = self._bird_request(
+                    'PATCH', '/webhooks/{}'.format(existing.sid),
+                    {'events': subscribed + missing})
+                existing.write({
+                    'status': res.get('status') or existing.status,
+                    'events': ', '.join(res.get('events') or subscribed + missing),
+                })
+                self.connect_notify(
+                    'Bird webhook endpoint updated. New events: {}.'.format(
+                        ', '.join(missing)),
+                    title='Webhooks Setup')
+                return
             self.connect_notify(
                 'Bird webhook endpoint already registered for this URL.',
                 title='Webhooks Setup')
@@ -268,30 +291,84 @@ class Settings(models.Model):
             existing.write(values)
         else:
             self.env['connect.bird.webhook'].create(values)
+        events = res.get('events') or []
+        problems = []
+        if not secret:
+            problems.append(
+                'Bird returned no signing secret. Rotate it in Bird and paste '
+                'it into the Webhook Signing Key field, or all events will be '
+                'rejected.')
+        missing = [name for name in BIRD_WEBHOOK_EVENTS if name not in events]
+        if events and missing:
+            problems.append(
+                'Bird did not accept these events: {}. Check the access key '
+                'and run the setup again to add them.'.format(
+                    ', '.join(missing)))
         self.connect_notify(
-            'Bird webhook endpoint registered ({} events).'.format(
-                len(res.get('events') or [])),
-            title='Webhooks Setup')
+            ' '.join(['Bird webhook endpoint registered ({} events).'.format(
+                len(events))] + problems),
+            title='Webhooks Setup', sticky=bool(problems),
+            warning=bool(problems))
 
     @api.model
     def _build_bird_originate_payload(self, agent_number, from_number,
-                                      destination, record, notification_url):
+                                      destination):
         """Two-leg callback originate: dial the agent first, then connect
-        to the destination. Isolated in one builder because the voice API
-        request shape is confirmed against the live platform
-        (POST /v1/voice/calls is present but not yet publicly documented).
+        to the destination with an inline voice sequence
+        (bird.com/docs/guides/voice/create-calls). Bird reports the call to
+        the registered webhook endpoint.
         """
-        payload = {
+        return {
             'to': agent_number,
             'from': from_number,
-            'connect_to': destination,
-            'ring_timeout': int(self.sudo().get_param('bird_ring_timeout') or 30),
-            'max_duration': int(self.sudo().get_param('call_duration_limit')),
-            'record': bool(record),
+            'ringing_timeout_seconds': int(
+                self.sudo().get_param('bird_ring_timeout') or 30),
+            'sequence': {
+                'entry_node_id': 'start',
+                'trigger_data': {},
+                'definition': {
+                    'schema_version': 1,
+                    'expression_environment': 'bird.cel.v1',
+                    'nodes': [{
+                        'id': 'start',
+                        'type': 'trigger.start_call',
+                        'type_version': 1,
+                        'config': {},
+                        'input': {},
+                        'connections': {
+                            'event': {'node_id': 'dial', 'port': 'input'}},
+                    }, {
+                        'id': 'dial',
+                        'type': 'voice.dial',
+                        'type_version': 3,
+                        'config': {},
+                        'input': {
+                            'type': 'pstn',
+                            'pstn': {'dest': destination, 'orig': from_number},
+                            'timeout_seconds': BIRD_DESTINATION_RING_TIMEOUT,
+                        },
+                        'connections': {},
+                    }],
+                },
+            },
         }
-        if notification_url:
-            payload['notification_url'] = notification_url
-        return payload
+
+    @api.model
+    def _bird_dial_number(self, number, partner):
+        """E.164 for a dialed phone number. A national number needs the
+        country of the contact or of the company."""
+        number = re.sub(r'[\s().\-/]', '', number)
+        if number.startswith('00'):
+            number = '+' + number[2:]
+        number = format_number(self, number, partner._get_country())
+        if number.startswith('0'):
+            raise ValidationError(
+                'Add the country code to the phone number, or set the '
+                'country of the contact or of your company.')
+        number = bird_e164(number)
+        if not number:
+            raise ValidationError('Enter a phone number to call.')
+        return number
 
     @api.model
     def originate_call(self, number, res_model=None, res_id=None, user=None,
@@ -302,9 +379,9 @@ class Settings(models.Model):
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user,
                 **kwargs)
-        number = strip_number(number)
-        if len(number) > MAX_EXTEN_LEN:
-            number = '+{}'.format(number)
+        dialed = strip_number(number) if isinstance(number, str) else ''
+        if not dialed:
+            raise ValidationError('Enter a phone number to call.')
         if not user:
             user = self.env.user
         connect_user = user.connect_user
@@ -323,22 +400,29 @@ class Settings(models.Model):
             partner_id = obj.partner_id.id
         elif obj and hasattr(obj, 'partner') and obj.partner:
             partner_id = obj.partner.id
-        api_url = self.sudo().get_param('api_url')
-        notification_url = urljoin(api_url, 'bird/webhook')
+        if len(dialed) > MAX_EXTEN_LEN:
+            number = self._bird_dial_number(
+                number, self.env['res.partner'].browse(partner_id or []))
+        else:
+            number = dialed
+        agent_phone = bird_e164(connect_user.bird_phone_number)
         payload = self._build_bird_originate_payload(
-            connect_user.bird_phone_number, from_number.number, number,
-            connect_user.record_calls, notification_url)
+            agent_phone, from_number.number, number)
         debug(self, 'Bird originate payload: {}'.format(payload))
         res = self._bird_request('POST', '/voice/calls', payload)
+        # Voice events identify the leg. The call identifier is shared by all
+        # legs and addresses the recordings.
+        sid = res.get('initial_leg_id') or res.get('id')
+        if not sid:
+            raise ValidationError('Bird did not return a call identifier.')
         # Pre-create the agent leg so the voice webhooks update it instead
         # of creating a technical_direction-less duplicate. The destination
-        # is stored at once: the bridged leg may arrive as a separate call
-        # object without a guaranteed parent linkage.
+        # is stored at once: the bridged leg arrives later with its own id.
         ch = self.env['connect.channel'].sudo().process_channel_event({
-            'sid': res.get('id'),
+            'sid': sid,
             'caller': from_number.number,
             'called': number,
-            'to': connect_user.bird_phone_number,
+            'to': agent_phone,
             'technical_direction': 'outbound-api',
             'status': 'initiated',
             'caller_pbx_user_id': connect_user.id,
@@ -347,29 +431,26 @@ class Settings(models.Model):
             ch.partner = partner_id
         self.env['connect.call'].sudo().process_call_event(ch)
         if ch.call:
-            ch.call.bird_call_id = ch.sid
+            ch.call.bird_call_id = res.get('id') or sid
 
-    def write(self, vals):
-        if self.env.context.get('skip_protected_fields'):
-            return super(Settings, self).write(vals)
-        res = super(Settings, self).write(vals)
+    @api.model
+    def _drop_masked_secrets(self, vals):
+        return {
+            name: value for name, value in super()._drop_masked_secrets(vals).items()
+            if not (name in BIRD_PROTECTED_FIELDS and value
+                    and not value.strip().strip('*'))
+        }
+
+    def _store_protected_fields(self, vals):
+        super()._store_protected_fields(vals)
         changed_fields = {}
         for field_name in BIRD_PROTECTED_FIELDS:
             if field_name in vals:
-                changed_fields.update(
-                    {
-                        field_name.replace('display_', ''): vals.get(field_name),
-                        field_name: '*' * len(vals[field_name] or '') or False,
-                    }
-                )
+                # A pasted key can carry a line break, which breaks the header.
+                value = (vals[field_name] or '').strip()
+                changed_fields[field_name.replace('display_', '', 1)] = value or False
+                changed_fields[field_name] = '*' * len(value) or False
         if changed_fields:
             self.with_context(
                 skip_protected_fields=True
             ).sudo().write(changed_fields)
-        if release.version_info[0] >= 20:
-            self.env.transaction.invalidate_ormcache()
-        elif release.version_info[0] >= 17:
-            self.env.registry.clear_cache()
-        else:
-            self.clear_caches()
-        return res

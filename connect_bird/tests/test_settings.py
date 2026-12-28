@@ -106,6 +106,61 @@ class TestBirdSettings(BirdTestCommon):
         self.assertFalse(self.settings.bird_access_key)
         self.assertFalse(self.settings.bird_webhook_signing_key)
 
+    def test_mask_does_not_replace_secret(self):
+        self.settings.write({'display_bird_access_key': ' secret-key-1\n'})
+        self.assertEqual(self.settings.bird_access_key, 'secret-key-1')
+        self.settings.write({'display_bird_access_key': '*' * 12})
+        self.assertEqual(self.settings.bird_access_key, 'secret-key-1')
+        self.assertEqual(self.settings.display_bird_access_key, '*' * 12)
+
+    def test_sync_keeps_number_used_for_routing(self):
+        routed = self._make_number('+15559004', is_default=True)
+        gone = self._make_number('+15559005')
+        config = self.env['connect.bird.message_configuration'].create(
+            {'number': routed.id})
+        mock = BirdApiMock({('GET', '/numbers'): {'data': [
+            {'number': '+15559006', 'status': 'active'}]},
+            ('GET', '/whatsapp/numbers'): {'data': []}})
+        with patch_bird_request(mock):
+            self.assertTrue(self.env['connect.bird.number'].sync())
+        self.assertFalse(gone.exists())
+        self.assertEqual(config.number, routed)
+        self.assertEqual(routed.status, 'removed')
+        self.assertFalse(routed.is_default)
+
+    def test_sync_adds_whatsapp_senders(self):
+        Number = self.env['connect.bird.number']
+        responses = {
+            ('GET', '/numbers'): {'data': [
+                {'id': 'num_1', 'number': '+15559101', 'status': 'active',
+                 'capabilities': ['sms', 'voice']}]},
+            ('GET', '/whatsapp/numbers'): {'data': [
+                {'id': 'wan_1', 'number_id': 'num_1', 'phone_number': '+15559101',
+                 'scope': 'workspace', 'status': 'connected', 'name': 'Shop'},
+                {'id': 'wan_2', 'phone_number': '+15559102',
+                 'scope': 'workspace', 'status': 'connected', 'name': 'Support'},
+                {'id': 'wan_3', 'phone_number': '+15559103', 'scope': 'system',
+                 'status': 'connected', 'name': 'Bird'},
+                {'id': 'wan_4', 'phone_number': None, 'scope': 'workspace',
+                 'status': 'preparing', 'name': 'New'},
+            ]},
+        }
+        with patch_bird_request(BirdApiMock(responses)):
+            self.assertTrue(Number.sync())
+        rented, connected = [
+            Number.search([('number', '=', number)])
+            for number in ('+15559101', '+15559102')]
+        self.assertEqual(rented.capabilities, 'sms, voice, whatsapp')
+        self.assertTrue(connected.has_capability('whatsapp'))
+        self.assertFalse(connected.has_capability('voice'))
+        self.assertFalse(Number.search([('number', '=', '+15559103')]))
+        # Without access to the WhatsApp list the senders are kept.
+        responses[('GET', '/whatsapp/numbers')] = False
+        with patch_bird_request(BirdApiMock(responses)):
+            self.assertFalse(Number.sync())
+        self.assertTrue(connected.exists())
+        self.assertTrue(rented.has_capability('whatsapp'))
+
     def test_partial_number_sync_does_not_remove_senders(self):
         keep = self._make_number('+15559876', is_default=True)
         user = self._create_connect_user('bird_partial', bird_message_number=keep.id)

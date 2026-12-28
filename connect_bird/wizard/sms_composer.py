@@ -32,7 +32,8 @@ class SendSMS(models.TransientModel):
             return parent() if parent else []
         if not self.env.su and not self.env.user.has_group('connect.group_user'):
             return []
-        numbers = self.env['connect.bird.number'].search([])
+        numbers = self.env['connect.bird.number'].search(
+            [('status', '!=', 'removed')])
         return [(number, number) for number in dict.fromkeys(
             row.number for row in numbers if row.number and row.has_capability('sms'))]
 
