@@ -102,12 +102,13 @@ class DograhAgent(models.Model):
         settings = self.env['connect.settings'].sudo()
         run = self.active and self._dograh_start_inbound_run(params, number)
         if not run:
-            # Fail with a busy signal so the caller is not left hanging.
+            # Fail with a busy signal so the caller is not left hanging. Verto ignores
+            # "respond", and the call would end and be logged as a normal one.
             return (
                 '<extension name="dograh_agent_{agent_id}_error">'
                 '<condition field="destination_number" '
                 'expression="^{number}$">'
-                '<action application="respond" data="486"/>'
+                '<action application="hangup" data="USER_BUSY"/>'
                 '</condition></extension>').format(
                     agent_id=self.id, number=escape(re.escape(number), {'"': '&quot;'}))
         recording_url = segment_url = ''
