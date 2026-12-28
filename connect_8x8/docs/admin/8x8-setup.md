@@ -47,8 +47,9 @@ Navigate to **Connect > 8x8 > Configuration > Settings**.
 
 The *Development* tab (debug mode) shows the webhook token, lets you rotate it
 and override the regional API hosts. The SMS host is regional:
-`sms.8x8.com` (Asia Pacific, default), `sms.8x8.uk` (Europe),
-`sms.us.8x8.com` (North America), `sms.8x8.id` (Indonesia).
+`https://sms.8x8.com` (Asia Pacific, default), `https://sms.8x8.uk` (Europe),
+`https://sms.us.8x8.com` (North America), `https://sms.8x8.id` (Indonesia).
+Enter it with `https://`.
 
 ## Webhooks
 
