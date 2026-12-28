@@ -536,7 +536,20 @@ class User(models.Model):
             voice=self.voice or 'Woman',
         )
 
+    def _voicetel_own_voicemail_call(self, call):
+        """Without a dialed device no leg names the owner of the mailbox.
+
+        The record rules show a call, and its voicemail, to its called users.
+        """
+        self.ensure_one()
+        if call and self.user and self.user not in call.called_users:
+            call.write({
+                'called_users': [(4, self.user.id)],
+                'called_pbx_users': [(4, self.id)],
+            })
+
     def voicetel_render_voicemail(self, response, request, params):
+        self._voicetel_own_voicemail_call(self._voicetel_request_call(request))
         voicemail_record_status_url = self.env[
             'connect.settings'].sudo().voicetel_webhook_url(
                 'voicetel/webhook/vm_recordingstatus')
@@ -766,6 +779,8 @@ class User(models.Model):
             done.create([
                 {'call': call.id, 'callflow': flow.id} for flow in missing
             ])
+            if 'voicemail' in missing.mapped('callflow_type'):
+                self._voicetel_own_voicemail_call(call)
 
     def _voicetel_is_call_action_final(self, request):
         """Whether the callflow walk must stop at this <Dial> action callback.

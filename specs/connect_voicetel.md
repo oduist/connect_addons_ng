@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect VoiceTel
 - **Technical:** `connect_voicetel`
-- **Version:** 19.0.1.0.9
+- **Version:** 19.0.1.0.10
 - **Depends:** `connect`
 - **Python deps:** `voiceml` (the VoiceTel VoiceML SDK, PyPI `voiceml`)
 - **Application:** False
@@ -74,7 +74,8 @@ credentials for the configured host only), `get_voicetel_client()` (returns a
 `originate_call()` (dispatcher override for key `voicetel`: creates the call
 to `sip:<username>@<domain>` with inline `Twiml=`; records the initial
 agent leg locally and requests only answered and completed callbacks for
-that leg to avoid racing an initiated callback), `get_voicetel_balance()`.
+that leg to avoid racing an initiated callback; a refused call shows the
+reason), `get_voicetel_balance()`.
 
 The SDK transport is used as-is (requires `voiceml >= 0.9.4` for
 `status_callback` on number update and caller-ID validation).
@@ -104,7 +105,8 @@ deletes it when `voicetel_sip_enabled`/`voicetel_password` change;
 
 Dialplan: `voicetel_render(request, params)` (stateful callflow walk, same
 algorithm as Twilio), `voicetel_render_sip()` (one `<Dial><Sip>` on the
-tenant domain), `voicetel_render_voicemail()`,
+tenant domain), `voicetel_render_voicemail()` (adds the mailbox owner to the
+called users, so that a user without a SIP phone can open the call),
 `voicetel_get_greeting_message()`, `voicetel_get_voicemail_prompt()`,
 `voicetel_on_call_action(record_id, request)`,
 `_voicetel_get_dial_action_url()`, `_voicetel_is_call_action_final()`,
