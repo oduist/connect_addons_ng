@@ -154,6 +154,20 @@ class TestLedgerEvents(VoiceTelTestCommon):
             self.settings.originate_call(number, user=agent.user)
         self.assertIn('Welcome', create.call_args.args[0].twiml)
 
+    def test_click_to_call_keeps_the_dialed_extension(self):
+        agent = self._softphone_user()
+        app = self.env['connect.voicetel.voiceml'].with_context(no_voicetel_create=True)
+        for number in ('0719', '71900'):
+            target = app.create({
+                'name': number, 'voiceml': '<Response><Say>To %s</Say></Response>' % number})
+            self.env['connect.voicetel.exten'].create({
+                'number': number, 'model': target._name, 'res_id': target.id})
+            with self._client() as client:
+                create = client.return_value.calls.create
+                create.return_value.sid = 'CA' + number
+                self.settings.originate_call(number, user=agent.user)
+            self.assertIn('To ' + number, create.call_args.args[0].twiml)
+
     def test_absent_voicemail_is_ignored(self):
         channel = self._channel()
         self.env['connect.call'].on_voicetel_vm_recording_status({
@@ -231,6 +245,18 @@ class TestLedgerEvents(VoiceTelTestCommon):
             self.messages.with_user(self.user).send(
                 THEIRS, 'Hi', res_id=partner.id, res_model='res.partner', outgoing_callerid=OURS)
         client.return_value.messages.create.assert_not_called()
+
+    def test_only_connect_users_can_send(self):
+        self.env['connect.voicetel.outgoing_callerid'].create({
+            'friendly_name': 'Default', 'number': OURS,
+            'callerid_type': 'number', 'is_default': True})
+        for login, group in (('vtportal', 'base.group_portal'), ('vtstaff', 'base.group_user')):
+            user = new_test_user(self.env, login=login, groups=group)
+            with self._client() as client, patch.object(
+                    type(self.settings), '_get_message_provider', autospec=True,
+                    return_value='voicetel'), self.assertRaises(AccessError):
+                self.messages.with_user(user).send(THEIRS, 'Hi')
+            client.return_value.messages.create.assert_not_called()
 
     def test_chatter_error_keeps_the_receipt(self):
         partner = self.env['res.partner'].create({'name': 'Customer'})

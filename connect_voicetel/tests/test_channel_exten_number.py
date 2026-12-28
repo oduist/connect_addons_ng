@@ -37,6 +37,10 @@ class TestChannelExtenNumber(VoiceTelTestCommon):
         self.assertEqual(
             self._map('+' + self.number)['caller'], self.number)
 
+    def test_long_exten_loses_the_plus(self):
+        self.env['connect.voicetel.exten'].create({'number': '719004'})
+        self.assertEqual(self._map('+719004')['caller'], '719004')
+
     def test_plain_exten_is_untouched(self):
         self.assertEqual(self._map(self.number)['caller'], self.number)
 
