@@ -4,6 +4,7 @@ from unittest.mock import patch
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.addons.connect_bird.models.settings import (
     BIRD_WEBHOOK_EVENTS,
     BIRD_WEBHOOK_EVENTS_SAFE,
@@ -165,3 +166,27 @@ class TestBirdWebhookSetup(BirdTestCommon):
     def test_setup_warns_without_secret(self):
         mock = BirdApiMock(default={'id': 'we-3', 'events': BIRD_WEBHOOK_EVENTS})
         self.assertIn('no signing secret', self._notification(mock))
+
+    def test_setup_rotates_when_the_url_returns(self):
+        # The stored secret belongs to the endpoint registered in between.
+        Settings = self.env['connect.settings'].sudo()
+        Settings.set_param('bird_webhook_signing_key', False)
+        self.env['connect.bird.webhook'].search([]).unlink()
+        secrets = iter(['whsec_YQ==', 'whsec_Yg=='])
+        ids = iter(['we-a', 'we-b'])
+        mock = BirdApiMock({
+            ('POST', '/webhooks'): lambda payload, params: {
+                'id': next(ids), 'secret': next(secrets), 'status': 'active',
+                'events': payload['events']},
+            ('POST', '/webhooks/we-a/rotate-secret'): {'secret': 'whsec_Yw=='},
+            ('PATCH', '/webhooks/we-a'): lambda payload, params: payload,
+        })
+        with patch_bird_request(mock):
+            for host in ('odoo', 'other', 'odoo', 'odoo'):
+                set_system_param(
+                    self.env, 'connect.api_url', 'https://%s.example.com' % host)
+                self.settings.invalidate_recordset()
+                self.settings.setup_bird_webhooks()
+        self.assertEqual(len(mock.calls_to('POST', '/webhooks')), 2)
+        self.assertEqual(len(mock.calls_to('POST', '/webhooks/we-a/rotate-secret')), 1)
+        self.assertEqual(Settings.get_param('bird_webhook_signing_key'), 'whsec_Yw==')
