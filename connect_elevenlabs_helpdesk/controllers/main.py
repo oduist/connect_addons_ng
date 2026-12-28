@@ -5,6 +5,7 @@ from werkzeug.exceptions import BadRequest, NotFound
 
 from odoo import http
 from odoo.addons.connect_elevenlabs.controllers.main import ConnectElevenlabsController
+from odoo.tools import html2plaintext, plaintext2html
 
 
 class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
@@ -21,10 +22,28 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
         call = http.request.env['connect.call'].sudo()._elevenlabs_tool_call(dict(data, call_id=call_id))
         if not call:
             raise NotFound()
-        if ('partner_id' in data and data['partner_id'] != ''
-                and self._record_id(data['partner_id']) != call.partner.id):
-            raise NotFound()
+        if 'partner_id' in data and data['partner_id'] != '':
+            partner_id = self._record_id(data['partner_id'])
+            # Initiation can suggest a contact that is not on the call, such as
+            # the employee who dialed. It must not grant or block access.
+            if call.partner and partner_id != call.partner.id:
+                raise NotFound()
         return data, call
+
+    @staticmethod
+    def _text_value(data, key):
+        value = data.get(key)
+        if value is None:
+            return ''
+        if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+            raise BadRequest('Expected text for %s' % key)
+        return str(value).strip()
+
+    @staticmethod
+    def _caller_phone(call):
+        phone = call.called if call.direction == 'outgoing' else call.caller
+        # A withheld or display-only caller has no number to call back.
+        return phone if http.request.env['helpdesk.ticket'].sudo()._connect_phone_digits(phone) else False
 
     def _ticket(self, data, call):
         ticket_id = self._record_id(data.get('ticket_id'))
@@ -50,34 +69,35 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
     def helpdesk_create_ticket(self):
         data, call = self._tool_request()
         partner = call.partner
-        phone = call.called if call.direction == 'outgoing' else call.caller
         company = call.elevenlabs_agent.company_id
         teams = http.request.env['helpdesk.team'].sudo().with_company(company)
         domain = [('company_id', 'in', [False, company.id])]
-        if data.get('team_name'):
-            team = teams.search(domain + [('name', '=', data['team_name'])], limit=2)
+        team_name = self._text_value(data, 'team_name')
+        if team_name:
+            team = teams.search(domain + [('name', '=', team_name)], limit=2)
             if len(team) != 1:
-                return http.compat.json_response({'error': 'Unknown or ambiguous team'})
+                return compat.json_response({'error': 'Unknown or ambiguous team'})
         else:
             # The stock sudo default can choose a team in an unrelated company.
             team = teams.search([('company_id', '=', company.id)], limit=1) or teams.search(domain, limit=1)
         if not team:
-            return http.compat.json_response({'error': 'No helpdesk team in this company'})
+            return compat.json_response({'error': 'No helpdesk team in this company'})
+        tickets = http.request.env['helpdesk.ticket'].sudo().with_company(company)
+        description = self._text_value(data, 'description')
         ticket_vals = {
-            'name': data.get('subject', 'Ticket from phone call'),
-            'description': data.get('description', ''),
+            'name': self._text_value(data, 'subject') or 'Ticket from phone call',
+            'description': plaintext2html(description) if description else False,
             'partner_id': partner.id if partner else False,
             'team_id': team.id,
             # A supplied email could auto-link an anonymous ticket to another partner.
             'partner_email': partner.email if partner else False,
-            'partner_phone': partner.phone or phone,
+            'partner_phone': partner.phone or self._caller_phone(call),
         }
         if data.get('priority') not in (None, ''):
             ticket_vals['priority'] = self._priority(data)
-        ticket = http.request.env['helpdesk.ticket'].sudo().with_company(company).with_context(
-            connect_call_id=call.id).create(ticket_vals)
+        ticket = tickets.with_context(connect_ticket_call_id=call.id).create(ticket_vals)
         call.ticket = ticket.id
-        return http.compat.json_response({
+        return compat.json_response({
             'ticket_id': ticket.id,
             'ticket_number': ticket.id,
             'ticket_name': ticket.name,
@@ -89,15 +109,15 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
     def helpdesk_search_tickets(self):
         data, call = self._tool_request()
         if not call.partner:
-            return http.compat.json_response({'tickets': []})
+            return compat.json_response({'tickets': []})
         domain = [('partner_id', '=', call.partner.id), ('company_id', 'in', [False, call.elevenlabs_agent.company_id.id])]
-        if 'only_open' in data and not isinstance(data['only_open'], bool):
+        if data.get('only_open') is not None and not isinstance(data['only_open'], bool):
             raise BadRequest('Expected a boolean for only_open')
         if data.get('only_open'):
             domain += ['|', ('stage_id', '=', False), ('stage_id.fold', '=', False)]
         tickets = http.request.env['helpdesk.ticket'].sudo().search(domain, order='id desc', limit=10)
         if not tickets:
-            return http.compat.json_response({'message': 'No tickets found for this partner', 'tickets': []})
+            return compat.json_response({'message': 'No tickets found for this partner', 'tickets': []})
         result = []
         for ticket in tickets:
             result.append({
@@ -105,9 +125,9 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
                 'ticket_name': ticket.name,
                 'stage': ticket.stage_id.name if ticket.stage_id else 'New',
                 'create_date': str(ticket.create_date),
-                'description': ticket.description or '',
+                'description': html2plaintext(ticket.description or '').strip(),
             })
-        return http.compat.json_response({'tickets': result})
+        return compat.json_response({'tickets': result})
 
     @http.route('/connect_elevenlabs_helpdesk/fetch_ticket', methods=['POST'], type='http',
                 auth='public', csrf=False)
@@ -115,11 +135,11 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
         data, call = self._tool_request()
         ticket = self._ticket(data, call)
         if not ticket:
-            return http.compat.json_response({'error': 'Ticket not found'})
+            return compat.json_response({'error': 'Ticket not found'})
         result = {
             'ticket_id': ticket.id,
             'ticket_name': ticket.name,
-            'description': ticket.description or '',
+            'description': html2plaintext(ticket.description or '').strip(),
             'stage': ticket.stage_id.name if ticket.stage_id else 'New',
             'partner_name': ticket.partner_id.name if ticket.partner_id else '',
             'partner_email': ticket.partner_email or '',
@@ -129,7 +149,7 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
             'create_date': str(ticket.create_date),
             'priority': ticket.priority or '0',
         }
-        return http.compat.json_response(result)
+        return compat.json_response(result)
 
     @http.route('/connect_elevenlabs_helpdesk/update_ticket', methods=['POST'], type='http',
                 auth='public', csrf=False)
@@ -137,26 +157,29 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
         data, call = self._tool_request()
         ticket = self._ticket(data, call)
         if not ticket:
-            return http.compat.json_response({'error': 'Ticket not found'})
+            return compat.json_response({'error': 'Ticket not found'})
         update_vals = {}
-        if data.get('subject'):
-            update_vals['name'] = data['subject']
-        if data.get('description'):
-            update_vals['description'] = data['description']
+        subject = self._text_value(data, 'subject')
+        if subject:
+            update_vals['name'] = subject
+        description = self._text_value(data, 'description')
+        if description:
+            update_vals['description'] = plaintext2html(description)
         if data.get('priority') not in (None, ''):
             update_vals['priority'] = self._priority(data)
-        if data.get('stage_name'):
+        stage_name = self._text_value(data, 'stage_name')
+        if stage_name:
             stage = http.request.env['helpdesk.stage'].sudo().search([
-                ('name', '=', data['stage_name']),
+                ('name', '=', stage_name),
                 '|', ('team_ids', '=', False), ('team_ids', 'in', ticket.team_id.ids),
             ], limit=2)
             if len(stage) != 1:
-                return http.compat.json_response({'error': 'Unknown or ambiguous stage for this team'})
+                return compat.json_response({'error': 'Unknown or ambiguous stage for this team'})
             update_vals['stage_id'] = stage.id
         if update_vals:
             ticket.write(update_vals)
-            return http.compat.json_response({'message': 'Ticket updated successfully', 'ticket_id': ticket.id})
-        return http.compat.json_response({'message': 'No updates provided', 'ticket_id': ticket.id})
+            return compat.json_response({'message': 'Ticket updated successfully', 'ticket_id': ticket.id})
+        return compat.json_response({'message': 'No updates provided', 'ticket_id': ticket.id})
 
     @http.route('/connect_elevenlabs_helpdesk/ticket_activity', methods=['POST'], type='http',
                 auth='public', csrf=False)
@@ -164,9 +187,9 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
         data, call = self._tool_request()
         ticket = self._ticket(data, call)
         if not ticket:
-            return http.compat.json_response({'error': 'Ticket not found'})
-        note = data.get('note', '')
+            return compat.json_response({'error': 'Ticket not found'})
+        note = self._text_value(data, 'note')
         if not note:
-            return http.compat.json_response({'error': 'Note content is required'})
-        ticket.message_post(body=note, message_type='comment', subtype_xmlid='mail.mt_note')
-        return http.compat.json_response({'message': 'Note added to ticket successfully', 'ticket_id': ticket.id})
+            return compat.json_response({'error': 'Note content is required'})
+        ticket.message_post(body=plaintext2html(note), message_type='comment', subtype_xmlid='mail.mt_note')
+        return compat.json_response({'message': 'Note added to ticket successfully', 'ticket_id': ticket.id})

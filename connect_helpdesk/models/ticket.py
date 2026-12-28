@@ -54,11 +54,14 @@ class Ticket(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         recs = super().create(vals_list)
-        if self.env.context.get('connect_call_id') and recs:
-            call = self.env['connect.call'].browse(
-                self.env.context['connect_call_id'],
-            ).exists()
-            if call and not call.ticket:
+        # connect_call_id is not enough: contacts opened from a call carry it too,
+        # and a ticket created from those is not about the call.
+        call_id = self.env.context.get('connect_ticket_call_id')
+        if call_id and recs:
+            # The context comes from the client. A deleted or hidden call must
+            # not block the new ticket.
+            call = self.env['connect.call'].browse(call_id).exists()
+            if call and compat.has_access(call, 'read') and not call.ticket:
                 call.ticket = recs[0]
         return recs
 

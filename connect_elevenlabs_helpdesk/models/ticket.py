@@ -1,9 +1,7 @@
 from odoo.addons.connect import compat
-from markupsafe import escape
-
 from odoo import fields, models, release
 from odoo.exceptions import ValidationError
-from odoo.tools import html2plaintext
+from odoo.tools import html2plaintext, plaintext2html
 
 PRIORITIES = {'0': 'low', '1': 'medium', '2': 'high', '3': 'urgent'}
 
@@ -54,9 +52,10 @@ class Settings(models.Model):
             return dict(action, name='Open Helpdesk ticket', res_id=ticket.id)
         if operation != 'get_ticket' or not compat.has_access(tickets, 'create'):
             return None
+        description = result.get('description')
         priority = next((k for k, v in PRIORITIES.items() if v == result.get('priority')), '0')
         return dict(action, name='Prepare a Helpdesk ticket', context={
             'default_elevenlabs_support_id': result['id'], 'default_name': result['subject'],
-            'default_description': str(escape(result.get('description') or '')),
+            'default_description': str(plaintext2html(str(description))) if description else '',
             'default_priority': priority,
         })
