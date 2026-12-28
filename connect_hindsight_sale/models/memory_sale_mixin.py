@@ -1,17 +1,74 @@
 import hashlib
+import logging
 import uuid
+from contextlib import contextmanager
 
 from odoo import api, fields, models
+
+_logger = logging.getLogger(__name__)
+
+# Documents that produce events, with the name used in the event text.
+DOCUMENT_LABELS = {
+    "out_invoice": "Invoice",
+    "out_refund": "Credit note",
+    "in_invoice": "Vendor bill",
+    "in_refund": "Vendor credit note",
+}
 
 
 class MemorySaleMixin(models.AbstractModel):
     _name = "connect.hindsight.sale.mixin"
     _description = "Shared envelope builders for memory_sale events"
 
+    @contextmanager
+    def _memory_sale_guard(self, what):
+        """Run a capture that must never break the business operation."""
+        # Errors in pending business writes belong to the caller. Flush them
+        # before the savepoint, so only capture errors are swallowed below.
+        self.env.flush_all()
+        try:
+            # The savepoint keeps the transaction usable after an SQL error.
+            # A flushing one would also run the caller's precommit hooks here.
+            with self.env.cr.savepoint(flush=False):
+                yield
+        except Exception:
+            self.env.clear()  # drop cached records that were rolled back
+            _logger.exception("memory_sale: %s capture failed", what)
+
+    @api.model
+    def _memory_sale_document_label(self, move):
+        """Event name of an invoice or refund, None for other entries."""
+        return DOCUMENT_LABELS.get(move.move_type)
+
+    @api.model
+    def _memory_sale_format_amount(self, amount, currency):
+        # Not %g: it keeps six digits, 12345.67 would become 12345.7.
+        return "%.*f %s" % (currency.decimal_places, amount, currency.name)
+
+    @api.model
+    def _memory_sale_format_qty(self, qty):
+        return ("%.6f" % qty).rstrip("0").rstrip(".")
+
     @api.model
     def _memory_sale_content_hash(self, text):
         digest = hashlib.sha256((text or "").encode("utf-8")).hexdigest()
         return "sha256:" + digest
+
+    @api.model
+    def _memory_sale_repost_hash(self, dedup_key, text):
+        """Content hash for an event that replaces the earlier ones of its key.
+        A text that returns after a different one (amount 100, 200, then 100
+        again) needs a new hash, or the outbox would drop it as a duplicate."""
+        plain = self._memory_sale_content_hash(text)
+        # Sudo: the outbox is not readable by every accounting user.
+        hashes = self.env["connect.hindsight.outbox"].sudo().search(
+            [("dedup_key", "=", dedup_key)], order="id").mapped("content_hash")
+        if plain not in hashes:
+            return plain
+        previous, current = (
+            self._memory_sale_content_hash("%s#%d" % (text, count))
+            for count in (len(hashes) - 1, len(hashes)))
+        return hashes[-1] if hashes[-1] in (plain, previous) else current
 
     @api.model
     def _memory_sale_should_capture(self, partner):
