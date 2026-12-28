@@ -112,6 +112,24 @@ class TestSchedule(ConnectTestCommon):
         self.assertFalse(status['available'])
         self.assertEqual(status['source'], 'holiday')
 
+    def test_overlapping_leaves_keep_their_own_hours(self):
+        """Odoo returns overlapping leaves as one interval with both records."""
+        # Friday 2026-08-14: 09:00-11:00 and 10:00-15:00 local.
+        Leaves = self.env['resource.calendar.leaves']
+        Leaves.create({
+            'name': 'Training', 'calendar_id': self.calendar.id, 'prompt_message': 'Training.',
+            'date_from': datetime(2026, 8, 14, 7, 0), 'date_to': datetime(2026, 8, 14, 9, 0)})
+        Leaves.create({
+            'name': 'Moving', 'calendar_id': self.calendar.id, 'prompt_message': 'Moving.',
+            'date_from': datetime(2026, 8, 14, 8, 0), 'date_to': datetime(2026, 8, 14, 13, 0)})
+        day = self.schedule.get_day_data(date(2026, 8, 14), 1)[0]
+        self.assertEqual([leave.name for _s, _e, leave in day['leaves']], ['Training', 'Moving'])
+        self.assertEqual([(s.hour, e.hour) for s, e in day['windows']], [(8, 9), (15, 17)])
+        status = self._status(datetime(2026, 8, 14, 12, 0))
+        self.assertEqual(status['label'], 'Moving')
+        self.assertEqual(status['prompt_message'], 'Moving.')
+        self.assertEqual(status['next_open'], datetime(2026, 8, 14, 13, 0))
+
     def test_special_day_overrides_holiday(self):
         self.env['resource.calendar.leaves'].create({
             'name': 'Swiss National Holiday',
@@ -324,3 +342,5 @@ class TestSchedule(ConnectTestCommon):
                 'name': 'Nope', 'calendar_id': self.calendar.id})
         with self.assertRaises(AccessError):
             self.schedule.with_user(connect_user).write({'name': 'Nope'})
+        with self.assertRaises(AccessError):
+            self.schedule.with_user(connect_user).generate_slots()
