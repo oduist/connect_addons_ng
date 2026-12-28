@@ -1,5 +1,5 @@
 from odoo.addons.connect import compat
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from odoo.tests import tagged
 from odoo.exceptions import ValidationError
@@ -69,3 +69,13 @@ class TestLivekitCallerId(LivekitTestCommon):
         self.assertFalse(self.trunk.outbound_trunk_sid)
         self.assertEqual(push.call_args.args[0], 'sip.delete_trunk')
         self.assertEqual(push.call_args.args[1].sip_trunk_id, 'ST_out')
+
+    def test_outbound_trunk_is_updated_in_place(self):
+        self._create('+15554440000')
+        self.trunk.outbound_trunk_sid = 'ST_old'
+        with self.mock_api(
+                return_value=MagicMock(sip_trunk_id='ST_old')) as push:
+            self.trunk._push_outbound()
+        self.assertEqual([call.args[:2] for call in push.call_args_list],
+                         [('sip.update_outbound_trunk', 'ST_old')])
+        self.assertEqual(self.trunk.outbound_trunk_sid, 'ST_old')

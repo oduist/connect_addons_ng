@@ -11,6 +11,7 @@ One stack pairs with exactly one Odoo instance (the webhook URL in
 | redis    | `redis:7-alpine`                   | Message bus / state for sip & egress |
 | sip      | `livekit/sip` (pinned)             | SIP bridge (BYO carrier trunk) |
 | egress   | `livekit/egress` (pinned)          | Recording to the shared `egress-out` volume (`/out`) |
+| egress-init | `redis:7-alpine`                | One-shot: makes `/out` writable for the unprivileged egress user |
 | agent    | `oduist/livekit-agent`             | Voice-AI agent worker (LiveKit Agents) |
 | uploader | `oduist/livekit-agent`             | Delivers egress files to Odoo |
 
@@ -43,7 +44,10 @@ Point the carrier trunk at this host, UDP/TCP port 5060 (`sip` service),
 RTP 10000-10100/udp. Create the trunk + numbers in Odoo (Connect →
 LiveKit); Odoo pushes inbound/outbound trunks and dispatch rules to
 LiveKit itself. Behind NAT prefer `network_mode: host` for the sip
-service and set the external IP in `sip.yaml`.
+service and set the external IP in `sip.yaml`. With host networking remove
+the `ports` of the `sip` service, publish Redis on loopback only
+(`127.0.0.1:6379:6379`), and use `127.0.0.1` instead of the `redis` and
+`livekit` host names in `sip.yaml`.
 
 ## Image versioning
 
