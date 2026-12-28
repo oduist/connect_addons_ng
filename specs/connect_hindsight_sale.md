@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Hindsight — Sale & Payment Behavior
 - **Technical:** `connect_hindsight_sale`
-- **Version:** 20.0.1.0.7
+- **Version:** 20.0.1.0.8
 - **Depends:** `connect_hindsight`, `sale`, `account`
 - **Python deps:** none
 - **Application:** False
@@ -44,7 +44,7 @@ Shared envelope builders for all sale paths:
 - `_memory_sale_guard(what)` — context manager that flushes pending business
   writes, then isolates the capture in a savepoint.
 - `_memory_sale_repost_hash(dedup_key, text, commercial)` — content hash of a replacing event.
-- `_memory_sale_format_amount`, `_memory_sale_format_qty` and
+- `_memory_sale_format_amount`, `_memory_sale_format_both`, `_memory_sale_format_qty` and
   `_memory_sale_document_label` — event text helpers.
 
 ### `sale.order` (extension) — models/sale_order.py
@@ -84,6 +84,8 @@ and bills from the payment entry date vs `invoice_date_due`, adds `signal:late_p
 (`kind=lifecycle`, `dedup_key=account.partial.reconcile-<id>`), `data` with
 amount, currency, payment date, days late, invoice ref. The amount is the money paid: a discount or
 write-off registered with an `account.payment` is excluded and named separately in the text.
+Posted and payment texts of documents in another currency add the amount in that currency, because
+Odoo matches the lower company amount and books the exchange difference apart.
 
 ### `res.partner` (extension) — models/res_partner.py
 
