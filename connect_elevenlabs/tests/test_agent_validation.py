@@ -52,6 +52,10 @@ class TestAgentValidation(TransactionCase):
             tool.params._constant_schema()
         with self.assertRaises(ValidationError):
             tool.tool_type = 'client'
+        tool.write({'url': 'https://example.com/lookup', 'method': 'GET', 'body_params_description': 'Filters'})
+        tool.params.constant_value = '5'
+        self.assertEqual(tool._compute_agent_tools_config()['api_schema']['query_params_schema'], {
+            'properties': {'limit': {'type': 'integer', 'constant_value': 5}}, 'required': []})
         params = copies[0].params
         copies[0].unlink()
         self.assertFalse(params.exists())

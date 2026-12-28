@@ -4,8 +4,19 @@ import re
 
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
+from odoo.tools import html2plaintext
+from odoo.addons.connect import compat
 
+from ..api.client import ProviderError
 from .settings import notice
+
+
+def language_code(locale):
+    """Convert an Odoo locale to the language code used by ElevenLabs."""
+    if locale == "pt_BR":
+        return "pt-br"
+    code = re.split("[_@]", locale)[0]
+    return "no" if code == "nb" else code
 
 
 class ElevenlabsAgent(models.Model):
@@ -208,7 +219,33 @@ class ElevenlabsAgent(models.Model):
             # Selecting a version fills in its prompt. Text edited after that is a new version.
             if "active_prompt_version" not in vals or rec.active_prompt_version.prompt != rec.prompt:
                 rec.active_prompt_version = rec._add_prompt_version()
+        lang = self.env.lang
+        if "first_message" in vals and lang != "en_US":
+            # Only additional languages have their own greeting. In any other interface
+            # language the text is the main one, which is stored and published as en_US.
+            # A write without a language does not update an existing en_US translation on Odoo 15.
+            for rec in self.filtered(lambda rec: lang not in rec.additional_languages.mapped("code")):
+                base = rec.with_context(lang="en_US")
+                base.write({"first_message": vals["first_message"]})
+                if lang:
+                    base._update_greetings({lang: False})
         return res
+
+    def _update_greetings(self, translations):
+        """Set the greeting in other languages. False removes it, so that the main one is shown."""
+        self.ensure_one()
+        # Writing the field in another language would also fill an empty main greeting on Odoo 15.
+        # The caller has already written the agent. Its editors cannot change ir.translation.
+        terms = self.env["ir.translation"].sudo()
+        name = "%s,first_message" % self._name
+        source = self.with_context(lang="en_US").first_message or ""
+        removed = [lang for lang, text in translations.items() if text is False]
+        terms.search([("type", "=", "model"), ("name", "=", name), ("res_id", "=", self.id),
+                      ("lang", "in", removed)]).unlink()
+        for lang, text in translations.items():
+            if text is not False:
+                terms._set_ids(name, "model", lang, self.ids, text, source)
+        compat.invalidate_recordset(self, ["first_message"])
 
     def _add_prompt_version(self):
         self.ensure_one()
@@ -254,6 +291,18 @@ class ElevenlabsAgent(models.Model):
                     "Please enter a similarity boost value between 0 and 1."
                 )
 
+    def _sip_number(self, client):
+        """Return the registered SIP number, or nothing if it was deleted in ElevenLabs."""
+        self.ensure_one()
+        if not self.el_virtual_number_uid:
+            return {}
+        try:
+            return client.request("get_phone_number_route", {"phone_number_id": self.el_virtual_number_uid})
+        except ProviderError as error:
+            if error.status_code != 404:
+                raise
+            return {}
+
     def action_register_sip(self):
         """Create and assign the SIP identifier together. Never adopt a conflicting number."""
         self.ensure_one()
@@ -269,9 +318,9 @@ class ElevenlabsAgent(models.Model):
             raise ValidationError("Set allowed SIP addresses or explicitly allow all sources.")
         inbound = {"allowed_addresses": addresses or None}
         values = {"agent_id": self.agent_uid, "inbound_trunk_config": inbound}
-        if self.el_virtual_number_uid:
+        number = self._sip_number(client)
+        if number:
             path = {"phone_number_id": self.el_virtual_number_uid}
-            number = client.request("get_phone_number_route", path)
             owner = (number.get("assigned_agent") or {}).get("agent_id")
             if (number.get("provider") != "sip_trunk" or number.get("phone_number") != self.agent_uid
                     or number.get("phone_number_id") != self.el_virtual_number_uid
@@ -391,7 +440,7 @@ class ElevenlabsAgent(models.Model):
             ], order="id desc", limit=1)
             if prev:
                 dyn["previous_conversation_id"] = prev.elevenlabs_conversation_id or ""
-                dyn["previous_topics"] = prev.elevenlabs_summary or ""
+                dyn["previous_topics"] = html2plaintext(prev.elevenlabs_summary or "")
 
         payload = {
             "type": "conversation_initiation_client_data",
@@ -400,8 +449,7 @@ class ElevenlabsAgent(models.Model):
         # Language override if partner has a language preference (EL expects
         # short codes; pt_BR → pt-br is the documented exception).
         if partner and partner.lang and (not agent or agent._accepts_language_override()):
-            lang = "pt-br" if partner.lang == "pt_BR" else partner.lang.split("_")[0]
-            payload["conversation_config_override"] = {"agent": {"language": lang}}
+            payload["conversation_config_override"] = {"agent": {"language": language_code(partner.lang)}}
         return payload
 
     def _build_conversational_config(self):
@@ -443,9 +491,8 @@ class ElevenlabsAgent(models.Model):
         if self.additional_languages:
             presets = {}
             for lang in sorted(self.additional_languages.filtered("active").mapped("code")):
-                code = "pt-br" if lang == "pt_BR" else lang.split("_")[0]
                 greeting = self.with_context(lang=lang).first_message
-                presets[code] = {"overrides": {"agent": {"first_message": greeting or ""}}}
+                presets[language_code(lang)] = {"overrides": {"agent": {"first_message": greeting or ""}}}
             config["language_presets"] = presets
         return config
 

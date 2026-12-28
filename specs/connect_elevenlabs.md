@@ -152,7 +152,7 @@ contract. ElevenLabs validates nested settings, plan limits and permissions.
   language alone. Check additional languages against the automatically
   selected version unless the preset has its own model. Existing drafts,
   text-only agents and standalone speech synthesis keep their settings.
-  ElevenLabs replaces the entire `language_presets` and
+  ElevenLabs replaces the entire `language_presets`, `procedures` and
   `dynamic_variable_placeholders` maps on PATCH. Compare individual edits,
   then apply them to the latest remote maps. Preserve unknown locales and
   sibling overrides. A removed entry is omitted from the resulting map,
@@ -240,6 +240,7 @@ native leg creation and call-bound tools. A legacy Odoo webhook tool can only be
 republished when its name and URL still match. This gives no deletion rights.
 
 Calendar tools merge overlapping events within local 08:00–18:00.
+Past times are not offered. A booking can start at most 15 minutes ago.
 Busy time covers events the organizer owns or attends, including whole
 local days for all-day events. Declined invitations and events shown as
 free are ignored. Listed appointments use the organizer's time zone and

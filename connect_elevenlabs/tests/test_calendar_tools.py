@@ -6,11 +6,14 @@ failure surfaces to the caller as "I am not able to create the booking" — so
 both the access path and the timezone arithmetic are worth pinning.
 """
 import json
+from datetime import datetime
 from unittest.mock import patch
 
 from odoo import Command, fields
 from odoo.tests import HttpCase, tagged, new_test_user
 from odoo.tools import mute_logger
+
+from ..controllers import calendar
 
 AGENT_TOKEN = 'calendar_tool_test_token'
 
@@ -21,6 +24,10 @@ class TestCalendarTools(HttpCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        # The fixed dates below must stay in the future.
+        clock = patch.object(calendar.CalendarController, '_now', return_value=datetime(2026, 3, 1))
+        clock.start()
+        cls.addClassCleanup(clock.stop)
         cls.env['connect.settings'].sudo().set_param('elevenlabs_enabled', True)
         cls.env['connect.settings'].sudo().set_param(
             'elevenlabs_agent_token', AGENT_TOKEN)
@@ -120,6 +127,28 @@ class TestCalendarTools(HttpCase):
         # The day off ends at 16:00 on the next day in Tokyo.
         self.assertEqual(self._availability('Asia/Tokyo', '2026-09-03'),
                          [{'start': '2026-09-03 16:00:00', 'stop': '2026-09-03 18:00:00'}])
+
+    def test_past_times_are_not_offered_or_booked(self):
+        booking = {'user_id': self.organizer.id, 'start': '2026-09-02 09:00:00',
+                   'stop': '2026-09-02 10:00:00', 'timezone': 'UTC'}
+        with patch.object(calendar.CalendarController, '_now', return_value=datetime(2026, 9, 2, 12)):
+            self.assertEqual(self._availability(), [{'start': '2026-09-02 12:00:00', 'stop': '2026-09-02 18:00:00'}])
+            self.assertEqual(self._availability(day='2026-09-01'), [])
+            self.assertEqual(self._post('create_event', booking).json()['status'], 400)
+        self.assertEqual(self._post('get_meetings', {}).json()['meetings'], [])
+
+    def test_a_slot_offered_now_can_still_be_booked(self):
+        booking = {'user_id': self.organizer.id, 'start': '2026-09-02 12:00:00',
+                   'stop': '2026-09-02 13:00:00', 'timezone': 'UTC'}
+        with patch.object(calendar.CalendarController, '_now', return_value=datetime(2026, 9, 2, 12, 3)):
+            self.assertEqual(self._post('create_event', booking).json()['status'], 201)
+
+    def test_tool_text_that_postgresql_rejects_is_cleaned(self):
+        response = self._post('create_event', {
+            'user_id': self.organizer.id, 'name': 'Bad\x00 title \ud83d', 'timezone': 'UTC',
+            'start': '2026-09-02 09:00:00', 'stop': '2026-09-02 10:00:00'})
+        self.assertEqual(response.json()['status'], 201)
+        self.assertEqual(self._post('get_meetings', {}).json()['meetings'][0]['name'], 'Bad title ?')
 
     def test_hidden_caller_id_is_not_saved_as_a_phone(self):
         for number in ('+266696687', 'anonymous'):
