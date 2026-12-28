@@ -21,14 +21,14 @@ SMS_SEND_RESPONSE = {
     'last_error': None,
 }
 
-# Live response of POST /v1/whatsapp/messages (trimmed).
+# Response of POST /v1/whatsapp/messages as published by Bird (trimmed).
 WA_SEND_RESPONSE = {
     'id': 'wam_01kxb23s0jf9erh6cjnn9af04n',
     'status': 'accepted',
     'direction': 'outbound',
-    'business': {'phone_number': '+13124495569'},
-    'contact': {'phone_number': '+15005550006'},
-    'template': {'name': 'bird_otp', 'language': 'en',
+    'from': {'phone_number': '+13124495569'},
+    'to': {'phone_number': '+15005550006'},
+    'template': {'slug': 'bird_otp', 'language': 'en',
                  'category': 'authentication', 'components': []},
     'last_error': None,
 }
@@ -154,17 +154,14 @@ class TestBirdMessageSend(BirdTestCommon):
         payload = mock.calls_to('POST', '/whatsapp/messages')[0]['payload']
         self.assertEqual(payload['to'], '+31612345678')
         self.assertEqual(payload['template'], {
-            'name': 'bird_otp',
+            'slug': 'bird_otp',
             'language': 'en',
-            'components': [{
-                'type': 'body',
-                'parameters': [{'type': 'text', 'text': '123456'}],
-            }],
+            'parameters': {'1': '123456'},
         })
         message = self.env['connect.message'].search(
             [('bird_message_id', '=', 'msg-tpl-wa')])
         self.assertEqual(message.message_type, 'WhatsApp')
-        # The WhatsApp sender comes from the response business object.
+        # The WhatsApp sender comes from the response.
         self.assertEqual(message.from_number, '+13124495569')
 
     def test_send_explicit_sender(self):
@@ -188,6 +185,19 @@ class TestBirdMessageSend(BirdTestCommon):
                 res_id=self.settings.id)
         self.assertFalse(mock.calls)
 
+    def test_composer_only_shows_the_active_sms_provider(self):
+        wizard = self.env['sms.composer'].with_user(self.connect_user.user)
+        initial = wizard.with_context(default_composition_mode='comment', default_res_model='res.partner')
+        spec = {name: {} for name in ('composition_mode', 'res_model', 'bird_can_send_sms')}
+        self.assertTrue(initial.onchange({}, [], spec)['value']['bird_can_send_sms'])
+        self.assertIn(self.sms_number.number, dict(wizard._list_all_numbers()))
+        with patch.object(CoreSettings, '_get_message_provider', return_value='another-provider'):
+            self.assertFalse(wizard.new({}).bird_can_send_sms)
+            self.assertNotIn(self.sms_number.number, dict(wizard._list_all_numbers()))
+        with patch.object(CoreSettings, '_get_message_provider', side_effect=UserError('Choose a provider')):
+            self.assertFalse(wizard.new({}).bird_can_send_sms)
+            self.assertEqual(wizard._list_all_numbers(), [])
+
     def test_composer_prefers_corrected_number(self):
         partner = self.env['res.partner'].create({
             'name': 'Bird SMS', 'phone': '+14155550100'})
@@ -201,7 +211,7 @@ class TestBirdMessageSend(BirdTestCommon):
         self.assertEqual(send.call_args.args[0], '+14155550101')
 
     def test_mass_composer_delegates_to_odoo(self):
-        wizard = self.env['sms.composer'].new({
+        wizard = self.env['sms.composer'].with_user(self.connect_user.user).new({
             'composition_mode': 'mass', 'res_model': 'res.partner',
             'res_ids': '[]', 'body': 'Test',
         })
@@ -226,7 +236,7 @@ class TestBirdMessageSend(BirdTestCommon):
         self.assertEqual(mock.calls[0]['payload']['template'], {
             'id': 'smt_contact', 'parameters': {'name': 'Sam'}})
 
-    def test_whatsapp_template_retry_keeps_channel_language_and_positions(self):
+    def test_whatsapp_template_retry_keeps_channel_language_and_values(self):
         number = self._make_number('+13124495569', 'whatsapp')
         template = self.env['connect.bird.message_template'].create({
             'sid': 'wa:notice:de', 'product': 'whatsapp', 'name': 'notice',
@@ -245,8 +255,7 @@ class TestBirdMessageSend(BirdTestCommon):
         self.assertEqual(payload, mock.calls[1]['payload'])
         self.assertEqual(payload['from'], number.number)
         self.assertEqual(payload['template']['language'], 'de')
-        parameters = payload['template']['components'][0]['parameters']
-        self.assertEqual([x['text'] for x in parameters], [str(i) for i in range(1, 11)])
+        self.assertEqual(payload['template']['parameters'], params)
 
     def test_shared_sender_retry(self):
         self.connect_user.bird_message_number = False
@@ -260,3 +269,76 @@ class TestBirdMessageSend(BirdTestCommon):
             message.with_user(self.connect_user.user).action_retry()
         self.assertEqual(len(mock.calls), 2)
         self.assertNotIn('from', mock.calls[1]['payload'])
+
+    def test_failed_note_keeps_sent_message(self):
+        partner = self.env['res.partner'].create({'name': 'Bird note'})
+        mock = BirdApiMock(default=dict(SMS_SEND_RESPONSE, id='sms_note'))
+        with patch_bird_request(mock), \
+                patch.object(type(self.Message), '_post_bird_note', autospec=True,
+                             side_effect=ValueError('note')), \
+                self.assertLogs('odoo.addons.connect_bird.models.message', 'ERROR'):
+            message = self.env['connect.message'].send_bird(
+                '+14155550101', 'Hi', res_model='res.partner', res_id=partner.id)
+        self.assertEqual(message.bird_message_id, 'sms_note')
+
+    def test_recipient_is_normalized(self):
+        mock = BirdApiMock(default=dict(SMS_SEND_RESPONSE, id='sms_spaces'))
+        with patch_bird_request(mock):
+            message = self.Message.send_bird('+31 6 1234 5678', 'Hi')
+        self.assertEqual(mock.calls[0]['payload']['to'], '+31612345678')
+        self.assertEqual(message.to_number, '+31612345678')
+
+    def test_default_sender_needs_the_channel(self):
+        whatsapp = self._make_number('+13124495569', 'whatsapp')
+        self.connect_user.bird_message_number = whatsapp
+        mock = BirdApiMock(default=dict(SMS_SEND_RESPONSE, id='sms_capable'))
+        with patch_bird_request(mock):
+            self.Message.send_bird('+14155550101', 'Hi')
+        self.assertEqual(mock.calls[0]['payload']['from'], self.sms_number.number)
+
+    def test_template_values(self):
+        template = self.env['connect.bird.message_template'].create({
+            'sid': 'wa:greeting:en', 'product': 'whatsapp', 'name': 'greeting',
+            'locale': 'en', 'status': 'approved',
+            'variables': '[{"key": "first_name", "required": true},'
+                         ' {"key": "header_url", "required": false}]',
+        })
+        wizard = self.env['connect.bird.whatsapp_composer'].with_user(
+            self.connect_user.user).create({
+                'phone': '+14155550101', 'template_id': template.id,
+                'number_id': False,
+                'template_variables': '{"first_name": null, "header_url": ""}',
+            })
+        mock = BirdApiMock(default=dict(WA_SEND_RESPONSE, id='wam_greeting'))
+        with patch_bird_request(mock):
+            with self.assertRaises(ValidationError):
+                wizard.action_send_whatsapp()
+            self.assertFalse(mock.calls)
+            wizard.template_variables = '{"first_name": "Sam", "header_url": ""}'
+            wizard.action_send_whatsapp()
+        self.assertEqual(
+            mock.calls[0]['payload']['template']['parameters'], {'first_name': 'Sam'})
+
+    def test_built_in_template_selects_its_sender(self):
+        template = self.env['connect.bird.message_template'].create({
+            'sid': 'smt_system', 'product': 'sms', 'name': 'bird_notice',
+            'status': 'active', 'scope': 'system',
+        })
+        mock = BirdApiMock(default=dict(SMS_SEND_RESPONSE, id='sms_system'))
+        with patch_bird_request(mock):
+            message = self.Message.send_bird_template(
+                '+14155550101', template, outgoing_callerid=self.sms_number)
+        self.assertNotIn('from', mock.calls[0]['payload'])
+        self.assertEqual(message.from_number, '30300')
+
+    def test_retry_with_removed_target_model(self):
+        message = self.env['connect.message'].sudo().create({
+            'bird_message_id': 'sms_orphan', 'message_type': 'sms',
+            'from_number': self.sms_number.number, 'to_number': '+14155550101',
+            'sender_user': self.connect_user.user.id, 'status': 'failed',
+            'res_model': 'connect.removed.model', 'res_id': 1,
+        })
+        mock = BirdApiMock(default=SMS_SEND_RESPONSE)
+        with patch_bird_request(mock), self.assertRaises(ValidationError):
+            message.with_user(self.connect_user.user).action_retry()
+        self.assertFalse(mock.calls)

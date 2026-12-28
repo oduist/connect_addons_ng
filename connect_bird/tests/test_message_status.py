@@ -146,3 +146,56 @@ class TestBirdMessageStatus(BirdTestCommon):
                 self.env['connect.message']._cron_poll_bird_status(limit=1)
         self.assertEqual({c['path'] for c in mock.calls}, {
             '/sms/messages/sms_pending1', '/sms/messages/sms_pending2'})
+
+    def test_status_never_moves_back(self):
+        ledger = self.env['connect.message']
+        message = self._make_message('sms_order')
+        for event, status in (
+                ('sms.failed', 'failed'), ('sms.sent', 'failed'),
+                ('sms.delivered', 'delivered'), ('sms.failed', 'delivered'),
+                ('sms.read', 'read'), ('sms.delivered', 'read')):
+            ledger._update_bird_status({'sms_id': 'sms_order'}, event)
+            self.assertEqual(message.status, status)
+        self.assertFalse(message.has_error)
+        self.assertFalse(message.error_message)
+
+    def test_poll_failure_without_details(self):
+        message = self._make_message('sms_bare')
+        with patch_bird_request(BirdApiMock(default={'status': 'expired'})):
+            self.env['connect.message']._cron_poll_bird_status()
+        self.assertEqual(message.status, 'failed')
+        self.assertTrue(message.has_error)
+        self.assertEqual(message.error_message, 'expired')
+
+    def test_receipt_does_not_move_sent_message_back(self):
+        ledger = self.env['connect.message']
+        ledger._update_bird_status(
+            {'sms_id': 'sms_merge', 'from': self.number.number,
+             'to': '+31612345678'}, 'sms.queued')
+        sent = self._make_message('sms_merge')
+        sent.sender_user = self.env.user
+        ledger._merge_bird_receipts(50)
+        self.assertEqual(ledger.search([('bird_message_id', '=', 'sms_merge')]), sent)
+        self.assertEqual(sent.status, 'sent')
+
+    def test_other_events_are_not_receipts(self):
+        ledger = self.env['connect.message']
+        message = self._make_message('wam_reacted', status='delivered')
+        ledger._update_bird_status({'whatsapp_id': 'wam_reacted'}, 'whatsapp.reacted')
+        self.assertEqual(message.status, 'delivered')
+        ledger._update_bird_status({'id': 'sup_1'}, 'whatsapp.suppression.created')
+        self.assertFalse(ledger.search([('bird_message_id', '=', 'sup_1')]))
+
+    def test_whatsapp_receipt_published_shape(self):
+        ledger = self.env['connect.message']
+        ledger._update_bird_status({
+            'whatsapp_id': 'wam_receipt', 'direction': 'outbound',
+            'from': {'phone_number': self.number.number},
+            'to': {'phone_number': '+31687654321'},
+            'tags': None, 'metadata': None,
+            'error': {'code': 'service_window_expired', 'description': 'Too late'},
+        }, 'whatsapp.failed')
+        message = ledger.search([('bird_message_id', '=', 'wam_receipt')])
+        self.assertEqual(message.from_number, self.number.number)
+        self.assertEqual(message.to_number, '+31687654321')
+        self.assertEqual(message.error_code, 'service_window_expired')
