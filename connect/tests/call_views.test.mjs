@@ -37,6 +37,8 @@ function page(answers, panel) {
         runScripts: "outside-only", pretendToBeVisual: true, url: "https://odoo.example.com/web"})
     window.eval(readFileSync(owlPath, "utf8") + "\nwindow.owl = owl")
     const {owl} = window
+    // Developer mode checks the props of every component.
+    owl.config.mode = "dev"
     const {document} = window
     const actions = []
     // OWL recognizes only arrays of its own page.
