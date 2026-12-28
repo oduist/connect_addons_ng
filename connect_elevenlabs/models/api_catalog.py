@@ -373,7 +373,7 @@ class Catalog(models.Model):
         self._catalog_guard_remote(client, operation, params)
         receipt = None
         if operation in CREATES or operation in REMOVES:
-            self._elevenlabs_lock_receipts()
+            self._elevenlabs_check_conflict()
         if options['review']:
             receipt = self._catalog_claim(operation, self._catalog_hash(operation, params, consent), ticket)
         spec = operations()[operation]
