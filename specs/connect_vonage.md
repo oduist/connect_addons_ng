@@ -117,7 +117,8 @@ outgoing errors.
   to the 1-120 seconds Vonage accepts.
 - `vonage_on_client_call(params)`: answer webhook handler for web phone
   originated calls (`from_user`) — pre-creates the `outbound-api`
-  channel and returns the outbound NCCO.
+  channel and returns the outbound NCCO. A service code with `*` or `#` that is
+  not an extension is refused, also for click-to-call.
 - `vonage_get_client_token()`: Client SDK JWT (`sub=username`, 1h TTL, standard
   ACL paths) for the web phone.
 
@@ -160,13 +161,13 @@ speech results). `ring_users` ring **sequentially** (one endpoint per
   post, `message_sid` = message_uuid. The shared label is Message ID. WhatsApp send deferred to v1.1.
   Requires a Connect user with read access to the linked record. The recipient
   is stored as E.164. A failed chatter post keeps the accepted message.
+  Like `originate_call()`, it takes the webhook lock of the new message until
+  commit, so an early receipt finds the record.
 - `action_retry()` delegates unless Vonage is selected and a failed message
   exists. It runs `_check_retry_provider` on the batch before dispatch.
   The SMS composer validates other providers' options if a sender selector
   is installed. It honors the edited recipient, including a cleared field.
   A proposed sender that is not a Vonage number or caller ID is ignored.
-  Like `originate_call()`, it takes the webhook lock of the new message until
-  commit, so an early receipt finds the record.
 - `receive_vonage()` — idempotent inbound webhook mapping by `message_uuid`
   (channel sms/whatsapp/mms,
   media object per message_type), partner match, threading
@@ -251,4 +252,5 @@ yield to this one.
 Sync isolates resource updates in a savepoint after application provisioning.
 Answer retries reuse the channel UUID. IVR timeouts bypass the gather prompt.
 Recording downloads prioritize the lowest `vonage_download_attempts` and
-oldest ID. Rejected and undeliverable receipts set the ledger status to failed.
+oldest ID. The attempt is committed before the download, so a file that stops
+the worker does not hold up the others. Rejected and undeliverable receipts set the ledger status to failed.
