@@ -5,11 +5,12 @@ from odoo import api, fields, models
 class Project(models.Model):
     _inherit = 'project.project'
 
-    connect_calls = fields.One2many('connect.call', 'project')
+    # Project users without Connect access must still be able to read whole projects.
+    connect_calls = fields.One2many('connect.call', 'project', groups='connect.group_user')
     connect_calls_count = fields.Integer(
-        compute='_get_connect_calls_count', string='Calls',
+        compute='_get_connect_calls_count', string='Calls', groups='connect.group_user',
     )
-    recorded_calls = fields.One2many('connect.recording', 'project')
+    recorded_calls = fields.One2many('connect.recording', 'project', groups='connect.group_user')
     partner_phone = fields.Char(related='partner_id.phone')
     partner_mobile = fields.Char(related='partner_id.mobile')
 

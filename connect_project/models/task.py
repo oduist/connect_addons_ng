@@ -1,15 +1,16 @@
-from odoo.addons.connect.compat import group_rows
+from odoo.addons.connect.compat import group_rows, has_access
 from odoo import api, fields, models
 
 
 class Task(models.Model):
     _inherit = 'project.task'
 
-    connect_calls = fields.One2many('connect.call', 'task')
+    # Project users without Connect access must still be able to read whole tasks.
+    connect_calls = fields.One2many('connect.call', 'task', groups='connect.group_user')
     connect_calls_count = fields.Integer(
-        compute='_get_connect_calls_count', string='Calls',
+        compute='_get_connect_calls_count', string='Calls', groups='connect.group_user',
     )
-    recorded_calls = fields.One2many('connect.recording', 'task')
+    recorded_calls = fields.One2many('connect.recording', 'task', groups='connect.group_user')
     partner_phone = fields.Char(related='partner_id.phone')
     partner_mobile = fields.Char(related='partner_id.mobile')
 
@@ -31,7 +32,9 @@ class Task(models.Model):
         recs = super(Task, self.with_context(connect_call_id=False)).create(vals_list)
         recs = recs.with_env(self.env)
         if recs:
-            call = self.env['connect.call'].browse(call_id)
-            if not call.task:
+            # The context comes from the client. A deleted or hidden call must
+            # not block the new task.
+            call = self.env['connect.call'].browse(call_id).exists()
+            if call and has_access(call, 'read') and not call.task:
                 call.task = recs[0]
         return recs
