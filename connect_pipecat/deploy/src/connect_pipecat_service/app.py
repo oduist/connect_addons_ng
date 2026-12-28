@@ -39,7 +39,7 @@ def build_app(settings: ServiceSettings) -> FastAPI:
         if request.url.path == '/health':
             auth = request.headers.get('authorization', '')
             if (not auth.lower().startswith('bearer ') or not secrets.compare_digest(
-                    auth[7:].strip(), settings.pipecat_service_token)):
+                    auth[7:].strip().encode(), settings.pipecat_service_token.encode())):
                 from starlette.responses import JSONResponse
                 return JSONResponse({'error': 'unauthorized'}, status_code=401)
         return await call_next(request)

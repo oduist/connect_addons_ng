@@ -106,6 +106,8 @@ plus an all-record read rule. The webhook group also receives read-only access
 to `connect.freeswitch.exten`, required to resolve the configured human transfer
 number.
 No non-admin group has access to settings or stored provider secrets.
+`LOG_LEVEL` also applies to Pipecat's own log. Its `DEBUG` level writes prompts
+and conversations.
 
 ## Deferred
 
@@ -120,7 +122,11 @@ both command responses and serializes disconnect handling with transfer.
 Control commands are not automatically replayed on transport errors. The
 worker waits longer than Odoo's own FreeSWITCH timeout before it treats a
 command as failed. `end_call` queues an end frame, so the agent's last words
-are played before the hangup.
+are played before the hangup. `transfer_to_human` waits for queued speech, up
+to 30 seconds, before it asks Odoo to transfer. A caller who speaks during that
+wait skips the rest of the announcement and is transferred at once. A session
+that ends during the wait, for example through `end_call` in the same reply,
+transfers the caller instead of hanging up.
 Audio follows `delete_recording_after_transcription` once the transcript and
 summary are stored and the call holds that transcript.
 Call results write transcript and summary even without a recording, and only
