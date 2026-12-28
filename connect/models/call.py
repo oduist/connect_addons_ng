@@ -348,6 +348,12 @@ class Call(models.Model):
             raise AccessError('Only the call event handler can set the start time.')
         if 'voicemail_url' in vals and not self._can_set_voicemail_url():
             raise AccessError('Only the call event handler can set the voicemail address.')
+        if vals.get('summary'):
+            # Odoo checks constraints even for an unchanged value. Providers can
+            # deliver a summary again, which must not post it again.
+            summary = self._fields['summary'].convert_to_cache(vals['summary'], self)
+            if all(call.summary == summary for call in self.sudo()):
+                vals = {key: value for key, value in vals.items() if key != 'summary'}
         result = super().write(vals)
         if {'routing_company_id', 'partner', 'caller_user', 'answered_user'} & vals.keys():
             # Linked channels and recordings inherit the call's company.
@@ -645,6 +651,8 @@ class Call(models.Model):
         for call in calls:
             call_data = call.read(read_fields)[0]
             call_data['has_contact_number'] = bool(call._get_contact_number())
+            # The display name also holds the parent company.
+            call_data['partner_name'] = call.partner.sudo().name or False
             if call.called_users:
                 # Widgets expect a single [id, name] pair for direction and redial.
                 recipient = self.env.user if self.env.user in call.called_users else call.called_users[:1]

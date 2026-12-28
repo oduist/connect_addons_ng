@@ -12,11 +12,13 @@ import openai
 from odoo.addons.connect.compat import has_access
 from odoo import fields, models, api, release
 from odoo.exceptions import ValidationError, UserError
+from odoo.tools import html_sanitize
 
 
 logger = logging.getLogger(__name__)
 
 MAX_EXTEN_LEN = 4
+DEFAULT_CALL_DURATION_LIMIT = 7200
 PROTECTED_FIELDS = [
     "display_openai_api_key",
 ]
@@ -123,11 +125,17 @@ class Settings(models.Model):
             rec.web_base_url = (
                 self.env["ir.config_parameter"].sudo().get_param("web.base.url")
             )
-            rec.call_duration_limit = int(
+            limit = (
                 self.env["ir.config_parameter"]
                 .sudo()
-                .get_param("connect.call_duration_limit", "7200")
+                .get_param("connect.call_duration_limit", DEFAULT_CALL_DURATION_LIMIT)
             )
+            try:
+                rec.call_duration_limit = int(limit)
+            except ValueError:
+                # A typo in the parameter must not block the settings and calls.
+                logger.warning("Invalid connect.call_duration_limit: %s", limit)
+                rec.call_duration_limit = DEFAULT_CALL_DURATION_LIMIT
 
     @api.model
     def connect_notify(
@@ -135,6 +143,11 @@ class Settings(models.Model):
     ):
         if not notify_uid:
             notify_uid = self.env.uid
+        # Browsers render the message as HTML and any user can call this method
+        # for another user. Text already escaped by the caller stays as it is.
+        message = str(message or "")
+        if "<" in message:
+            message = str(html_sanitize(message, sanitize_attributes=True))
 
         if release.version_info[0] < 15:
             self.env["bus.bus"].sendone(
@@ -432,8 +445,13 @@ class Settings(models.Model):
 
     def reformat_numbers_button(self):
         for rec in self.env["res.partner"].search([]):
-            rec.phone = rec._normalize_phone(rec.phone)
-            rec.mobile = rec._normalize_phone(rec.mobile)
+            vals = {}
+            for field_name in ("phone", "mobile"):
+                number = rec._normalize_phone(rec[field_name])
+                if number != rec[field_name]:
+                    vals[field_name] = number
+            if vals:
+                rec.write(vals)
 
     @api.onchange("transcript_calls")
     def _require_openai_key(self):

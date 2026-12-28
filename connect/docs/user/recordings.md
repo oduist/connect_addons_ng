@@ -10,7 +10,7 @@ If call recording is enabled for your account, calls are automatically recorded.
 
 ### Playback
 
-Click the play button on any recording to listen in your browser. When Odoo serves the audio, you can seek within the recording. Downloads use a generic filename. Keep any local copy private.
+Click the play button on any recording to listen in your browser. When Odoo serves the audio, you can seek within the recording. Audio streamed from the provider downloads under a generic filename. Keep any local copy private.
 
 Caller and called numbers use the standard phone control on the **Info** tab of
 an individual recording form, so a dialable number can be used for click-to-call there. The
@@ -73,7 +73,7 @@ one) and two tabs below it:
 | Tab | Content |
 |-----|---------|
 | **Info** | The call, contact, caller and called users and numbers, start time, duration, status, and the transcription error if transcription failed. |
-| **Details** | The audio player, the full **Transcript**, and technical data: channel, SIDs, media URL, source, recording price, and **Transcription Price** (estimated Whisper speech-to-text cost in USD, based on OpenAI's processed duration). |
+| **Details** | The audio player, the full **Transcript**, and technical data: channel, SIDs, media URL and source. Connect administrators also see the recording price and **Transcription Price** (estimated Whisper speech-to-text cost in USD, based on OpenAI's processed duration). |
 
 Shared results remain available on the linked call even if the
 recording is later deleted. The price remains on retained recording records.
@@ -108,5 +108,5 @@ optional **Partner** and **Users** columns.
 | **Partner** | Linked contact. |
 | **Users** | Internal Odoo users who participated in the call. |
 | **Duration** | Recording length. |
-| **Summary** | Truncated AI summary for quick review. |
+| **Summary** | AI summary for quick review. |
 | **Date** | Date and time when the recording record was created. |
