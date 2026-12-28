@@ -72,6 +72,38 @@ class TestLivekitOriginate(LivekitTestCommon):
         self.assertTrue(any(
             p.get('action') == 'join' for _, _, p in sent))
 
+    def test_failure_after_dialing_ends_the_carrier_leg(self):
+        rooms = []
+
+        def _api(path, request):
+            if path == 'room.create_room':
+                rooms.append(request.name)
+            if path == 'sip.create_sip_participant':
+                # The server may still dial after a client timeout.
+                raise ValidationError('Cannot reach the LiveKit server')
+            return MagicMock()
+
+        with self.mock_api(side_effect=_api):
+            with self.assertRaises(ValidationError):
+                self.settings.originate_call(
+                    '+15559998877', user=self.admin_user)
+        self.assertFalse(self.env['connect.call'].search(
+            [('livekit_room_name', '=', rooms[0])]))
+        undone = self.run_livekit_rollback()
+        self.assertEqual([(path, request.room) for path, request in undone],
+                         [('room.delete_room', rooms[0])])
+
+    def test_originate_validates_the_number(self):
+        with self.mock_api(
+                return_value=MagicMock(sip_call_id='CALL_fmt')) as api:
+            for number in (False, '', '+1555123 ext. 4'):
+                with self.assertRaises(ValidationError):
+                    self.settings.originate_call(number, user=self.admin_user)
+            api.assert_not_called()
+            self.settings.originate_call(
+                '+1 (555) 999.88-77', user=self.admin_user)
+            self.assertEqual(api.call_args.args[1].sip_call_to, '+15559998877')
+
     def test_originate_reuses_webhook_created_call(self):
         def _api(path, request=None):
             if path == 'sip.create_sip_participant':

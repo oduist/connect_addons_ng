@@ -1,6 +1,11 @@
 import json
+from contextlib import contextmanager
+from unittest.mock import patch
 
 from odoo.tests import tagged, HttpCase
+
+from ..controllers.webhooks import (
+    LivekitWebhooksController, MAX_RECORDING_UPLOAD_BYTES)
 
 
 @tagged('post_install', '-at_install')
@@ -71,3 +76,29 @@ class TestLivekitWebhooks(HttpCase):
         data = resp.json()
         self.assertEqual(data['id'], agent.id)
         self.assertEqual(data['tool_token'], agent.sudo().tool_token)
+
+    def test_webhook_and_upload_share_the_room_lock(self):
+        locked = []
+
+        @contextmanager
+        def lock(call, room_name):
+            locked.append(room_name)
+            yield
+
+        with patch.object(type(self.env['connect.call']),
+                          '_livekit_webhook_lock', lock):
+            self.url_open(
+                '/livekit/webhook',
+                data=json.dumps({'event': 'egress_ended', 'egressInfo': {
+                    'egressId': 'EG_l', 'roomName': 'meet-lock'}}),
+                headers={'Content-Type': 'application/webhook+json'})
+            self.opener.put(
+                self.base_url() + '/livekit/webhook/recording/'
+                'meet-lock-2026-12-28T073322.ogg', data=b'audio',
+                headers={'Authorization': 'Bearer agent-secret'})
+        self.assertEqual(locked, ['meet-lock', 'meet-lock'])
+
+    def test_upload_accepts_files_above_the_odoo_default(self):
+        routing = LivekitWebhooksController.recording_upload.original_routing
+        self.assertEqual(
+            routing['max_content_length'], MAX_RECORDING_UPLOAD_BYTES)

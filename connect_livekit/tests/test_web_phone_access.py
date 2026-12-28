@@ -69,3 +69,13 @@ class TestLivekitWebPhoneAccess(LivekitTestCommon):
             self.admin_user).get_livekit_phone_config()
         self.assertTrue(config.get('enabled'))
         self.assertEqual(config.get('ws_url'), 'ws://livekit:7880')
+
+    def test_hangup_reports_a_refused_room_close(self):
+        self.env['connect.call'].create({
+            'direction': 'outgoing', 'status': 'in-progress',
+            'caller_user': self.admin_user.id,
+            'livekit_room_name': 'out-refused'})
+        phone = self.env['connect.user'].with_user(self.admin_user)
+        with self.mock_api(side_effect=ValidationError('refused')):
+            with self.assertRaises(ValidationError):
+                phone.livekit_hangup_room('out-refused')
