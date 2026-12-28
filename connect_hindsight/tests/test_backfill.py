@@ -102,6 +102,20 @@ class TestBackfill(MemoryCommon):
         self.assertEqual(job.state, "running")
         self.assertEqual(self._count(), 1)
 
+    def test_dates_use_the_time_zone_of_the_job_owner(self):
+        self._historical_message()
+        last = self.env["mail.message"].search([], order="id desc", limit=1)
+        last.date = "2024-01-02 03:00:00"  # still January 1 in Los Angeles
+        admin = new_test_user(self.env, login="hs_admin_tz", tz="America/Los_Angeles",
+                              groups="base.group_user,connect.group_admin")
+        job = self.env["connect.hindsight.backfill"].with_user(admin).create({
+            "date_from": "2024-01-01", "date_to": "2024-01-01",
+            "last_message_id": last.id - 1})
+        cron_user = self.env.ref("base.user_root")
+        cron_user.tz = "UTC"
+        job.with_user(cron_user).with_context(tz=False)._process_batch()
+        self.assertEqual(job.processed, 1)
+
     def test_broken_message_is_skipped(self):
         self._historical_message()
         last = self.env["mail.message"].search([], order="id desc", limit=1)
