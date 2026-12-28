@@ -4,6 +4,7 @@ import secrets
 
 from odoo import http
 from odoo.http import Response, request
+from odoo.tools import plaintext2html
 
 
 class PipecatController(http.Controller):
@@ -123,13 +124,16 @@ class PipecatController(http.Controller):
         if not isinstance(summary, str) or not isinstance(transcript, str):
             return self._json({'error': 'invalid_result'}, status=400)
         analysis = {key: value for key, value in (
-            ('summary', summary), ('transcript', transcript),
+            # The summary is an HTML field, which would join all lines.
+            ('summary', summary and plaintext2html(summary)),
+            ('transcript', transcript),
         ) if value}
         recording = self._webhook_env('connect.recording').search([
             ('source', '=', 'freeswitch'),
             ('call_sid', '=', call_uuid),
             ('sid', '=', call_uuid + '__pipecat'),
         ], limit=1)
+        recording_id = recording.id
         if analysis:
             if recording:
                 recording.with_context(tracking_disable=True).write(dict(
@@ -137,10 +141,17 @@ class PipecatController(http.Controller):
                 ))
             if not recording or recording.call != channel.call:
                 channel.call.write(analysis)
+            if (summary and recording.call and transcript
+                    and recording.call.transcript == transcript):
+                # The webhook user cannot delete recordings. The retention
+                # setting decides whether the processed audio is kept. A later
+                # segment can own the call's transcript; then this recording
+                # holds the only copy of the agent conversation.
+                recording.sudo()._delete_after_successful_transcription()
         return self._json({
             'ok': True,
             'call_id': channel.call.id if channel.call else False,
-            'recording_id': recording.id if recording else False,
+            'recording_id': recording_id,
         })
 
     @http.route(
@@ -191,6 +202,13 @@ class PipecatController(http.Controller):
         stopped = settings._freeswitch_api('uuid_audio_fork', '{} stop pipecat'.format(call_uuid))
         if not self._command_ok(stopped):
             return self._json({'ok': False, 'error': 'fork_stop_failed'})
+        recording_url = settings._get_recording_webhook_url()
+        if recording_url:
+            # record_session survives a transfer and would record the human
+            # conversation too. Stopping uploads the file, so do not wait for
+            # it. A call without an agent recording only logs an error.
+            settings._freeswitch_api('bgapi', 'uuid_record {} stop {}/{}__pipecat.wav'.format(
+                call_uuid, recording_url.rstrip('/'), call_uuid))
         result = settings._freeswitch_api(
             'uuid_transfer', '{} {}'.format(call_uuid, agent.transfer_exten.number),
         )
