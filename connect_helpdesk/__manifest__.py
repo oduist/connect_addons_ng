@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Helpdesk',
-    'version': '20.0.1.0.8',
+    'version': '20.0.1.0.9',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
