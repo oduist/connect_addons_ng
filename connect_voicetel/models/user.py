@@ -169,10 +169,19 @@ class User(models.Model):
         return users.search([('voicetel_username', '=', userinfo)], limit=1)
 
     @api.model
-    def _voicetel_request_user(self, userinfo):
-        """User behind the Caller of a VoiceML request."""
-        return (self._voicetel_user_by_username(userinfo)
-                or self.env['connect.user'].get_user_by_uri(userinfo))
+    def _voicetel_request_user(self, request):
+        """User behind the Caller of a VoiceML request.
+
+        On a leg we dialed, the caller is the number we presented: 101 is an
+        extension there, even when a colleague has the username 101.
+        """
+        users = self.env['connect.user']
+        caller = request.get('Caller')
+        if not str(request.get('Direction') or '').startswith('outbound'):
+            user = users._voicetel_user_by_username(caller)
+            if user:
+                return user
+        return users.get_user_by_uri(caller)
 
     voicetel_sid = fields.Char('VoiceTel Credential SID', readonly=True)
     # Kept readable by its owner: the browser phone registers with the SIP
@@ -655,7 +664,7 @@ class User(models.Model):
         ]
 
     def _voicetel_get_caller_id(self, request, params):
-        caller_user = self._voicetel_request_user(request.get('Caller'))
+        caller_user = self._voicetel_request_user(request)
         if caller_user:
             callerId = caller_user.voicetel_caller_id()
         else:
@@ -665,7 +674,7 @@ class User(models.Model):
         return callerId
 
     def _voicetel_get_caller_name(self, request, params):
-        caller_user = self._voicetel_request_user(request.get('Caller'))
+        caller_user = self._voicetel_request_user(request)
         caller_name = params.get('CallerName', False)
         if caller_user:
             caller_name = caller_user.name
