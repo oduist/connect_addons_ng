@@ -1,4 +1,5 @@
 import logging
+import re
 from psycopg2.extensions import TransactionRollbackError
 from markupsafe import escape
 from odoo import fields, models, api, release, SUPERUSER_ID
@@ -432,9 +433,11 @@ class Call(models.Model):
         channel.call.duration = root.duration
 
         # Set called from 2nd leg for click2call external calls. A leg without
-        # a parsable destination must not erase the number that was dialed.
+        # a parsable destination must not erase the number that was dialed, and
+        # neither may a SIP name, such as the identifier of an AI agent.
         if (channel.called_number and channel.parent_channel
-                and channel.parent_channel.technical_direction == 'outbound-api'):
+                and channel.parent_channel.technical_direction == 'outbound-api'
+                and (not channel.call.called or re.fullmatch(r'\+?\d+', channel.called_number))):
             channel.call.called = channel.called_number
 
         # Add called users (avoid duplicates)
