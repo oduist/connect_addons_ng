@@ -191,10 +191,9 @@ class InfobipWhatsappSender(models.Model):
         self.ensure_one()
         if not self.number:
             raise ValidationError('WhatsApp sender has no number configured.')
-        if res_model and res_id:
-            # The note is posted with sudo(), so check the sender first.
-            self.env[res_model].browse(res_id).exists().check_access('read')
         Message = self.env['connect.message']
+        # The note is posted with sudo(), so check the sender first.
+        res_model, res_id = Message._infobip_linked_record(res_model, res_id)
         recipient = Message._infobip_format_number(
             Message._infobip_clean_number(recipient))
         if not re.match(r'^\+[1-9][0-9]+$', recipient):

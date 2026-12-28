@@ -12,6 +12,7 @@ from odoo.exceptions import AccessError, ValidationError
 from odoo.addons.connect.models.res_partner import format_number
 from odoo.addons.connect.models.settings import PROTECTED_FIELDS, debug
 
+from .channel import MAX_CONNECT_TIMEOUT
 
 logger = logging.getLogger(__name__)
 
@@ -291,7 +292,7 @@ class Settings(models.Model):
         """Extension as dialed, or a phone number in E.164 form."""
         dialed = re.sub(r'[\s().-]', '', number) if isinstance(number, str) else ''
         # Extension 0100 is not extension 100.
-        if len(dialed) <= MAX_EXTEN_LEN and self.env[
+        if dialed and self.env[
                 'connect.infobip.exten'].sudo().search_count([('number', '=', dialed)]):
             return dialed
         digits = strip_number(dialed)
@@ -363,7 +364,8 @@ class Settings(models.Model):
         if first_flow.callflow_type == 'phone':
             endpoint = {
                 'type': 'PHONE',
-                'phoneNumber': connect_user.infobip_phone_number,
+                # Infobip documents its phone numbers without the plus.
+                'phoneNumber': connect_user.infobip_phone_number.lstrip('+'),
             }
         else:
             endpoint = {
@@ -405,9 +407,11 @@ class Settings(models.Model):
             custom_data['CallerName'] = caller_name
         payload = {
             'endpoint': endpoint,
-            'from': callerId,
+            'from': (callerId.lstrip('+') if endpoint['type'] == 'PHONE'
+                     else callerId),
             'callsConfigurationId': cfg,
-            'connectTimeout': int(first_flow.ring_timeout or 30),
+            'connectTimeout': min(
+                first_flow.ring_timeout or 30, MAX_CONNECT_TIMEOUT),
             'customData': custom_data,
         }
         call_duration_limit = int(
@@ -428,10 +432,11 @@ class Settings(models.Model):
             return
         # Create the leg under the same per-callId advisory lock the webhook
         # handlers take, so an event racing this transaction cannot create
-        # a duplicate channel.
+        # a duplicate channel. Do not wait for the lock: its holder is logging
+        # this leg, and a deadlock here would make Odoo place the call again.
         self.env.cr.execute(
-            'SELECT pg_advisory_xact_lock(hashtext(%s))', [sid])
-        if self._infobip_leg_logged(sid):
+            'SELECT pg_try_advisory_xact_lock(hashtext(%s))', [sid])
+        if not self.env.cr.fetchone()[0] or self._infobip_leg_logged(sid):
             # The event carried all details of the leg in customData.
             return
         Channel = self.env['connect.channel'].sudo()

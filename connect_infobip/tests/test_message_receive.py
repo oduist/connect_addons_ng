@@ -193,6 +193,35 @@ class TestInfobipMessageReceive(InfobipTestCommon):
             'message': {'type': 'INTERACTIVE_BUTTON_REPLY', 'id': '1', 'title': 'Yes'}})
         self.assertEqual(values['body'], 'Yes')
 
+    def test_whatsapp_message_without_text_is_not_empty(self):
+        for content, body in [
+            ({'type': 'LOCATION', 'latitude': 0, 'longitude': 2.5, 'name': 'Office',
+              'url': 'https://example.com/office'},
+             'Office, 0, 2.5, https://example.com/office'),
+            ({'type': 'REACTION', 'emoji': '\U0001F44D', 'action': 'ADDED'}, '\U0001F44D'),
+            ({'type': 'CONTACT', 'contacts': []}, '[CONTACT]'),
+        ]:
+            values = self.env['connect.message']._infobip_whatsapp_values({
+                'messageId': 'wa-3', 'from': '15550002222', 'to': '15550001111',
+                'message': content})
+            self.assertEqual(values['body'], body)
+            self.assertNotIn('media_url', values)
+
+    def test_reply_never_threads_on_a_ledger_message(self):
+        Message = self.env['connect.message'].sudo()
+        source = Message.create({
+            'message_type': 'sms', 'status': 'received',
+            'from_number': '+15550002222', 'to_number': '+15550001111'})
+        Message.create({
+            'message_type': 'sms', 'status': 'sent', 'sender_user': self.env.user.id,
+            'from_number': '+15550001111', 'to_number': '+15550002222',
+            'res_model': 'connect.message', 'res_id': source.id})
+        reply = Message._infobip_dispatch_inbound({
+            'message_sid': 'reply-1', 'message_type': 'sms', 'status': 'received',
+            'from_number': '+15550002222', 'to_number': '+15550001111', 'body': 'Hi'})
+        self.assertEqual(reply.res_model, 'res.partner')
+        self.assertEqual(reply.partner.id, reply.res_id)
+
     def test_late_pending_report_keeps_the_final_status(self):
         message = self.env['connect.message'].sudo().create({
             'message_type': 'sms', 'from_number': '+15550001111',

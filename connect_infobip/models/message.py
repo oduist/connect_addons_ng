@@ -68,7 +68,11 @@ class ConnectMessage(models.Model):
     @api.model
     def _infobip_clean_number(self, number):
         """Drop the separators people type inside a phone number."""
-        return re.sub(r'[\s().-]', '', number or '')
+        number = (number or '').strip()
+        if number.startswith(('+', '00')):
+            # The zero of +44 (0)20 is dialed only inside the country.
+            number = number.replace('(0)', '')
+        return re.sub(r'^00', '+', re.sub(r'[\s().-]', '', number))
 
     @api.model
     def _infobip_message_values(self, result):
@@ -87,20 +91,32 @@ class ConnectMessage(models.Model):
     def _infobip_whatsapp_values(self, result):
         """Map one inbound WhatsApp result (typed message object)."""
         message = result.get('message') or {}
+        # The link of a location opens a map or a page, not a file.
+        is_location = message.get('type') == 'LOCATION'
+        media_url = False if is_location else message.get('url')
+        fallback = ''
+        if is_location:
+            fallback = ', '.join(str(message[key]) for key in (
+                'name', 'address', 'latitude', 'longitude', 'url')
+                if message.get(key) not in (None, ''))
+        if not fallback and message.get('type') and not media_url:
+            # Name the type, or the user sees an empty message.
+            fallback = '[{}]'.format(message['type'])
         values = {
             'message_sid': result.get('messageId'),
             'from_number': self._infobip_format_number(result.get('from')),
             'to_number': self._infobip_format_number(result.get('to')),
             'body': (message.get('text') or message.get('caption')
                      # Button and list replies carry only a title.
-                     or message.get('title') or ''),
+                     or message.get('title') or message.get('emoji')
+                     or fallback),
             'num_media': 0,
             'status': 'received',
             'message_type': 'WhatsApp',
         }
-        if message.get('url'):
+        if media_url:
             values.update({
-                'media_url': message.get('url'),
+                'media_url': media_url,
                 'num_media': 1,
             })
         return values
@@ -167,6 +183,8 @@ class ConnectMessage(models.Model):
             target_msg
             and target_msg.res_model
             and target_msg.res_id
+            # A ledger message has no chatter and is no destination.
+            and target_msg.res_model != self._name
             # The module owning the linked record may be uninstalled.
             and target_msg.res_model in self.env
         ):
@@ -366,6 +384,25 @@ class ConnectMessage(models.Model):
                 message.res_model, message.res_id, connect_partner.id,
                 'Failed to send this WhatsApp message')
 
+    @api.model
+    def _infobip_linked_record(self, res_model, res_id):
+        """Record that gets the note and the customer's next replies."""
+        if not res_model or not res_id or res_model not in self.env:
+            # The module owning the record may be uninstalled.
+            return None, None
+        record = self.env[res_model].browse(res_id).exists()
+        record.check_access('read')
+        if res_model != self._name:
+            return res_model, res_id
+        # Written from the form of a ledger message: continue on its record.
+        for model, linked_id in [
+                (record.res_model, record.res_id), ('res.partner', record.partner.id)]:
+            if model and linked_id and model != self._name and model in self.env:
+                linked = self.env[model].browse(linked_id).exists()
+                if linked and linked.has_access('read'):
+                    return model, linked_id
+        return None, None
+
     def send(
         self,
         recipient,
@@ -382,10 +419,12 @@ class ConnectMessage(models.Model):
         # Portal users can reach this method over RPC too.
         self.env['connect.message'].check_access('read')
         sender_user = self.env.user
-        if res_model and res_id:
-            # The note is posted as superuser, so check the sender first.
-            self.env[res_model].browse(res_id).exists().check_access('read')
+        # The note is posted as superuser, so check the sender first.
+        res_model, res_id = self._infobip_linked_record(res_model, res_id)
         recipient = self._infobip_clean_number(recipient)
+        if not recipient.startswith('0'):
+            # Replies arrive in international form and must match this number.
+            recipient = self._infobip_format_number(recipient)
         message_data = {
             'message_type': 'sms',
             'to_number': recipient,
