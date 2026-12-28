@@ -361,6 +361,7 @@ class ElevenlabsAgent(models.Model):
             raise AccessError('Call context requires an authenticated webhook.')
         agent = self._linked_agent(agent_uid)
         call = self.env["connect.call"]
+        leg_sid = ""
         if agent_uid and (not agent or agent._history_disabled()):
             return {"type": "conversation_initiation_client_data", "dynamic_variables": {}}
         if call_ref:
@@ -368,6 +369,7 @@ class ElevenlabsAgent(models.Model):
                 call = call._elevenlabs_tool_call({"call_id": call_ref, "channel_sid": parent_sid})
                 if not call or call.elevenlabs_agent != agent:
                     return {"type": "conversation_initiation_client_data", "dynamic_variables": {}}
+                leg_sid = parent_sid
             else:
                 # Local callers can render a preview without a provider session.
                 try:
@@ -378,6 +380,7 @@ class ElevenlabsAgent(models.Model):
             call = call._elevenlabs_existing_call({"agent_id": agent_uid}, call_sid)
             if call and not call._elevenlabs_tool_call({"call_id": call.id, "channel_sid": call_sid}):
                 return {"type": "conversation_initiation_client_data", "dynamic_variables": {}}
+            leg_sid = call_sid
             if not call and caller and called:
                 partner = call._elevenlabs_partner(caller, agent.company_id)
                 call = call.create({
@@ -409,7 +412,8 @@ class ElevenlabsAgent(models.Model):
             partner = call.caller_user.partner_id
 
         parent = call.channels.filtered(lambda leg: not leg.parent_sid)[:1] if call else False
-        channel_sid = parent.sid if parent else call_sid
+        # A colleague can forward the customer's leg of an outgoing call and hang up the first leg.
+        channel_sid = leg_sid or (parent.sid if parent else call_sid)
         dyn = {
             "call_id": str(call.id) if call else "",
             "sip_connect_call_ref": str(call.id) if call else "",
