@@ -35,7 +35,9 @@ class Call(models.Model):
     # the recording cron then polls the session recordings.
     eightx8_recording_pending = fields.Boolean(
         readonly=True, copy=False, index=True)
-    eightx8_recording_attempts = fields.Integer(readonly=True, copy=False)
+    # The cron takes the lowest number first. PostgreSQL sorts NULL last.
+    eightx8_recording_attempts = fields.Integer(
+        default=0, readonly=True, copy=False)
 
     # -- VCA dispatch ------------------------------------------------------
 
@@ -157,6 +159,12 @@ class Call(models.Model):
         Channel = self.env['connect.channel']
         first_sid = legs[0].get('callId') if legs else None
         call = self.browse()
+        # The last status event registered the call when every leg had ended.
+        # The summary only refines the outcome, so do not post the call again.
+        logged = Channel._eightx8_session_channels(session_id)
+        registered = bool(logged) and all(
+            leg.status in CALL_END_STATUSES for leg in logged) and all(
+            leg.get('callId') in logged.mapped('sid') for leg in legs)
         # Without earlier status events the first leg ends before the others
         # are logged. Register the call once, when every leg is known.
         ended = Channel.browse()
@@ -188,7 +196,7 @@ class Call(models.Model):
             self.process_call_event(
                 channel.with_context(connect_late_event=True), error_data)
             call = call or channel.call
-        if ended:
+        if ended and not registered:
             self.process_call_event(ended)
         if not call:
             call = self.search(
