@@ -75,8 +75,7 @@ Independently of auto-creation, when a call starts the module tries to attach an
 - Matching is by `phone_normalized`, the international form of the ticket's
   `partner_phone`. Local numbers use the country of the customer, then of the
   ticket company. A local caller number is read in the current company's
-  country first. With `disable_phone_format` on, only punctuation and leading
-  zeros are removed.
+  country first.
 - After somebody unlinks a ticket, later events of that call do not link one again.
 - A caller ID without a number, such as `anonymous` or the number
   Twilio sends for a hidden caller, matches no ticket and is not stored as its phone.
