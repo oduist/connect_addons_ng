@@ -270,12 +270,25 @@ def migrate(cr, version):
             if cr.rowcount:
                 _logger.info("reparented %s orphaned menu children to top level", cr.rowcount)
         elif model == 'ir.ui.view':
+            # An extension without a parent violates a check constraint and
+            # cannot render. Archive it, and drop its xmlid so the owning
+            # module creates an active view again when it loads.
             cr.execute(
-                'UPDATE ir_ui_view SET inherit_id = NULL WHERE inherit_id = ANY(%s)',
+                """
+                UPDATE ir_ui_view
+                   SET inherit_id = NULL, mode = 'primary', active = FALSE
+                 WHERE inherit_id = ANY(%s)
+             RETURNING id
+                """,
                 (ids,),
             )
-            if cr.rowcount:
-                _logger.info("detached %s views inheriting from orphaned views", cr.rowcount)
+            detached = [row[0] for row in cr.fetchall()]
+            if detached:
+                cr.execute(
+                    "DELETE FROM ir_model_data WHERE model = 'ir.ui.view' AND res_id = ANY(%s)",
+                    (detached,),
+                )
+                _logger.warning("archived views inheriting from orphaned views: %s", detached)
         cr.execute(
             f'DELETE FROM "{table}" WHERE id = ANY(%s)',
             (ids,),
