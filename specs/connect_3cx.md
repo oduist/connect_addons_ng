@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect 3CX
 - **Technical:** `connect_3cx`
-- **Version:** 18.0.1.0.3
+- **Version:** 18.0.1.0.4
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -152,6 +152,8 @@ into core `process_channel_event` + `process_call_event`:
   number missing from the first event is added to the call later;
 - `call.started_at` is the event time, also for events delivered late;
 - remove of a participant without any known state creates no call;
+- extensions resolve only through `threecx_exten`, never through another
+  provider's numbering (`resolve_pbx_users=False`, also in the journal);
 - remove: `completed` with duration `ts − threecx_answered` when
   answered, else `no-answer`.
 
@@ -241,7 +243,8 @@ writing the moment the admin disables the tier):
   matched to the channel by `threecx_callid`. The published XAPI has no
   call id on recordings, so otherwise the answered agent channel with the
   same extension and external number that was connected at `start_time`
-  is used (orphan `call_sid` `3cxrec-<recid>` without a match); **no** `skip_transcription` — this is
+  is used. The recording's own start and end time give its duration, else
+  the channel does (orphan `call_sid` `3cxrec-<recid>` without a match); **no** `skip_transcription` — this is
   real audio, core transcription applies;
 - `POST /3cx/webhook/heartbeat` — agent status stamps.
 - `GET /3cx/api/config` (`controllers/agent_api.py`, Bearer + `sudo()`)
@@ -251,7 +254,9 @@ writing the moment the admin disables the tier):
 In deep mode `report_call` first calls `_merge_into_agent_channel()`:
 match an agent-created channel (`sid like '3cxcc-%'`, same
 extension/number leg shape, numbers compared on their trailing digits,
-`call.started_at` within ±180 s of `start_utc_millis`) and attach the 3CX-AI-only artifacts
+`call.started_at` within ±180 s of `start_utc_millis`, or
+`threecx_answered` within ±180 s of `established_utc_millis` after a long
+queue wait) and attach the 3CX-AI-only artifacts
 (transcript/summary/recording URL fill-if-empty on the channel's
 recording, or a reference recording when the poller produced none);
 falls back to the phase-1 creation path when nothing matches.
@@ -324,7 +329,11 @@ with a JSON runtime cache, debounced reconciler, heartbeat. Modules:
   backoff, token invalidation on failure, reconcile on reconnect);
 - `handler.py` + `state.py` — participant registry: Upsert → re-GET
   entity → store + emit; Remove → emit last-known state; synthetic
-  removes for the reconciler;
+  removes for the reconciler. The registry is saved to `participants.json`
+  next to the state file (at every participant reconcile and on shutdown), so
+  calls that ended while the agent was down get a remove timed at the last
+  save and live calls are sent again. A participant id reused by another call
+  ends the previous one;
 - `recordings.py` — XAPI poller tracking the highest seen recording id
   in the state file; defensive metadata pass-through, stops advancing
   past a failed upload (Odoo dedupes by recording id). A recording that

@@ -28,6 +28,8 @@ from psycopg2 import OperationalError
 from odoo import fields, http
 from odoo.http import Response, request
 
+from ..models.channel import FINAL_STATUSES
+
 logger = logging.getLogger(__name__)
 
 # 3CX CallType -> (call kind, final channel status). The template has no
@@ -210,17 +212,20 @@ class ThreeCXWebhooksController(http.Controller):
         if not number:
             return self._json({'error': 'no_number'}, status=400)
         try:
-            result = None
-            # Deep tier (ADR-035): live events own channel creation —
-            # the journal merges its 3CX-AI-only data (transcript,
-            # summary, recording URL) into the agent-created call
-            # instead of duplicating it.
-            if request.env['connect.settings'].sudo().get_param(
-                    'threecx_agent_enabled'):
-                result = self._merge_into_agent_channel(
-                    payload, call_type, number)
-            if result is None:
-                result = self._process_journal(payload, call_type, number)
+            # A 500 response still commits: leave no half-written call.
+            with request.env.cr.savepoint():
+                result = None
+                # Deep tier (ADR-035): live events own channel creation —
+                # the journal merges its 3CX-AI-only data (transcript,
+                # summary, recording URL) into the agent-created call
+                # instead of duplicating it.
+                if request.env['connect.settings'].sudo().get_param(
+                        'threecx_agent_enabled'):
+                    result = self._merge_into_agent_channel(
+                        payload, call_type, number)
+                if result is None:
+                    result = self._process_journal(
+                        payload, call_type, number)
         except OperationalError:
             # A live event can update the same call. Odoo retries the request.
             raise
@@ -252,6 +257,8 @@ class ThreeCXWebhooksController(http.Controller):
             'sid': sid,
             'status': status,
             'duration': duration,
+            # Extensions belong to 3CX: another provider can use the same one.
+            'resolve_pbx_users': False,
         }
         exten = agent or queue
         if kind == 'inbound':
@@ -304,8 +311,9 @@ class ThreeCXWebhooksController(http.Controller):
         """Attach the journal data to a recent agent-created channel.
 
         Match: same leg shape (agent extension vs external number, per
-        call direction), SID created by the agent (``3cxcc-``), start
-        time within MERGE_WINDOW_SECONDS. Numbers compare on their
+        call direction), SID created by the agent (``3cxcc-``), start or
+        answer time within MERGE_WINDOW_SECONDS: a caller can wait in a
+        queue long before the extension rings. Numbers compare on their
         trailing digits: the template adds a plus sign and the Call
         Control API reports the number as the PBX received it.
         Returns the result dict, or None when nothing matches (the
@@ -327,15 +335,28 @@ class ThreeCXWebhooksController(http.Controller):
         # was unavailable.
         window = timedelta(seconds=cls.MERGE_WINDOW_SECONDS)
         digits = request.env['connect.user']._originate_digits
+        near = ['&', ('call.started_at', '>=', start_dt - window),
+                ('call.started_at', '<=', start_dt + window)]
+        answer_dt = _dt_from_millis(
+            _to_int(payload.get('established_utc_millis')))
+        if answer_dt:
+            near = ['|'] + near + [
+                '&', ('threecx_answered', '>=', answer_dt - window),
+                ('threecx_answered', '<=', answer_dt + window)]
+
+        def distance(channel):
+            distances = [abs(channel.call.started_at - start_dt)]
+            if answer_dt and channel.threecx_answered:
+                distances.append(abs(channel.threecx_answered - answer_dt))
+            return min(distances)
+
         candidates = Channel.search([
             ('sid', 'like', '3cxcc-%'),
             (own, '=', exten),
-            ('call.started_at', '>=', start_dt - window),
-            ('call.started_at', '<=', start_dt + window),
-        ], order='id desc').filtered(
+            ('call', '!=', False),
+        ] + near, order='id desc').filtered(
             lambda c: digits(c[external]) == digits(number))
-        channel = candidates.sorted(
-            key=lambda c: abs(c.call.started_at - start_dt))[:1]
+        channel = candidates.sorted(key=distance)[:1]
         if not channel:
             return None
         # Partner backfill from our own lookup output.
@@ -399,6 +420,8 @@ class ThreeCXWebhooksController(http.Controller):
                     'media_url': recording_url or False,
                     'transcript': transcript or False,
                     'summary': summary_html,
+                    'start_time': channel.threecx_answered
+                                  or channel.call.started_at,
                     'duration': channel.duration,
                     'caller_number': channel.caller_number,
                     'called_number': channel.called_number,
@@ -505,7 +528,11 @@ class ThreeCXWebhooksController(http.Controller):
         # Partner creation is business data the webhook group has no ACL
         # for: token-gated sudo, blast radius documented in ADR-034.
         try:
-            partner = self._webhook_sudo('res.partner').create(vals)
+            # A 500 response still commits: leave no rejected contact.
+            with request.env.cr.savepoint():
+                partner = self._webhook_sudo('res.partner').create(vals)
+        except OperationalError:
+            raise
         except Exception:
             logger.exception('Error creating partner from 3CX:')
             return self._json({'error': 'processing_error'}, status=500)
@@ -576,8 +603,9 @@ class ThreeCXWebhooksController(http.Controller):
 
         def matches(channel):
             answered = channel.threecx_answered
-            if start_time > answered + timedelta(
-                    seconds=channel.duration) + slack:
+            # The duration of a live channel is not known yet.
+            if channel.status in FINAL_STATUSES and start_time > (
+                    answered + timedelta(seconds=channel.duration) + slack):
                 return False
             if channel.technical_direction == 'outbound-api':
                 own, own_number = caller_ext, channel.caller_number
@@ -633,9 +661,10 @@ class ThreeCXWebhooksController(http.Controller):
             channel = request.env['connect.channel'].sudo()
             callid = _clean(params.get('callid'))
             if callid:
-                channel = channel.search(
-                    [('threecx_callid', '=', callid)],
-                    order='id desc', limit=1)
+                legs = channel.search(
+                    [('threecx_callid', '=', callid)], order='id desc')
+                # Other legs of a ring group only rang.
+                channel = (legs.filtered('threecx_answered') or legs)[:1]
             start_time = _dt_from_iso(params.get('start_time'))
             end_time = _dt_from_iso(params.get('end_time'))
             if not channel and start_time:
@@ -662,23 +691,25 @@ class ThreeCXWebhooksController(http.Controller):
                     'called_user': channel.called_user.id,
                     'partner': channel.partner.id
                                if channel.partner else False,
-                    'duration': channel.duration,
                     'caller_number': channel.caller_number,
                     'called_number': channel.called_number,
                 })
+                # An on-demand recording is shorter than the call, and the
+                # end of the call can still be on its way.
+                vals.setdefault('duration', channel.duration)
             reference = channel and Recording.sudo().search([
                 ('channel', '=', channel.id), ('source', '=', '3cx'), ('sid', '=', False),
             ], limit=1)
-            if reference:
-                if not reference.transcript:
-                    vals['transcription_pending'] = bool(
-                        request.env['connect.settings'].sudo().get_param('transcript_calls'))
-                reference.write(vals)
-                recording = reference
-            else:
-                # A 500 response still commits. Leave no partial record that
-                # would make the agent's retry look like a duplicate.
-                with request.env.cr.savepoint():
+            # A 500 response still commits. Leave no partial record that
+            # would make the agent's retry look like a duplicate.
+            with request.env.cr.savepoint():
+                if reference:
+                    if not reference.transcript:
+                        vals['transcription_pending'] = bool(
+                            request.env['connect.settings'].sudo().get_param('transcript_calls'))
+                    reference.write(vals)
+                    recording = reference
+                else:
                     recording = Recording.create(vals)
             logger.info(
                 '3CX recording created: id=%s, recid=%s, channel=%s, '

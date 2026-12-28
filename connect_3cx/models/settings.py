@@ -149,6 +149,13 @@ class Settings(models.Model):
                          "display_threecx_client_secret"):
                 if isinstance(vals.get(name), str):
                     vals = dict(vals, **{name: vals[name].strip()})
+            url = vals.get("threecx_pbx_url")
+            if isinstance(url, str):
+                # Without a scheme the browser opens the dial URL inside Odoo.
+                url = url.strip()
+                if url and "://" not in url:
+                    url = "https://" + url
+                vals = dict(vals, threecx_pbx_url=url)
         res = super().write(vals)
         # Nudge the agent to re-pull its config when 3CX settings
         # change. Status fields are excluded — they are written by
@@ -410,6 +417,7 @@ class Settings(models.Model):
                 "technical_direction": "outbound-api",
                 "status": "queued",
                 "caller_pbx_user_id": connect_user.id,
+                "resolve_pbx_users": False,
             })
             channel.write({
                 "threecx_callid": str(callid),
