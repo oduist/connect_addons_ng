@@ -53,7 +53,7 @@ function setup({orm = async () => ({}), extra = {}} = {}) {
     const agents = []
     const timers = []
     const builder = {
-        setAudio() { return this }, setCustomData() { return this }, build() { return {} },
+        setAudio() { return this }, setCustomData(data) { this.data = data; return this }, build() { return {} },
     }
     const InfobipRTC = {
         ApplicationCallOptions: {builder: () => builder},
@@ -78,7 +78,7 @@ function setup({orm = async () => ({}), extra = {}} = {}) {
         searchPartner: async function (number) { this.state.callerId = {phoneNumber: number} },
     })
     phone.initUserAgent()
-    return {phone, agents, timers, notices}
+    return {phone, agents, timers, notices, builder}
 }
 
 const flush = () => new Promise((resolve) => setImmediate(resolve))
@@ -222,6 +222,39 @@ test("a failed REST dial shows the server reason and frees the keypad", async ()
     assert.equal(phone.state.isDialingPanel, false)
 })
 
+test("a failed REST dial keeps a call that arrived meanwhile", async () => {
+    let refuse
+    const {phone, notices} = setup({orm: () => new Promise((resolve, reject) => { refuse = reject })})
+    phone.viaRest = true
+    const dial = phone.prepareCall({phone: "101"})
+    await flush()
+    const call = new FakeCall()
+    await phone._handleIncoming(call, {From: "12025550101"})
+    refuse(new Error("offline"))
+    await dial
+    assert.deepEqual(notices, ["offline"])
+    assert.equal(phone.session.call, call)
+    assert.equal(phone.state.inIncoming, true)
+})
+
+test("a formatted favorite is dialed without separators", async () => {
+    const {phone, builder} = setup()
+    await phone.prepareCall({phone: "+1 (202) 555-0144"})
+    assert.equal(builder.data.dialed_number, "12025550144")
+})
+
+test("turning the sound on during a ringing call starts the ringtone", async () => {
+    let played = 0
+    const {phone} = setup({extra: {
+        localStorage: {setItem() {}},
+        Audio: class { play() { played++; return Promise.resolve() } pause() {} },
+    }})
+    await phone._handleIncoming(new FakeCall(), {From: "12025550101"})
+    assert.equal(played, 0)
+    phone._onClickSoundMute()
+    assert.equal(played, 1)
+})
+
 test("a lost connection is retried until a token arrives", async () => {
     let answer = {error: "offline"}
     const {phone, agents, timers} = setup({orm: async () => answer})
@@ -301,4 +334,11 @@ test("a saved phone number offers WhatsApp to Connect users only", async () => {
         assert.equal((await render(values)).links.length, 0)
     }
     assert.equal((await render({}, false)).links.length, 0)
+})
+
+test("the systray hang-up button has its styles", () => {
+    const tray = (type) => readFileSync(
+        new URL(`../static/src/components/phone/tray/tray.${type}`, import.meta.url), "utf8")
+    const [, name] = tray("scss").match(/^\.([\w-]+) \{/)
+    assert.match(tray("xml"), new RegExp(`<div [^>]*class="${name}"`))
 })
