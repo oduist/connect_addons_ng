@@ -229,8 +229,6 @@ class ElevenLabsSettings(models.Model):
         rec = self._elevenlabs_settings()
         rec._check_elevenlabs_url()
         client = self._elevenlabs_api()
-        # The signing secret is returned only once.
-        self._elevenlabs_check_conflict()
         url = rec.elevenlabs_post_call_url
         existing = client.request('get_workspace_webhooks_route')['webhooks']
         # Earlier versions could leave several endpoints for this URL. Check the one in use first.
@@ -243,6 +241,8 @@ class ElevenLabsSettings(models.Model):
                     hook.get('is_auto_disabled') or hook.get('auth_type') != 'hmac'):
                 raise ValidationError('A webhook for this URL already exists. Verify its status and secret first.')
             return notice('The existing signed endpoint is ready.')
+        # The signing secret is returned only once. Check for conflicts after the listing request.
+        self._elevenlabs_check_conflict()
         data = client.request('create_workspace_webhook_route', body={'settings': {
             'auth_type': 'hmac', 'name': 'Connect post-call', 'webhook_url': url,
         }})

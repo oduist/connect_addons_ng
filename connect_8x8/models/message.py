@@ -106,6 +106,8 @@ class ConnectMessage(models.Model):
         target_msg = last_message
         valid_target = False
         if (target_msg and target_msg.res_id
+                # A ledger message has no chatter and is no destination.
+                and target_msg.res_model != self._name
                 and target_msg.res_model in self.env):
             target_rec = self.env[target_msg.res_model].sudo().browse(
                 target_msg.res_id)
@@ -210,6 +212,27 @@ class ConnectMessage(models.Model):
 
     # -- outbound ----------------------------------------------------------
 
+    @api.model
+    def _eightx8_linked_record(self, res_model, res_id):
+        """Record that gets the note and the customer's next replies."""
+        if not res_model or not res_id or res_model not in self.env:
+            # The module owning the record may be uninstalled.
+            return None, None
+        record = self.env[res_model].browse(res_id).exists()
+        record.check_access('read')
+        if not record:
+            return None, None
+        if res_model != self._name:
+            return res_model, res_id
+        # Written from the form of a ledger message: continue on its record.
+        for model, linked_id in [
+                (record.res_model, record.res_id), ('res.partner', record.partner.id)]:
+            if model and linked_id and model != self._name and model in self.env:
+                linked = self.env[model].browse(linked_id).exists()
+                if linked and linked.has_access('read'):
+                    return model, linked_id
+        return None, None
+
     def send(self, recipient, body, res_id=None, res_model=None,
              outgoing_callerid=None, **kwargs):
         if self.env['connect.settings']._get_message_provider() != '8x8':
@@ -220,9 +243,8 @@ class ConnectMessage(models.Model):
         # users may send paid messages.
         self.check_access('create')
         sender_user = self.env.user
-        if res_model and res_id:
-            # The note is posted as superuser, so check the sender first.
-            self.env[res_model].browse(res_id).exists().check_access('read')
+        # The note is posted as superuser, so check the sender first.
+        res_model, res_id = self._eightx8_linked_record(res_model, res_id)
         recipient = to_e164(recipient)
         Partner = self.env['res.partner']
         found = Partner._find_partners_by_number(recipient)
