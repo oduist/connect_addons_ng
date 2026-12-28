@@ -3,15 +3,20 @@
 Talks to /3cx/webhook/* and /3cx/api/* on Odoo, authenticated with the
 shared ``threecx_api_key`` carried as ``Authorization: Bearer <token>``.
 Events are batched (size/time window) into single POSTs; when Odoo is
-down the queue grows in memory, up to OUTBOX_MAX events.
+down the queue grows in memory, up to OUTBOX_MAX events. Events still
+undelivered at shutdown are kept on disk for the next start.
 """
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+from pathlib import Path
 from typing import Any
 
 import httpx
+
+from .config import write_private_json
 
 logger = logging.getLogger(__name__)
 
@@ -177,3 +182,30 @@ class OdooClient:
             chunk = self._batch[:self.batch_size]
             await self.post("/3cx/webhook/events", chunk)
             del self._batch[:len(chunk)]
+
+    def save_outbox(self, path: str) -> None:
+        """Keep undelivered events for the next start. The registry no longer
+        knows the participants whose Remove is among them."""
+        events = self._batch + [
+            self._outbox.get_nowait() for _ in range(self._outbox.qsize())]
+        if not events:
+            return
+        try:
+            write_private_json(path, {"events": events})
+        except Exception as exc:
+            logger.warning("Cannot write event outbox %s: %s", path, exc)
+
+    def load_outbox(self, path: str) -> None:
+        """Queue the events an earlier run could not deliver. Odoo ignores
+        those it has already processed."""
+        file = Path(path)
+        if not file.is_file():
+            return
+        try:
+            events = json.loads(file.read_text())["events"]
+            file.unlink()
+        except Exception as exc:
+            logger.warning("Cannot read event outbox %s: %s", path, exc)
+            return
+        for event in events:
+            self.enqueue_event(event)

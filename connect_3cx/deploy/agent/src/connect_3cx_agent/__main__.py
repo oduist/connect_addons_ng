@@ -24,6 +24,7 @@ from .config import (
     AgentSettings,
     apply_cache_to_settings,
     load_runtime_cache,
+    outbox_path,
     participants_path,
     runtime_cache_path,
 )
@@ -111,6 +112,8 @@ async def run(settings: AgentSettings) -> None:
         batch_size=settings.event_batch_size,
         batch_window=settings.event_batch_window,
     )
+    # Before the reconciler can queue newer events.
+    odoo.load_outbox(outbox_path(settings.state_path))
     tcx = ThreeCXClient(settings)
     registry = ParticipantRegistry(
         ttl=settings.participant_ttl,
@@ -172,6 +175,7 @@ async def run(settings: AgentSettings) -> None:
         except Exception as exc:
             logger.warning("%d event(s) not delivered before shutdown: %s",
                            odoo.outbox_depth(), exc or type(exc).__name__)
+            odoo.save_outbox(outbox_path(settings.state_path))
         await odoo.close()
         await tcx.close()
 

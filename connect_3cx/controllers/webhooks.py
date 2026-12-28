@@ -373,8 +373,8 @@ class ThreeCXWebhooksController(http.Controller):
         cls._stamp({'threecx_last_journal': fields.Datetime.now()})
         return {'ok': True, 'merged': True, 'sid': channel.sid}
 
-    @staticmethod
-    def _attach_journal_artifacts(channel, payload):
+    @classmethod
+    def _attach_journal_artifacts(cls, channel, payload):
         """3CX AI transcript/summary/recording URL from the journal →
         the channel's recording (fill-if-empty), or a reference
         recording when the poller has not produced one."""
@@ -405,6 +405,7 @@ class ThreeCXWebhooksController(http.Controller):
             if updates:
                 recording.write(updates)
         else:
+            status = CALL_TYPE_MAP[_clean(payload.get('call_type'))][1]
             webhook_user = request.env.ref('connect.user_connect_webhook')
             request.env['connect.recording'].with_user(
                 webhook_user.id).with_context(skip_transcription=True
@@ -422,7 +423,9 @@ class ThreeCXWebhooksController(http.Controller):
                     'summary': summary_html,
                     'start_time': channel.threecx_answered
                                   or channel.call.started_at,
-                    'duration': channel.duration,
+                    # The journal can overtake the event that ends the call.
+                    'duration': channel.duration
+                                or cls._journal_duration(payload, status),
                     'caller_number': channel.caller_number,
                     'called_number': channel.called_number,
                 })
