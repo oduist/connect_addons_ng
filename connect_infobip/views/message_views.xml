@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <!-- The core message form already shows message_sid; no extra Infobip
-         fields are needed. This file is kept for the menu wiring parity
-         with connect_twilio (Messages menu lives in menu.xml). -->
+    <!-- Core shows Retry only for the "failed" status. Infobip reports its own
+         failure statuses. -->
+    <record id="view_connect_message_form_infobip" model="ir.ui.view">
+        <field name="name">connect.message.form.infobip</field>
+        <field name="model">connect.message</field>
+        <field name="inherit_id" ref="connect.view_connect_message_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//button[@name='action_retry']" position="after">
+                <field name="infobip_can_retry" invisible="1"/>
+                <button name="action_retry" type="object" string="Retry"
+                        class="btn-primary" invisible="not infobip_can_retry"/>
+            </xpath>
+        </field>
+    </record>
 </odoo>

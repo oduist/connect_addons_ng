@@ -4,15 +4,19 @@ import logging
 import re
 
 from markupsafe import Markup
+from psycopg2.extensions import TransactionRollbackError
 
 from odoo import models, api, fields, SUPERUSER_ID
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
+
+from odoo.addons.connect.compat import check_access
 
 logger = logging.getLogger(__name__)
 
 FAILED_STATUSES = ['undeliverable', 'expired', 'rejected']
 
 DLR_STATUS_MAP = {
+    'accepted': 'sent',
     'pending': 'sent',
     'delivered': 'delivered',
     'undeliverable': 'undeliverable',
@@ -20,11 +24,29 @@ DLR_STATUS_MAP = {
     'rejected': 'rejected',
 }
 
+# Reports can arrive out of order. A final status never moves back.
+STATUS_RANK = {
+    'delivered': 2, 'undeliverable': 2, 'expired': 2, 'rejected': 2, 'read': 3,
+}
+
 
 class ConnectMessage(models.Model):
     _inherit = 'connect.message'
 
     infobip_bulk_id = fields.Char(readonly=True)
+    infobip_can_retry = fields.Boolean(compute='_compute_infobip_can_retry')
+
+    @api.depends('status', 'direction')
+    @api.depends_context('uid')
+    def _compute_infobip_can_retry(self):
+        try:
+            selected = self.env['connect.settings']._get_message_provider()
+        except UserError:
+            selected = False
+        for rec in self:
+            rec.infobip_can_retry = (
+                selected == 'infobip' and rec.direction == 'outgoing'
+                and rec.status in FAILED_STATUSES)
 
     @api.model
     def _owned_message_addresses(self):
@@ -44,6 +66,11 @@ class ConnectMessage(models.Model):
         if re.match(r'^[0-9]+$', number):
             return '+{}'.format(number)
         return number
+
+    @api.model
+    def _infobip_clean_number(self, number):
+        """Drop the separators people type inside a phone number."""
+        return re.sub(r'[\s().-]', '', number or '')
 
     @api.model
     def _infobip_message_values(self, result):
@@ -66,7 +93,9 @@ class ConnectMessage(models.Model):
             'message_sid': result.get('messageId'),
             'from_number': self._infobip_format_number(result.get('from')),
             'to_number': self._infobip_format_number(result.get('to')),
-            'body': message.get('text') or message.get('caption') or '',
+            'body': (message.get('text') or message.get('caption')
+                     # Button and list replies carry only a title.
+                     or message.get('title') or ''),
             'num_media': 0,
             'status': 'received',
             'message_type': 'WhatsApp',
@@ -99,6 +128,9 @@ class ConnectMessage(models.Model):
             try:
                 with self.env.cr.savepoint():
                     handler(result)
+            except TransactionRollbackError:
+                # Odoo replays the request in a fresh transaction.
+                raise
             except Exception:
                 logger.exception('Error processing Infobip webhook result')
         return ''
@@ -137,6 +169,8 @@ class ConnectMessage(models.Model):
             target_msg
             and target_msg.res_model
             and target_msg.res_id
+            # The module owning the linked record may be uninstalled.
+            and target_msg.res_model in self.env
         ):
             target_rec = (
                 self.env[target_msg.res_model]
@@ -189,22 +223,28 @@ class ConnectMessage(models.Model):
                     )
             if dest_model in self.env:
                 try:
-                    new_rec = (
-                        self.env[dest_model]
-                        .with_context(
-                            mail_create_nosubscribe=True
+                    # A database error here must not lose the message.
+                    with self.env.cr.savepoint():
+                        new_rec = (
+                            self.env[dest_model]
+                            .with_context(
+                                mail_create_nosubscribe=True
+                            )
+                            .sudo()
+                            .create_record_from_message(
+                                message, default_values=defaults
+                            )
                         )
-                        .sudo()
-                        .create_record_from_message(
-                            message, default_values=defaults
-                        )
-                    )
-                    target_msg.write(
-                        {
+                        links = {
                             'res_model': dest_model,
                             'res_id': new_rec.id,
                         }
-                    )
+                        if dest_model == 'res.partner' and not partner:
+                            links['partner'] = new_rec.id
+                        message.write(links)
+                    partner = partner or message.partner
+                except TransactionRollbackError:
+                    raise
                 except Exception as e:
                     logger.warning(
                         'create_record_from_message failed for %s: %s',
@@ -228,42 +268,50 @@ class ConnectMessage(models.Model):
                 .browse(target_msg.res_id)
             )
             if obj.exists() and hasattr(obj, 'message_post'):
+                # The text comes from outside: format() escapes it.
                 body = Markup(
                     "<div class='d-flex flex-row px-1'>"
-                    "<span class='px-1'>{}</span></div>".format(
-                        values.get('body')
-                    )
-                )
+                    "<span class='px-1'>{}</span></div>"
+                ).format(values.get('body') or '')
                 if message.media_url:
                     body = Markup(
                         "<div class='d-flex flex-row'>"
                         "<span class='px-1'>{}</span>"
-                        "<br/>{}</div>".format(
-                            values.get('body'),
-                            message.media_widget,
-                        )
+                        "<br/>{}</div>"
+                    ).format(
+                        values.get('body') or '',
+                        # Built from escaped values by the core compute.
+                        Markup(message.media_widget),
                     )
-                link = Markup(
-                    '<small><a href="/web#id={}&model=connect.message&view_type=form">'
-                    'Message</a></small>'.format(message.id)
-                )
-                body = Markup(str(body) + str(link))
-                mt_comment = self.env.ref('mail.mt_comment').id
                 kwargs = {
-                    'body': body,
-                    'subtype_id': mt_comment,
+                    'body': body + self._infobip_message_link(message),
+                    'subtype_id': self.env.ref('mail.mt_comment').id,
                     'message_type': message.message_type,
                 }
                 if partner:
                     kwargs.update({'author_id': partner.id})
-                chatter = obj.with_context(
-                    mail_create_nosubscribe=True
-                ).message_post(**kwargs)
-                chatter.connect_message = message
+                try:
+                    # A failed post must not lose the received message.
+                    with self.env.cr.savepoint():
+                        chatter = obj.with_context(
+                            mail_create_nosubscribe=True
+                        ).message_post(**kwargs)
+                        chatter.connect_message = message
+                except TransactionRollbackError:
+                    raise
+                except Exception:
+                    logger.exception(
+                        'Cannot post Infobip message %s:', message.id)
                 self.env[
                     'connect.settings'
                 ].connect_reload_view(target_msg.res_model)
         return message
+
+    @api.model
+    def _infobip_message_link(self, message):
+        return Markup(
+            '<small><a href="/web#id={}&model=connect.message&view_type=form">'
+            'Message</a></small>').format(message.id)
 
     @api.model
     def _infobip_process_delivery_report(self, event):
@@ -276,41 +324,49 @@ class ConnectMessage(models.Model):
     def _infobip_update_delivery(self, result):
         if not result.get('messageId'):
             return
-        message = self.env['connect.message'].sudo().search(
-            [('message_sid', '=', result.get('messageId'))], limit=1)
+        message = self.env['connect.message'].sudo().search([
+            ('message_sid', '=', result.get('messageId')),
+            ('status', '!=', 'received'),
+        ], limit=1)
         if not message:
             return
         status_info = result.get('status') or {}
         group = (status_info.get('groupName') or '').lower()
         if not group:
             return
-        message.update(
-            {'status': DLR_STATUS_MAP.get(group, group)})
-        if group in FAILED_STATUSES:
-            error = result.get('error') or {}
-            message.update(
-                {
-                    'error_code': str(
-                        error.get('id') or error.get('name') or ''),
-                    'error_message': (error.get('description')
-                                      or status_info.get('description')),
-                    'has_error': True,
-                }
-            )
-            # Mirror the Twilio status-callback UX: surface the
-            # failure in the chatter of the related record.
-            if (message.message_type == 'WhatsApp'
-                    and message.res_model and message.res_id):
-                connect_partner = self.env.ref(
-                    'connect.user_connect_webhook').partner_id
-                sender = self.env[
-                    'connect.infobip.whatsapp_sender'
-                ].search([], limit=1)
-                if sender:
-                    sender.chatter_post(
-                        message.res_model, message.res_id,
-                        connect_partner.id,
-                        'Failed to send this WhatsApp message')
+        status = DLR_STATUS_MAP.get(group, group)
+        if STATUS_RANK.get(status, 1) < STATUS_RANK.get(message.status, 0):
+            return
+        repeated = message.status == status
+        if group not in FAILED_STATUSES:
+            message.write({
+                'status': status, 'has_error': False,
+                'error_code': False, 'error_message': False,
+            })
+            return
+        error = result.get('error') or {}
+        if error.get('id') == 0 or error.get('name') == 'NO_ERROR':
+            # The reason is in the status when the handset reported none.
+            error = {}
+        message.write({
+            'status': status,
+            'error_code': str(error.get('id') or error.get('name')
+                              or status_info.get('id') or ''),
+            'error_message': (error.get('description')
+                              or status_info.get('description')),
+            'has_error': True,
+        })
+        # Mirror the Twilio status-callback UX: surface the
+        # failure in the chatter of the related record.
+        if (message.message_type == 'WhatsApp' and not repeated
+                and message.res_model and message.res_id):
+            connect_partner = self.env.ref(
+                'connect.user_connect_webhook').partner_id
+            sender = self.env['connect.infobip.whatsapp_sender'].search(
+                [('number', '=', message.from_number)], limit=1)
+            sender.chatter_post(
+                message.res_model, message.res_id, connect_partner.id,
+                'Failed to send this WhatsApp message')
 
     def send(
         self,
@@ -325,7 +381,13 @@ class ConnectMessage(models.Model):
             return super().send(
                 recipient, body, res_id=res_id, res_model=res_model,
                 outgoing_callerid=outgoing_callerid, **kwargs)
+        # Portal users can reach this method over RPC too.
+        check_access(self.env['connect.message'], 'read')
         sender_user = self.env.user
+        if res_model and res_id:
+            # The note is posted as superuser, so check the sender first.
+            check_access(self.env[res_model].browse(res_id).exists(), 'read')
+        recipient = self._infobip_clean_number(recipient)
         message_data = {
             'message_type': 'sms',
             'to_number': recipient,
@@ -345,10 +407,6 @@ class ConnectMessage(models.Model):
                 )
             sender = number.number
         result = self._infobip_client_send(recipient, sender, body)
-        if result is False:
-            raise ValidationError(
-                'Unexpected error! Contact admin or maintainer!'
-            )
         partner = self.env['res.partner'].get_partner_by_number(recipient)
         status_info = result.get('status') or {}
         group = (status_info.get('groupName') or '').lower()
@@ -372,51 +430,48 @@ class ConnectMessage(models.Model):
         message = self.env['connect.message'].sudo().create(message_data)
         # Add message to chatter
         if res_model and res_id:
-            mt_note = self.env.ref('mail.mt_note').id
-            obj = (
-                self.env[res_model]
-                .with_user(SUPERUSER_ID)
-                .browse(res_id)
-            )
-            if hasattr(obj, 'message_post'):
-                link = Markup(
-                    '<small><a href="/web#id={}&model=connect.message&view_type=form">'
-                    'Message</a></small>'.format(message.id)
-                )
-                chat_body = Markup(str(body) + '<br/>' + str(link))
-                kwargs = {
-                    'body': chat_body,
-                    'subtype_id': mt_note,
-                    'message_type': message.message_type,
-                }
-                kwargs.update(
-                    {'author_id': sender_user.partner_id.id}
-                )
-                chatter = obj.with_context(
-                    mail_create_nosubscribe=True
-                ).message_post(**kwargs)
-                mail_notification_values = [
-                    {
-                        'author_id': chatter.author_id.id,
-                        'mail_message_id': chatter.id,
-                        'res_partner_id': chatter.author_id.id,
-                        'sms_number': sender,
-                        'notification_type': message.message_type,
-                        'is_read': True,
-                        'notification_status': 'ready',
-                    }
-                ]
-                self.env['mail.notification'].sudo().create(
-                    mail_notification_values
-                )
-                self.env['connect.settings'].connect_reload_view(
-                    res_model
-                )
+            try:
+                # Infobip has accepted the SMS. A failed note must not discard
+                # it, or the user would send the same text again.
+                with self.env.cr.savepoint():
+                    self._infobip_post_note(message, res_model, res_id)
+            except Exception:
+                logger.exception('Cannot post Infobip message %s:', message.id)
+        return message
+
+    def _infobip_post_note(self, message, res_model, res_id):
+        obj = (
+            self.env[res_model]
+            .with_user(SUPERUSER_ID)
+            .browse(res_id)
+            .exists()
+        )
+        if not obj or not hasattr(obj, 'message_post'):
+            return
+        chatter = obj.with_context(
+            mail_create_nosubscribe=True
+        ).message_post(
+            body=(Markup('{}<br/>').format(message.body or '')
+                  + self._infobip_message_link(message)),
+            subtype_id=self.env.ref('mail.mt_note').id,
+            message_type=message.message_type,
+            author_id=message.sender_user.partner_id.id,
+        )
+        self.env['mail.notification'].sudo().create([{
+            'author_id': chatter.author_id.id,
+            'mail_message_id': chatter.id,
+            'res_partner_id': chatter.author_id.id,
+            'sms_number': message.from_number,
+            'notification_type': message.message_type,
+            'is_read': True,
+            'notification_status': 'ready',
+        }])
+        self.env['connect.settings'].connect_reload_view(res_model)
 
     def _infobip_client_send(self, recipient, sender, body):
         """Send one SMS via /sms/2/text/advanced. The per-message notifyUrl
         delivers DLRs without account-level subscription setup (ADR-036).
-        Returns the first messages[] entry (with bulkId) or False."""
+        Returns the first messages[] entry (with bulkId)."""
         Settings = self.env['connect.settings']
         payload = {
             'messages': [{
@@ -430,16 +485,14 @@ class ConnectMessage(models.Model):
                 'intermediateReport': True,
             }]
         }
-        try:
-            response = Settings._infobip_api_request(
-                'POST', '/sms/2/text/advanced', payload)
-        except Exception as e:
-            logger.exception(e)
-            return False
+        response = Settings._infobip_api_request(
+            'POST', '/sms/2/text/advanced', payload)
         messages = response.get('messages') or []
         result = dict(messages[0]) if messages else {}
+        if not result.get('messageId'):
+            raise ValidationError('The Infobip API did not return a message ID.')
         result['bulkId'] = response.get('bulkId')
-        logger.info('Message to %s is sent.', recipient)
+        logger.info('Message %s is sent.', result['messageId'])
         return result
 
     def action_retry(self):
@@ -451,6 +504,9 @@ class ConnectMessage(models.Model):
             if rec.status not in ['failed'] + FAILED_STATUSES:
                 continue
             try:
+                if rec.message_type == 'WhatsApp':
+                    rec._infobip_retry_whatsapp()
+                    continue
                 self.env['connect.message'].send(
                     recipient=rec.to_number,
                     body=rec.body or '',
@@ -458,10 +514,22 @@ class ConnectMessage(models.Model):
                     res_model=rec.res_model or None,
                     outgoing_callerid=rec.from_number or None,
                 )
-            except ValidationError:
+            except UserError:
                 raise
             except Exception as e:
                 logger.exception(
                     'Retry send failed for message %s: %s', rec.id, e
                 )
         return True
+
+    def _infobip_retry_whatsapp(self):
+        """Repeat on WhatsApp: the sender may not be able to send SMS."""
+        self.ensure_one()
+        sender = self.env['connect.infobip.whatsapp_sender'].search(
+            [('number', '=', self.from_number)], limit=1)
+        if not sender:
+            raise ValidationError(
+                'The WhatsApp sender of this message is no longer available.')
+        return sender.send_whatsapp(
+            self.to_number, self.body or '',
+            res_model=self.res_model or None, res_id=self.res_id or None)
