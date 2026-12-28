@@ -175,6 +175,20 @@ class TestMarkdown(BaseCase):
         self.assertIn("<kbd>Enter</kbd>", md_to_html("Press <kbd>Enter</kbd>."))
         self.assertIn("<code>&lt;kbd&gt;</code>", md_to_html("`<kbd>`"))
 
+    def test_character_references_are_decoded(self):
+        self.assertEqual(md_to_html("Call from &lt;caller&gt; &amp; co &#8212; x"),
+                         "<p>Call from &lt;caller&gt; &amp; co — x</p>")
+        self.assertIn("<code>&amp;lt;</code>", md_to_html("`&lt;`"))
+        html = md_to_html("&lt;script&gt;alert(1)&lt;/script&gt; &lt;kbd&gt;x&lt;/kbd&gt;")
+        self.assertNotIn("<script", html)
+        self.assertNotIn("<kbd", html)
+        self.assertIn('href="https://example.org/?a=1&amp;b=2"',
+                      md_to_html("[a](https://example.org/?a=1&amp;b=2)"))
+
+    def test_disguised_script_urls_are_neutralised(self):
+        for url in ("java&Tab;script:x", "javascript&#58;x", "&#1;javascript:x", "\x01javascript:x"):
+            self.assertIn('href="#"', md_to_html("[a](%s)" % url), url)
+
     def test_heading_keeps_an_attached_hash(self):
         self.assertIn(">C#</h2>", md_to_html("## C#"))
         self.assertIn(">Title</h2>", md_to_html("## Title ##"))

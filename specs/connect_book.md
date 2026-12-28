@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Book
 - **Technical:** `connect_book`
-- **Version:** 19.0.1.0.7
+- **Version:** 19.0.1.0.8
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **Auto-install:** False
@@ -142,7 +142,7 @@ link schemes (anything else becomes `#`).
 
 Covers: headings (with `id` slugs), paragraphs, nested ordered/unordered lists,
 fenced code (including a coloured `diff` lexer), blockquotes, tables, horizontal
-rules, inline bold/italic/code/link/image, `<kbd>` and backslash escapes.
+rules, inline bold/italic/code/link/image, `<kbd>`, character references and backslash escapes.
 A fence closes at a marker of at least its opening length. Emphasis markers must
 touch their text, so `2 * 3` and `*43 or *44` stay literal. Inside a paragraph
 only number 1 starts an ordered list.
