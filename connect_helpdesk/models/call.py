@@ -15,6 +15,8 @@ class HelpdeskCall(models.Model):
     ticket = fields.Many2one(
         'helpdesk.ticket', ondelete='set null', tracking=True,
     )
+    # Later call events must not restore a link that somebody removed.
+    ticket_unlinked = fields.Boolean(copy=False, readonly=True)
     ref = fields.Reference(selection_add=[('helpdesk.ticket', 'Ticket')])
 
     @api.constrains('ticket', 'routing_company_id')
@@ -30,13 +32,18 @@ class HelpdeskCall(models.Model):
             else:
                 super(HelpdeskCall, rec)._get_ref()
 
+    def write(self, vals):
+        if 'ticket' in vals:
+            vals = dict(vals, ticket_unlinked=not vals['ticket'])
+        return super().write(vals)
+
     def _match_call_records(self):
         super()._match_call_records()
         call = self
         try:
             with self.env.cr.savepoint():
                 number = call._get_contact_number()
-                if number and not call.ticket:
+                if number and not call.ticket and not call.ticket_unlinked:
                     tickets = call._routed_business_model('helpdesk.ticket')
                     ticket = tickets.get_ticket_by_number(number)
                     if ticket:
@@ -65,6 +72,9 @@ class HelpdeskCall(models.Model):
         self.ensure_one()
         if self.ticket:
             debug(self, '{} ticket already set: {}'.format(self.id, self.ticket))
+            return False
+        if self.ticket_unlinked:
+            debug(self, 'Ticket was unlinked from call {}'.format(self.id))
             return False
         if not self.direction:
             debug(self, 'Call direction undefined for: {}'.format(self.id))
@@ -148,21 +158,21 @@ class HelpdeskCall(models.Model):
     def create_ticket_button(self):
         self.ensure_one()
         number = self._get_contact_number()
-        context = {
-            'connect_call_id': self.id,
-            'default_partner_id': self.partner.id,
-        }
         tickets = self._routed_business_model('helpdesk.ticket')
-        if tickets._connect_phone_digits(number):
-            context['default_partner_phone'] = number
-        if self.sudo().routing_company_id:
-            company = tickets.env.company
-            context.update(default_team_id=tickets._connect_routing_team(company).id,
-                           allowed_company_ids=[company.id])
-        if number and not self.ticket:
+        if number and not self.ticket and not self.ticket_unlinked:
             ticket = tickets.get_ticket_by_number(number)
             if ticket:
                 self.ticket = ticket
+        company = tickets.env.company if self.sudo().routing_company_id else False
+        context = {'allowed_company_ids': [company.id]} if company else {}
+        if not self.ticket:
+            # Only a new ticket links back. On an existing ticket the call ID would
+            # make a contact created from the form replace the caller.
+            context.update(connect_call_id=self.id, default_partner_id=self.partner.id)
+            if tickets._connect_phone_digits(number):
+                context['default_partner_phone'] = number
+            if company:
+                context['default_team_id'] = tickets._connect_routing_team(company).id
         return {
             'type': 'ir.actions.act_window',
             'res_model': 'helpdesk.ticket',
@@ -186,5 +196,7 @@ class HelpdeskCall(models.Model):
         targets = super()._get_registration_targets()
         record = self.ticket
         if record:
-            targets.append(record)
+            # Posting runs as superuser. Resolving the contact must not fail
+            # for a user who cannot read a ticket of a private team.
+            targets.append(record.sudo())
         return targets
