@@ -4,7 +4,9 @@
         <field name="key">dialplan_pipecat_agent</field>
         <field name="name">Dialplan - Pipecat AI Agent</field>
         <field name="section">dialplan</field>
-        <field name="description">Answers and forks 16 kHz mono L16 audio to the Pipecat sidecar.</field>
+        <field name="description">Answers and forks 16 kHz mono L16 audio to the Pipecat sidecar.
+A parked channel sends no audio by itself, and mod_audio_fork only replaces
+frames that are sent. send_silence_when_idle provides them.</field>
         <field name="content"><![CDATA[<extension name="pipecat_agent_{{ agent.id }}">
   <condition field="destination_number" expression="^{{ number }}$">
     <action application="answer"/>
@@ -19,6 +21,7 @@
     <action application="set" data="media_bug_answer_req=true"/>
     <action application="record_session" data="{{ recording_url }}/${uuid}__pipecat.wav"/>
     {% endif %}
+    <action application="set" data="send_silence_when_idle=-1"/>
     <action application="set" data="park_timeout={{ agent.max_duration }}"/>
     <action application="park"/>
   </condition>
@@ -37,6 +40,7 @@
     <action application="set" data="media_bug_answer_req=true"/>
     <action application="record_session" data="{{ recording_url }}/${uuid}__pipecat.wav"/>
     {% endif %}
+    <action application="set" data="send_silence_when_idle=-1"/>
     <action application="set" data="park_timeout={{ agent.max_duration }}"/>
     <action application="park"/>
   </condition>

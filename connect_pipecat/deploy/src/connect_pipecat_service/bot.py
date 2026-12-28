@@ -49,6 +49,9 @@ logger = logging.getLogger(__name__)
 # A speech service that fails must not keep the caller from a human.
 SPEECH_TIMEOUT = 30.0
 DEEPGRAM_RETRY_DELAY = 1.0
+# mod_audio_fork plays audio in blocks of up to 240 ms and keeps the rest until
+# more arrives. Without trailing silence the end of a reply waits for the next.
+TRAILING_SILENCE = {'push_silence_after_stop': True, 'silence_time_s': 0.4}
 
 
 @dataclass
@@ -211,21 +214,21 @@ def _build_tts(config: dict[str, Any]):
         # OpenAI always returns 24 kHz PCM. Without an explicit rate Pipecat
         # labels it with the 16 kHz pipeline rate and it plays slowly.
         return OpenAITTSService(
-            api_key=item['api_key'], sample_rate=24000,
+            api_key=item['api_key'], sample_rate=24000, **TRAILING_SILENCE,
             settings=OpenAITTSService.Settings(
                 model=item['model'], voice=item['voice'], language=language,
             ),
         )
     if item['provider'] == 'elevenlabs':
         return ElevenLabsTTSService(
-            api_key=item['api_key'], sample_rate=16000,
+            api_key=item['api_key'], sample_rate=16000, **TRAILING_SILENCE,
             settings=ElevenLabsTTSService.Settings(
                 model=item['model'], voice=item['voice'], language=language,
             ),
         )
     if item['provider'] == 'deepgram':
         return DeepgramTTSService(
-            api_key=item['api_key'], sample_rate=16000,
+            api_key=item['api_key'], sample_rate=16000, **TRAILING_SILENCE,
             settings=DeepgramTTSService.Settings(
                 model=item['model'], voice=item['voice'], language=language,
             ),
