@@ -139,6 +139,15 @@ class TestTicketFromCall(TransactionCase):
         for number in ('+12025550141', '2025550141'):
             self.assertEqual(self.tickets.get_ticket_by_number(number), ticket)
 
+    def test_local_caller_is_read_in_the_company_country_first(self):
+        self.env.company.country_id = self.env.ref('base.de')
+        local = self.tickets.create({
+            'name': 'German mobile', 'partner_phone': '0151 23456789', 'team_id': self.team.id})
+        foreign = self.tickets.create({
+            'name': 'Number in Texas', 'partner_phone': '+15123456789', 'team_id': self.team.id})
+        self.assertEqual(self.tickets.get_ticket_by_number('015123456789'), local)
+        self.assertEqual(self.tickets.get_ticket_by_number('+15123456789'), foreign)
+
     def test_withheld_callers_get_separate_tickets(self):
         for caller in ('anonymous', False):
             first, second = self._call(caller=caller), self._call(caller=caller)
@@ -185,14 +194,13 @@ class TestTicketFromCall(TransactionCase):
         self.assertFalse(call._auto_create_ticket())
         self.assertFalse(call.ticket)
 
-    def test_contact_created_on_existing_ticket_keeps_the_caller(self):
-        caller = self.env['res.partner'].create({'name': 'Caller'})
+    def test_contact_created_on_existing_ticket_does_not_become_the_caller(self):
         ticket = self.tickets.create({'name': 'Existing', 'team_id': self.team.id})
-        call = self._call(partner=caller.id, ticket=ticket.id)
+        call = self._call(ticket=ticket.id)
         action = call.create_ticket_button()
         self.assertEqual(action['res_id'], ticket.id)
         self.env['res.partner'].with_context(**action['context']).create({'name': 'Colleague'})
-        self.assertEqual(call.partner, caller)
+        self.assertFalse(call.partner)
 
     def test_summary_is_saved_when_the_ticket_is_not_readable(self):
         operator = new_test_user(self.env, login='summary_operator', groups='base.group_user,connect.group_user')

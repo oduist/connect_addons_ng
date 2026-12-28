@@ -70,7 +70,8 @@ Independently of auto-creation, when a call starts the module tries to attach an
   **called** number.
 - Matching is by `phone_normalized`, the international form of the ticket's
   `partner_phone`. Local numbers use the country of the customer, then of the
-  ticket company. With `disable_phone_format` on, only punctuation and leading
+  ticket company. A local caller number is read in the current company's
+  country first. With `disable_phone_format` on, only punctuation and leading
   zeros are removed.
 - After somebody unlinks a ticket, later events of that call do not link one again.
 - A caller ID without a number, such as `anonymous`, matches no ticket.
