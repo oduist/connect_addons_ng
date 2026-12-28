@@ -88,6 +88,8 @@ class CallControlWS:
                 # force a refresh before the next attempt.
                 self.tcx.invalidate_token(token)
             finally:
+                if self.is_connected:
+                    self.handler.registry.confirm_all()
                 self._ws = None
                 self.is_connected = False
             await asyncio.sleep(backoff)

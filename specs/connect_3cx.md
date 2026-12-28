@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect 3CX
 - **Technical:** `connect_3cx`
-- **Version:** 19.0.1.0.6
+- **Version:** 19.0.1.0.7
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -215,6 +215,7 @@ Processing (under `connect.user_connect_webhook`):
    (our own lookup output = partner id) backfills `channel.partner`
    when number matching found nothing. `call.started_at` comes from
    `start_utc_millis`, because the journal arrives after hangup.
+   `established_utc_millis` fills `threecx_answered` of a completed call.
 5. When `recording_url`/`transcription`/`summary` present: a
    `connect.recording` reference is created with `skip_transcription`
    context (`media_url` points into the 3CX web client — audio not
@@ -241,8 +242,8 @@ writing the moment the admin disables the tier):
 - `PUT/POST /3cx/webhook/recording/<recid>.<ext>?callid=…` — recording
   audio from the agent's XAPI poller; deduped by `(sid, source='3cx')`,
   matched to the channel by `threecx_callid`. The published XAPI has no
-  call id on recordings, so otherwise the answered agent channel with the
-  same extension and external number that was connected at `start_time`
+  call id on recordings, so otherwise the answered channel (from the agent, or
+  from the journal when the agent did not see the call) with the same extension and external number that was connected at `start_time`
   is used; withheld numbers match each other. The recording's own start and end time give its duration, else
   the channel does (orphan `call_sid` `3cxrec-<recid>` without a match); **no** `skip_transcription` — this is
   real audio, core transcription applies;
@@ -334,7 +335,9 @@ with a JSON runtime cache, debounced reconciler, heartbeat. Modules:
   removes for the reconciler. The registry is saved to `participants.json`
   next to the state file (at every participant reconcile and on shutdown), so
   calls that ended while the agent was down get a remove timed at the last
-  save and live calls are sent again. A participant id reused by another call
+  save and live calls are sent again. A call that ended while the PBX
+  connection was down gets one timed at the last moment it was known to be
+  live (open WebSocket or participant dump). A participant id reused by another call
   ends the previous one;
 - `recordings.py` — XAPI poller tracking the highest seen recording id
   in the state file; defensive metadata pass-through, stops advancing
