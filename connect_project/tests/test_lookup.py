@@ -113,6 +113,52 @@ class TestLookup(ConnectProjectTestCommon):
         call._match_call_records()
         self.assertFalse(call.task or call.project)
 
+    def test_open_task_without_stage(self):
+        project = self.Project.create({'name': 'No stages', 'partner_id': self.partner.id})
+        task = self.Task.create({
+            'name': 'Ticket', 'partner_id': self.partner.id,
+            'project_id': project.id, 'stage_id': False})
+        self.assertFalse(task.stage_id)
+        private = self.Task.create({'name': 'Private', 'partner_id': self.partner.id})
+        self.assertFalse(private.project_id or private.stage_id)
+        call = self._create_call(partner=self.partner.id)
+        call._match_call_records()
+        self.assertEqual(call.task, task)
+
+    def test_unavailable_call_does_not_block_task(self):
+        user = new_test_user(
+            self.env, login='project_other_agent', groups='project.group_project_user,connect.group_user')
+        hidden = self._create_call()
+        deleted = self._create_call()
+        deleted_id = deleted.id
+        deleted.unlink()
+        for call_id in (hidden.id, deleted_id):
+            with self.subTest(call_id=call_id):
+                self.assertTrue(self.Task.with_user(user).with_context(connect_call_id=call_id).create({
+                    'name': 'Callback'}))
+        self.assertFalse(hidden.task)
+
+    def test_call_fields_need_connect_access(self):
+        """read() without a field list fetches every field the user may access."""
+        names = {'connect_calls', 'connect_calls_count', 'recorded_calls'}
+        for login, groups, expected in (
+                ('project_reader', 'project.group_project_user', set()),
+                ('project_agent', 'project.group_project_user,connect.group_user', names)):
+            user = new_test_user(self.env, login=login, groups=groups)
+            for model in (self.Task, self.Project):
+                with self.subTest(login=login, model=model._name):
+                    self.assertEqual(names & model.with_user(user).fields_get().keys(), expected)
+
+    def test_task_button_needs_project_access(self):
+        view = self.env.ref('connect.view_connect_call_form')
+        for login, groups, visible in (
+                ('connect_only', 'base.group_user,connect.group_user', False),
+                ('connect_project', 'project.group_project_user,connect.group_user', True)):
+            with self.subTest(login=login):
+                user = new_test_user(self.env, login=login, groups=groups)
+                arch = self.Call.with_user(user).get_view(view.id, 'form')['arch']
+                self.assertEqual('create_task_button' in arch, visible)
+
     def test_unlink_survives_later_events(self):
         task = self._open_task()
         call = self._create_call(partner=self.partner.id)
@@ -162,6 +208,8 @@ class TestLookup(ConnectProjectTestCommon):
             with self.subTest(direction=direction):
                 call = self._create_call(direction=direction)
                 self.assertEqual(call.create_task_button()['context']['default_name'], name)
+        call = self._create_call(caller=False)
+        self.assertEqual(call.create_task_button()['context']['default_name'], 'Call from Unknown number')
 
     def test_linked_task_opens_without_the_call_context(self):
         """A contact created from that form must not replace the caller."""
