@@ -3,6 +3,8 @@
 service-token validation."""
 from unittest.mock import patch
 
+from lxml import etree
+
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
@@ -32,8 +34,12 @@ class TestDograhSettings(DograhTestCommon):
         self.assertGreaterEqual(len(token), 24)
         self.assertNotEqual(token, TEST_TOKEN)
         view = self.env.ref('connect_dograh.connect_settings_form_dograh')
-        self.assertIn('name="dograh_service_token"', view.arch_db)
-        self.assertIn('widget="CopyClipboardChar"', view.arch_db)
+        # The clipboard widgets ignore password, so a plain field shows the mask.
+        plain, copy = etree.fromstring(view.arch_db).xpath(
+            '//field[@name="dograh_service_token"]')
+        self.assertEqual(plain.get('password'), '1')
+        self.assertFalse(plain.get('widget'))
+        self.assertEqual(copy.get('widget'), 'CopyClipboardButton')
         self.assertEqual(self.settings._fields['dograh_service_token'].groups,
                          'connect.group_admin')
 
