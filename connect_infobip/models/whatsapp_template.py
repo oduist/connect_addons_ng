@@ -49,11 +49,13 @@ class InfobipWhatsappTemplate(models.Model):
         help='Template body. Use {{1}}, {{2}}, ... for variables.')
     variables = fields.Text(string='Variables',
         help='JSON mapping like {"1": "Sample value"} used as the preview/default values.')
-    structure = fields.Text(string='Structure (JSON)', readonly=True,
+    structure = fields.Text(string='Structure (JSON)', readonly=True, copy=False,
         help='Raw template structure as returned by Infobip.')
-    infobip_id = fields.Char(string='Infobip ID', readonly=True, index=True)
-    status = fields.Selection(selection=WHATSAPP_STATUSES, default='unsubmitted', required=True, readonly=True)
-    rejection_reason = fields.Char(readonly=True)
+    infobip_id = fields.Char(string='Infobip ID', readonly=True, index=True, copy=False)
+    status = fields.Selection(
+        selection=WHATSAPP_STATUSES, default='unsubmitted', required=True,
+        readonly=True, copy=False)
+    rejection_reason = fields.Char(readonly=True, copy=False)
     display_status = fields.Html(compute='_compute_display_status', sanitize=False)
 
     @api.constrains('variables')
@@ -161,6 +163,7 @@ class InfobipWhatsappTemplate(models.Model):
         Settings._infobip_require_admin()
         senders = self.env['connect.infobip.whatsapp_sender'].search([
             ('no_sync', '=', False)])
+        failed = []
         for sender in senders:
             try:
                 response = Settings._infobip_api_request(
@@ -170,10 +173,12 @@ class InfobipWhatsappTemplate(models.Model):
                 logger.warning(
                     'WhatsApp templates sync failed for sender %s: %s',
                     sender.number, e)
+                failed.append('{} ({})'.format(sender.number, e))
                 continue
             items = response.get('templates', response.get('results'))
             if not isinstance(items, list):
                 logger.warning('No template list for sender %s', sender.number)
+                failed.append(sender.number)
                 continue
             seen_ids = set()
             for item in items:
@@ -221,6 +226,11 @@ class InfobipWhatsappTemplate(models.Model):
                     ('infobip_id', '!=', False),
                     ('infobip_id', 'not in', list(seen_ids)),
                 ]).unlink()
+        if failed:
+            Settings.connect_notify(
+                'WhatsApp templates were not updated for: {}'.format(
+                    ', '.join(failed)),
+                title='Sync Warning', warning=True)
 
     def action_sync(self):
         self.sync()
