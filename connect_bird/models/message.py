@@ -97,19 +97,25 @@ class ConnectMessage(models.Model):
         }
 
     @api.model
-    def _format_bird_recipient(self, recipient):
-        """E.164 where possible, so that replies match the sent message."""
+    def _format_bird_recipient(self, recipient, res_model=None, res_id=None):
+        """E.164 where possible, so that replies match the sent message.
+
+        A national number belongs to the country of the contact written to.
+        """
         if re.search('[a-zA-Z]', recipient or ''):
             # A WhatsApp user or group ID.
             return recipient
-        return format_number(
-            self, recipient, self.env.company.country_id.code or None)
+        country = self.env.company.country_id
+        if res_model == 'res.partner' and res_id:
+            partner = self.env['res.partner'].browse(res_id)
+            country = partner.country_id or partner.parent_id.country_id or country
+        return format_number(self, recipient, country.code or None)
 
     @api.model
     def _get_bird_sender_number(self, outgoing_callerid=None, product='sms'):
-        """Resolve the sender number, or None: the platform assigns a
-        shared sender (e.g. a short code) when ``from`` is omitted, so a
-        configured number is optional for sending.
+        """Resolve the sender number, or None. Bird refuses its own text or
+        template without ``from``, so the only capable number needs no
+        default mark. Among several, a person has to choose.
         """
         Number = self.env['connect.bird.number']
         # An empty recordset explicitly selects the workspace sender on retry.
@@ -129,10 +135,10 @@ class ConnectMessage(models.Model):
         if (user_number and user_number.status != 'removed'
                 and user_number.has_capability(product)):
             return user_number
-        return next(
-            (number for number in Number.search([
-                ('is_default', '=', True), ('status', '!=', 'removed')])
-             if number.has_capability(product)), None)
+        numbers = Number.search([('status', '!=', 'removed')]).filtered(
+            lambda number: number.has_capability(product))
+        return (numbers.filtered('is_default')[:1]
+                or (numbers if len(numbers) == 1 else None))
 
     def send(self, recipient, body, res_id=None, res_model=None,
              outgoing_callerid=None, **kwargs):
@@ -156,7 +162,7 @@ class ConnectMessage(models.Model):
         """
         self._check_bird_send(res_model, res_id)
         settings = self.env['connect.settings']
-        recipient = self._format_bird_recipient(recipient)
+        recipient = self._format_bird_recipient(recipient, res_model, res_id)
         number = self._get_bird_sender_number(outgoing_callerid)
         payload = {
             'to': recipient,
@@ -191,7 +197,7 @@ class ConnectMessage(models.Model):
             template = self.env['connect.bird.message_template'].browse(template)
         template.ensure_one()
         settings = self.env['connect.settings']
-        recipient = self._format_bird_recipient(recipient)
+        recipient = self._format_bird_recipient(recipient, res_model, res_id)
         # A built-in template selects its own sender and refuses ``from``.
         number = None if template.scope == 'system' else self._get_bird_sender_number(
             outgoing_callerid, template.product)
