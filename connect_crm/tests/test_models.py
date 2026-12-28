@@ -83,3 +83,12 @@ class TestModels(ConnectCrmTestCommon):
         lead.phone = False
         lead.invalidate_recordset(['phone_normalized'])
         self.assertFalse(lead.phone_normalized)
+
+    def test_source_lookup_ignores_number_format(self):
+        blank = self.Source.create({'name': 'No phone'})
+        source = self.Source.create({'name': 'Formatted', 'phone': '+380 44 000-00-77'})
+        self.assertEqual(self.Source._get_source_by_number('+380440000077'), source)
+        self.assertEqual(self.Source._get_source_by_number('380440000077'), source)
+        self.assertFalse(self.Source._get_source_by_number(False))
+        self.assertFalse(blank.copy().phone)
+        self.assertFalse(source.copy().phone)
