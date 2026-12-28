@@ -4,7 +4,7 @@
         <field name="name">connect.message.tree</field>
         <field name="model">connect.message</field>
         <field name="arch" type="xml">
-            <list default_order="create_date desc">
+            <list default_order="create_date desc" create="false">
                 <field name="direction_display" string=" " width="30px"/>
                 <field name="status_display" string=" " width="30px"/>
                 <field name="from_number"/>
@@ -21,7 +21,7 @@
         <field name="name">connect.message.form</field>
         <field name="model">connect.message</field>
         <field name="arch" type="xml">
-            <form>
+            <form create="false">
                 <header>
                     <button name="action_retry" type="object" string="Retry"
                             class="btn-primary" invisible="status != 'failed'"/>
@@ -56,7 +56,7 @@
                         <field name="media_content_type"/>
                     </group>
                     <group string="Error" invisible="not has_error">
-                        <field name="has_error"/>
+                        <field name="has_error" readonly="1"/>
                         <field name="error_code"/>
                         <field name="error_message"/>
                     </group>

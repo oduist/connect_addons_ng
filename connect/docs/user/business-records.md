@@ -26,12 +26,13 @@ in place.
 | Module | Matching rule |
 |--------|---------------|
 | **HR** | By phone number. An incoming call is matched on the caller's number, an outgoing call on the number dialled, against the employee's work and mobile phone. |
-| **Sale** | By customer. The call is attached to that customer's most recent sale order. |
+| **Sale** | By customer. The call is attached to that customer's most recent quotation or sale order that is not canceled. |
 | **Account** | By customer. The call is attached to the customer's newest **posted, unpaid customer invoice**. Vendor bills are never matched. |
 | **Project** | By customer. The call is attached to the customer's newest task in an open stage; if the customer has no open task, it is attached to their project instead. |
 
 If nothing matches, the call is simply left unlinked — you can still attach it
-by hand from the call form.
+by hand from the call form. Only a Connect administrator can change the
+employee link.
 
 ## What you see
 
@@ -52,10 +53,10 @@ the call from the record without deleting either.
 Some modules can create the record straight from the call, which is the usual
 way to handle a call from someone who is not in the system yet:
 
-- **Project** — **Create Task** on the call form.
-- **Sale** — **Create Sale Order** on the call form.
-- **CRM** — **Create Lead**.
-- **Helpdesk** — **Create Ticket**.
+- **Project** — **Task** on the call form.
+- **Sale** — **Sale Order** on the call form.
+- **CRM** — **Lead** on the call form.
+- **Helpdesk** — **Ticket** on the call form.
 
 The buttons are idempotent: pressing one a second time opens the record that
 was already created rather than making a duplicate. The new record is linked
@@ -67,7 +68,7 @@ things you create from an inbound call.
 ## Call summaries on the record
 
 When AI call summaries are switched on (**Connect > Configuration > Settings**,
-*Register call summary*), the summary of a finished call is posted to the
+**Register Summary**), the summary of a finished call is posted to the
 chatter of the linked record as soon as it is generated. That puts the gist of
 the conversation on the invoice, task or employee file without anyone
 re-typing it.

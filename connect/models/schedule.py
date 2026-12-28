@@ -7,6 +7,7 @@ from markupsafe import Markup, escape
 
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
+from odoo.tools import format_date
 
 logger = logging.getLogger(__name__)
 
@@ -20,8 +21,10 @@ def float_to_local_datetime(day, value, tz):
     """Convert a float hour (e.g. 8.5) on a date into a tz-aware datetime.
 
     24.0 maps to midnight of the next day so a window may end exactly at
-    the end of the day.
+    the end of the day. Negative values, possible while a form is being
+    edited, count as midnight.
     """
+    value = max(value, 0.0)
     if value >= 24.0:
         return tz.localize(datetime.combine(day + timedelta(days=1), time.min))
     hours = int(value)
@@ -81,14 +84,15 @@ class Schedule(models.Model):
         tz = self._get_tz()
         start_dt = tz.localize(datetime.combine(date_start, time.min))
         stop_dt = tz.localize(datetime.combine(date_start + timedelta(days=days), time.min))
-        calendar = self.calendar_id
+        # Record rules hide the holidays of companies that are not active. An
+        # administrator saving this schedule must not rebuild it without them.
+        calendar = self.calendar_id.sudo()
         attendances = calendar._attendance_intervals_batch(
             start_dt, stop_dt)[False]
         leave_domain = [('time_type', '=', 'leave')]
         if calendar.company_id:
             # Odoo applies a leave without a calendar to every calendar and
-            # routing runs under sudo, so record rules do not keep the
-            # holidays of other companies out.
+            # sudo skips the record rules that keep other companies out.
             leave_domain += ['|', ('calendar_id', '!=', False),
                              ('company_id', 'in', [False, calendar.company_id.id])]
         leaves = calendar._leave_intervals_batch(
@@ -156,7 +160,8 @@ class Schedule(models.Model):
                 data['specials'] = windows
                 data['windows'] = [(s, e) for s, e, _d in windows]
                 data['source'] = 'special'
-                data['label'] = ', '.join(d.name for d in day_specials)
+                data['label'] = ', '.join(
+                    d.name for d in day_specials if d.name)
             else:
                 windows = []
                 for att_start, att_stop in day_att:
@@ -262,9 +267,11 @@ class Schedule(models.Model):
                     hours = self.env._('Closed')
                 label = ' ({})'.format(escape(day['label'])) if day['label'] else ''
                 rows.append(
-                    '<tr><td class="pe-3">{:%A, %d.%m.%Y}</td>'
+                    '<tr><td class="pe-3">{}</td>'
                     '<td>{}{}</td></tr>'.format(
-                        day['date'], escape(hours), label))
+                        escape(format_date(
+                            self.env, day['date'], date_format='EEEE, dd.MM.yyyy')),
+                        escape(hours), label))
             rec.preview_html = Markup(
                 '<table class="table table-sm o_main_table">{}</table>'.format(
                     ''.join(rows)))
@@ -312,6 +319,13 @@ class Schedule(models.Model):
                             rec.name, self.env._('Working Schedule')),
                         'start': utc(start), 'stop': utc(stop),
                     })
+                # The calendar view reads only the date part of an all-day slot
+                # and does not convert it from UTC. Store the local date.
+                allday_span = {
+                    'start': datetime.combine(day['date'], time.min),
+                    'stop': datetime.combine(day['date'], time(23, 59, 59)),
+                    'allday': True,
+                }
                 for start, stop, leave in day['leaves']:
                     allday = start <= day_start and stop >= day_stop
                     vals_list.append({
@@ -320,12 +334,8 @@ class Schedule(models.Model):
                         'name': '{}: {}'.format(
                             rec.name,
                             leave.name or self.env._('Public Holiday')),
-                        'start': utc(start),
-                        # All-day events ending exactly at next midnight
-                        # would render on the next day too.
-                        'stop': utc(stop - timedelta(seconds=1))
-                        if allday else utc(stop),
-                        'allday': allday,
+                        **(allday_span if allday else {
+                            'start': utc(start), 'stop': utc(stop)}),
                     })
                 for start, stop, special in day['specials']:
                     vals_list.append({
@@ -340,9 +350,7 @@ class Schedule(models.Model):
                         'slot_type': 'closed',
                         'name': '{}: {}'.format(
                             rec.name, self.env._('Closed')),
-                        'start': utc(day_start),
-                        'stop': utc(day_stop - timedelta(seconds=1)),
-                        'allday': True,
+                        **allday_span,
                     })
             Slot.create(vals_list)
 
