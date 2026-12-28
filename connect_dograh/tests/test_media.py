@@ -1,10 +1,12 @@
 import asyncio
 import importlib.util
+import inspect
 import json
 import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import skipIf
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from odoo.tests import TransactionCase, tagged
@@ -108,6 +110,8 @@ class TestDograhProvider(TransactionCase):
         control.execute_hangup = AsyncMock(return_value=True)
         run = self.modules['api.services.pipecat.run_pipeline']
         run.run_pipeline_telephony = AsyncMock(side_effect=[None, RuntimeError('dropped')])
+        # Python 3.10 cannot inspect an AsyncMock.
+        run.run_pipeline_telephony.__signature__ = inspect.Signature()
         asyncio.run(self.provider.handle_websocket(MagicMock(), 1, 2, 3))
         self.report.assert_awaited_once_with(
             3, SimpleNamespace(call_id='uuid-1', status='completed'))
@@ -125,6 +129,7 @@ class TestDograhProvider(TransactionCase):
             asyncio.run(self.provider.handle_websocket(MagicMock(), 1, 2, 6))
         self.report.assert_awaited_with(6, SimpleNamespace(call_id='', status='failed'))
 
+    @skipIf(sys.version_info < (3, 10), 'Dograh runs the serializer on a newer Python')
     def test_hangup_waits_for_the_last_words(self):
         names = ('pipecat', 'pipecat.audio', 'pipecat.audio.utils', 'pipecat.frames',
                  'pipecat.frames.frames', 'pipecat.serializers',

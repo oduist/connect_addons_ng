@@ -37,7 +37,9 @@ Methods:
   `{provider: freeswitch, account_id, call_id: Caller-Unique-ID,
   from_number, to_number, direction: inbound}`. Returns the reply dict
   (`websocket_url`, `workflow_run_id`) or None on any failure. `from_number`
-  is the presented caller ID, except on legs that FreeSWITCH originated. For a
+  is the presented caller ID. A handset can present its SIP login, so a leg with
+  user directory variables sends the numeric `effective_caller_id_number`, as in
+  the call log. Legs that FreeSWITCH originated differ too. For a
   click-to-call leg (`odoo_destination_number`) it is `odoo_caller_id_number`,
   empty when the user has no number. A leg that a handset called and then
   transferred presents the handset's outgoing number until it is routed
