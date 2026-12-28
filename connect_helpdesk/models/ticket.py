@@ -8,6 +8,10 @@ from odoo.addons.connect.models.res_partner import format_number, strip_number
 
 logger = logging.getLogger(__name__)
 
+# Twilio spells the label of a hidden caller on a phone keypad: ANONYMOUS,
+# RESTRICTED, BLOCKED, UNKNOWN and UNAVAILABLE.
+WITHHELD_NUMBERS = ('+266696687', '+7378742833', '+2562533', '+8656696', '+86282452253')
+
 
 class Ticket(models.Model):
     _inherit = 'helpdesk.ticket'
@@ -99,7 +103,10 @@ class Ticket(models.Model):
 
     @api.model
     def _connect_phone_digits(self, number):
-        """Digits of a phone number, or False for a name such as "anonymous"."""
+        """Digits of a phone number, or False for a withheld caller."""
+        # Withheld callers are different people, so they share no ticket.
+        if number in WITHHELD_NUMBERS:
+            return False
         digits = strip_number(number)
         return digits if digits and digits.isdigit() else False
 

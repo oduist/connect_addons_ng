@@ -5,6 +5,7 @@ from psycopg2.extensions import TransactionRollbackError
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
+from odoo.addons.connect.compat import check_access
 from odoo.addons.connect.models.res_partner import strip_number
 from odoo.addons.connect.models.settings import debug, MAX_EXTEN_LEN
 
@@ -34,10 +35,26 @@ class HelpdeskCall(models.Model):
             else:
                 super(HelpdeskCall, rec)._get_ref()
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        calls = super().create(vals_list)
+        # The ticket can also come from a context default.
+        calls._check_ticket_access(calls.sudo().ticket)
+        return calls
+
     def write(self, vals):
         if 'ticket' in vals:
+            ticket = self.env['helpdesk.ticket'].browse(vals['ticket'] or [])
+            if any(call.ticket != ticket for call in self.sudo()):
+                self._check_ticket_access(ticket)
             vals = dict(vals, ticket_unlinked=not vals['ticket'])
         return super().write(vals)
+
+    def _check_ticket_access(self, tickets):
+        # Not a constraint: Odoo 19 runs constraints as superuser. Call events
+        # also run as superuser, and their lookup already scopes the ticket.
+        if tickets and not self.env.su:
+            check_access(tickets.with_env(self.env), 'read')
 
     def _get_origin_ticket(self):
         """Return the ticket a click-to-call started from, if this call may use it."""
