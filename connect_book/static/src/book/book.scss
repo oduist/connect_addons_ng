@@ -140,6 +140,12 @@
             padding: 1rem;
             border-radius: 6px;
             overflow: auto;
+
+            // Keep the dark surface, or the light code text becomes unreadable.
+            &.o_connect_book_hit {
+                background: #1e1e1e;
+                box-shadow: 0 0 0 3px #e0a800;
+            }
         }
 
         code {
