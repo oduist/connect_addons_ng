@@ -31,13 +31,19 @@ class TestEmployeeLookup(ConnectHrTestCommon):
                 self.assertEqual(employees.get_employee_by_number(number), emp)
         self.assertFalse(self.Employee.get_employee_by_number('+380671234567'))
 
-    def test_lookup_without_phone_formatting(self):
-        self.Settings.set_param('disable_phone_format', True)
-        emp = self.Employee.create({'name': 'Raw', 'mobile_phone': '+380 67 123-45-67'})
-        local = self.Employee.create({'name': 'Raw local', 'mobile_phone': '067 765 43 21'})
-        self.assertEqual(self.Employee.get_employee_by_number('+380671234567'), emp)
-        self.assertEqual(self.Employee.get_employee_by_number('0677654321'), local)
-        self.assertFalse(self.Employee.get_employee_by_number('+677654321'))
+    def test_lookup_in_a_company_without_country(self):
+        company = self.env['res.company'].create({'name': 'No country'})
+        employees = self.Employee.with_company(company)
+        emp, local = self.Employee.create([
+            {'name': 'International', 'company_id': company.id, 'mobile_phone': '+380 67 123-45-67'},
+            {'name': 'National', 'company_id': company.id, 'mobile_phone': '067 765 43 21'}])
+        for number in ('+380671234567', '380671234567'):
+            with self.subTest(number=number):
+                self.assertEqual(employees.get_employee_by_number(number), emp)
+        # The national number cannot be converted and must not become a foreign one.
+        self.assertEqual(local.mobile_normalized, '0677654321')
+        self.assertEqual(employees.get_employee_by_number('0677654321'), local)
+        self.assertFalse(employees.get_employee_by_number('+677654321'))
 
     def test_extensions_and_names_are_skipped(self):
         self.Employee.create({'name': 'Short', 'mobile_phone': '1001'})

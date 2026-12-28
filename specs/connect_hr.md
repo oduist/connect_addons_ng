@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect HR
 - **Technical:** `connect_hr`
-- **Version:** 19.0.1.0.5
+- **Version:** 19.0.1.0.6
 - **Depends:** `connect`, `hr`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -50,7 +50,8 @@ Links calls to HR employees.
 |--------|-------------|
 | `_match_call_records()` | Override: on channel event, look up the employee by caller/called number and attach it to the call if not already set |
 | `_get_ref()` | Override: returns `hr.employee,<id>` if `employee` is set, else falls through to `super()` |
-| `write()`, `create()` | Only Connect administrators and system code may set `employee` or `employee_unlinked`. A write by others is refused, on create the values are ignored. This is not a constraint because Odoo 19 runs constraints as superuser |
+| `write()`, `create()` | Only Connect administrators and system code may set `employee` or `employee_unlinked`. A write by others is refused, on create the values, also defaults from the context, are ignored. This is not a constraint because Odoo 19 runs constraints as superuser |
+| `_mail_track()` | Override: names the removed employee as superuser, so an administrator can unlink an employee of a company they cannot access |
 | `_check_employee_company()` | Constraint: a call with `routing_company_id` accepts only employees of that company |
 | `unlink_employee()` | UI action: clear `employee` on this call |
 | `get_widget_fields()` | Override: adds `'employee'` to the active-calls widget field list |
@@ -60,7 +61,8 @@ Links calls to HR employees.
 
 1. Skip a call that has an employee or whose link was removed (`employee_unlinked`).
 2. Use the employee the click-to-call started from, unless the employee belongs to
-   another company than the call.
+   another company than the call. `hr.employee.public` has no chatter, so core does
+   not remember it as the origin and such a call is matched by number.
 3. Otherwise look up `_get_contact_number()`, the *other party's* number, with
    `get_employee_by_number()` in the company that owns the call
    (`_routed_business_model()`), or in the current company if the call has none.
