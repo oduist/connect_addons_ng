@@ -32,9 +32,9 @@ Open a Connect user (**Connect ▸ Users**) and the **VoiceTel Phone** tab.
 | **SIP Domain** | The domain the credential belongs to. Cannot change while the credential exists. |
 | **Username** | Alphanumeric SIP username, unique across VoiceTel users. Cannot change while the credential exists. |
 | **Password** | SIP digest password. Leave it empty to have one generated. It stays readable by the user and the administrator: the browser phone registers with it. |
-| **Ring Timeout** | Seconds the user's devices ring before the call moves on (voicemail or the next ring-group member). |
+| **Ring Timeout** | Seconds the user's devices ring before the call moves on to voicemail or ends. Ring groups of a call flow do not use it. |
 | **SIP URI** | `username@label.suffix`, the address colleagues and call flows dial. |
-| **VoiceML App** | Optional app used when a call this user places is routed (defaults to the domain's app). |
+| **VoiceML App** | Has no effect while the user has a SIP domain: the domain's app routes the calls this user places and forwards. |
 
 Every device registered with the credential rings at once: a desk phone,
 the VoiceML Phone desktop or mobile app, and the browser phone share it. The

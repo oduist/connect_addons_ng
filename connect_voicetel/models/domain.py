@@ -326,10 +326,14 @@ class Domain(models.Model):
         for rec in self:
             if rec.delete_protection and not self.env.context.get('force_delete'):
                 raise ValidationError("Remove delete protection to delete the domain!")
-        if self.env['connect.user'].sudo().with_context(active_test=False).search_count([
-                ('voicetel_domain', 'in', self.ids), ('voicetel_sip_enabled', '=', True)], limit=1):
+        users = self.env['connect.user'].sudo().with_context(active_test=False).search(
+            [('voicetel_domain', 'in', self.ids)])
+        if users.filtered('voicetel_sip_enabled'):
             raise ValidationError(
                 "Disable the VoiceTel SIP phone of the users on this domain first!")
+        # A credential kept while Auto Sync was off goes with its list. Its SID
+        # would stop the user from getting one on another domain.
+        users.filtered('voicetel_sid').with_context(skip_voicetel_sync=True).voicetel_sid = False
         if not self.env["connect.settings"].get_param("voicetel_auto_sync"):
             return super().unlink()
         remote = [(rec.sid, rec.cred_list_sid) for rec in self if rec.sid]
