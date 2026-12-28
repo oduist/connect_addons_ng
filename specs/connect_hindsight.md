@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Hindsight
 - **Technical:** `connect_hindsight`
-- **Version:** 19.0.1.0.6
+- **Version:** 19.0.1.0.7
 - **Depends:** `connect`
 - **Python deps:** none
 - **Application:** True
@@ -121,7 +121,8 @@ Reusable helpers shared by the base and every domain module:
 `("email", "comment")`, non-empty body, not an internal note (`mail.mt_note`),
 model not in `EXCLUDED_MODELS = ("mail.channel", "discuss.channel")`, and at least one **external**
 partner on either end. `_memory_is_external` excludes internal employees (a
-non-share user, archived or not) and the company's own partners (`_memory_company_partner_ids`,
+non-share user, archived or not), the public user shared by anonymous visitors, and
+the partners of our own companies, archived or not (`_memory_company_partner_ids`,
 ormcached). `_memory_targets` resolves direction: external author → `in` to the
 author's company; external recipients → `out` to each recipient's company.
 `_memory_build_envelope` builds the `domain="partner", kind="message"` envelope
@@ -233,6 +234,8 @@ Queue helpers are private. Claims older than 30 minutes are eligible again.
 The partner backfill cursor advances by message ID after each full batch.
 Both backfill paths require enabled capture. The gateway filters by
 engine and uses the requested recall or reflect operation.
-It leaves events pending while Hindsight is unreachable, throttling, out of
-credit or rejecting the key. Timeouts and other errors fail only their own event.
-A pending row without a valid payload is marked failed on fetch. A completed answer is never overwritten by a late or duplicate delivery.
+It acknowledges each event right after loading it, so a restart does not load
+finished events again. It leaves events pending while Hindsight is unreachable,
+throttling, out of credit or rejecting the key. Timeouts and other errors fail
+only their own event. A pending row without a valid payload is marked failed on
+fetch. A completed answer is never overwritten by a late or duplicate delivery.
