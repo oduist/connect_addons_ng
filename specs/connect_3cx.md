@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect 3CX
 - **Technical:** `connect_3cx`
-- **Version:** 20.0.1.0.4
+- **Version:** 20.0.1.0.5
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -324,7 +324,9 @@ with a JSON runtime cache, debounced reconciler, heartbeat. Modules:
   XAPI helpers (`Recordings` OData listing, `Pbx.DownloadRecording`);
 - `odoo_client.py` — ordered event outbox. Outages are retried without
   limit. An event Odoo rejects three times is sent alone and then dropped
-  so later events continue. Queued events are flushed on shutdown;
+  so later events continue. Queued events are flushed on shutdown. Those
+  Odoo did not accept are kept in `outbox.json` and sent first on the next
+  start;
 - `ws.py` — `wss://<pbx>/callcontrol/ws` loop (Bearer, exponential
   backoff, token invalidation on failure, reconcile on reconnect);
 - `handler.py` + `state.py` — participant registry: Upsert → re-GET
