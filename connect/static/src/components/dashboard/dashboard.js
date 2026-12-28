@@ -16,7 +16,6 @@ const { DateTime } = luxon
 export class CallDashboard extends Component {
     static template = "connect.CallDashboard"
     static components = { Many2XAutocomplete }
-    static props = { "*": true }
 
     setup() {
         this.orm = useService("orm")
