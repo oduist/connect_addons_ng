@@ -451,12 +451,14 @@ class Settings(models.Model):
     def _eightx8_dial_number(self, number, partner):
         """E.164 for a dialled phone number. A national number needs the
         country of the contact or of the company."""
-        if not number.startswith(('+', '00')):
-            number = format_number(self, number, partner._get_country())
-            if number.startswith('0'):
-                raise ValidationError(
-                    'Add the country code to the phone number, or set the '
-                    'country of the contact or of your company.')
+        if number.startswith('00'):
+            number = '+' + number[2:]
+        # This also drops an extension and the zero of +44 (0)20.
+        number = format_number(self, number, partner._get_country())
+        if number.startswith('0'):
+            raise ValidationError(
+                'Add the country code to the phone number, or set the '
+                'country of the contact or of your company.')
         number = to_e164(number)
         if not number:
             raise ValidationError('Enter a phone number to call.')

@@ -38,6 +38,8 @@ class Recording(models.Model):
 
     @api.model
     def _eightx8_download(self, url):
+        """The audio, None when the file cannot be downloaded, or False when
+        a later attempt can succeed."""
         audio = bytearray()
         try:
             with requests.get(url, stream=True, timeout=30) as response:
@@ -50,7 +52,12 @@ class Recording(models.Model):
         except requests.RequestException as e:
             # The URL and the exception text can carry a signature.
             logger.info('8x8 recording is not downloadable (%s).', type(e).__name__)
-            return None
+            temporary = isinstance(e, (
+                requests.ConnectionError, requests.Timeout,
+                requests.exceptions.ChunkedEncodingError))
+            if e.response is not None and e.response.status_code >= 500:
+                temporary = True
+            return False if temporary else None
         return bytes(audio)
 
     @api.private
@@ -86,6 +93,10 @@ class Recording(models.Model):
             if self.sudo().search([('sid', '=', rec_id)], limit=1):
                 continue
             audio = self._eightx8_download(url)
+            if audio is False and call.eightx8_recording_attempts < MAX_RECORDING_ATTEMPTS:
+                # The last attempt stores the link without the audio.
+                done = False
+                continue
             first_channel = call.channels.sorted(key='id')[:1]
             extension = 'mp3' if '.mp3' in url.lower() else 'wav'
             values = {
@@ -163,7 +174,9 @@ class Recording(models.Model):
         if not call:
             logger.warning('8x8 recording for unknown session %s', session_id)
             return False
-        call.write({'eightx8_recording_pending': True})
+        # The cron may have used its attempts before the upload finished.
+        call.write({
+            'eightx8_recording_pending': True, 'eightx8_recording_attempts': 0})
         try:
             with self.env.cr.savepoint():
                 _fetched, done = self.eightx8_fetch_session_recordings(call)
