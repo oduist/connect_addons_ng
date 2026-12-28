@@ -123,6 +123,11 @@ class TestVoiceTelExten(VoiceTelTestCommon):
         self.assertIn(self.exten.id, [row[0] for row in extens.name_search('8200')])
         self.assertNotIn(self.exten, extens.search([('name', 'ilike', '8299')]))
 
+    def test_empty_dialplan_preview_is_hidden(self):
+        # The Odoo 16 web client does not treat an empty text as False.
+        view = self.env.ref('connect_voicetel.view_voicetel_exten_form')
+        self.assertIn("[('dialplan', 'in', [False, ''])]", view.arch_db)
+
     def test_ordinary_user_sees_whom_an_extension_reaches(self):
         user = new_test_user(
             self.env, login='tw_extenreader', groups='base.group_user,connect.group_user')

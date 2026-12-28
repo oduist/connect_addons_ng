@@ -6,6 +6,7 @@ from unittest.mock import patch
 from odoo.exceptions import AccessError, ValidationError
 from odoo.service.model import get_public_method
 from odoo.tests import new_test_user, tagged
+from odoo.tools import mute_logger
 
 from odoo.addons.connect.system_parameters import set_system_param
 from voiceml.exceptions import from_response
@@ -106,6 +107,43 @@ class TestLedgerEvents(VoiceTelTestCommon):
         self.assertEqual(channel.recording_state, 'on')
         self.assertEqual(channel.recording_control_ref, 'REmanual')
 
+    def test_second_start_does_not_record_twice(self):
+        channel = self._channel(recording_state='on', recording_control_ref='REfirst')
+        with self._client() as client:
+            result = channel.with_user(self.user)._softphone_recording_start_voicetel(
+                {'channel_sid': channel.sid})
+        client.return_value.calls.start_recording.assert_not_called()
+        self.assertEqual((result['state'], result['recording_ref']), ('on', 'REfirst'))
+
+    def test_bare_username_is_matched_only_for_voicetel_events(self):
+        agent = self._softphone_user()
+        self.assertNotEqual(self.env['connect.user'].get_user_by_uri('vtsoftphone'), agent)
+        self.env['connect.call'].on_voicetel_call_status({
+            'CallSid': 'CAbare', 'Caller': 'vtsoftphone', 'Called': THEIRS, 'To': THEIRS,
+            'Direction': 'inbound', 'CallStatus': 'ringing'})
+        channel = self.env['connect.channel'].search([('sid', '=', 'CAbare')])
+        self.assertEqual(channel.caller_pbx_user, agent)
+        self.assertEqual(channel.call.direction, 'outgoing')
+
+    def test_price_error_does_not_stop_the_batch(self):
+        self.settings.set_param('voicetel_fetch_call_prices', True)
+        self.env['connect.call'].search([]).voicetel_is_price_fetched = True
+        calls = self.env['connect.call'].create([
+            {'status': 'completed', 'voicetel_call_sid': sid} for sid in ('CAprice1', 'CAprice2')])
+
+        def fetch(call_model, call, sid):
+            if sid == 'CAprice1':
+                self.env.cr.execute('SELECT 1 FROM no_such_voicetel_table')
+            call.voicetel_price = 0.5
+            return True
+
+        with mute_logger('odoo.sql_db', 'odoo.addons.connect_voicetel.models.call'), patch.object(
+                type(self.env['connect.call']), '_voicetel_fetch_call_price', autospec=True,
+                side_effect=fetch), patch.object(self.env.cr, 'commit') as commit:
+            self.env['connect.call'].voicetel_fetch_call_prices_batch()
+        self.assertEqual(commit.call_count, 2)
+        self.assertEqual(calls.mapped('voicetel_is_price_fetched'), [False, True])
+
     def test_second_stop_does_not_use_the_marker_as_a_sid(self):
         channel = self._channel(recording_control_ref='manual-off')
         with self._client() as client:
@@ -151,7 +189,9 @@ class TestLedgerEvents(VoiceTelTestCommon):
         with self._client() as client:
             create = client.return_value.calls.create
             create.return_value.sid = 'CAflow'
-            self.settings.originate_call(number, user=agent.user)
+            with patch.object(type(self.settings), '_voicetel_hold_webhooks', autospec=True) as hold:
+                self.settings.originate_call(number, user=agent.user)
+        self.assertEqual(hold.call_args.args[1], 'CAflow')
         self.assertIn('Welcome', create.call_args.args[0].twiml)
 
     def test_click_to_call_keeps_the_dialed_extension(self):
@@ -183,6 +223,25 @@ class TestLedgerEvents(VoiceTelTestCommon):
         note = self.env['mail.message'].search([('connect_message', '=', message.id)])
         self.assertIn('&lt;b&gt;', str(note.body))
         self.assertEqual(note.author_id, message.partner)
+
+    def test_reply_goes_to_the_contact_that_was_written_to(self):
+        self.env['connect.voicetel.outgoing_callerid'].create({
+            'friendly_name': 'Default', 'number': OURS,
+            'callerid_type': 'number', 'is_default': True})
+        contacts = self.env['res.partner'].create([
+            {'name': name, 'phone': THEIRS} for name in ('First', 'Second')])
+        for contact in contacts:
+            self._send(contact)
+            self.assertEqual(self._receive('SMfrom%s' % contact.id).partner, contact)
+            self.messages.search([('message_sid', '=', 'SMnew')]).unlink()
+
+    def test_note_keeps_links_and_media_intact(self):
+        message = self._receive(
+            'SMlinks', Body='See https://x.test/?a=1', MediaUrl0='https://media.test/1.png',
+            MediaContentType0='image/png', NumMedia='1')
+        note = str(self.env['mail.message'].search([('connect_message', '=', message.id)]).body)
+        self.assertIn('src="https://media.test/1.png"', note)
+        self.assertIn('href="https://x.test/?a=1"', note)
 
     def test_repeated_inbound_delivery_is_stored_once(self):
         self._receive('SMtwice')
