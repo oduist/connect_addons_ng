@@ -12,7 +12,9 @@ The LiveKit sidecar for `connect_livekit`. One image, two commands:
   Realtime), runs the conversation under the time limit and posts the
   transcript, duration and a short conversation extract to Odoo on close.
   **Record Calls** also starts audio-only Egress in the shared volume.
-  The worker closes the entire room when the configured time limit expires.
+  On an outbound call the agent speaks only after the callee answers. The
+  worker closes the entire room when the call ends, when the configured time
+  limit expires and when the agent cannot start.
 - `upload-recordings` — watches the shared egress-out volume and PUTs
   finished files to `/livekit/webhook/recording/<name>` (Bearer auth).
   It retries files that are still growing or receive a non-2xx response.
@@ -29,9 +31,9 @@ The LiveKit sidecar for `connect_livekit`. One image, two commands:
 
 ## Build & publish (multi-arch)
 
-Per the CLAUDE.md sidecar policy: rebuilt only when a release changes
-files under `deploy/agent/`; tag = short `connect_livekit` manifest
-version. The worker runs on customer hardware, so build multi-arch:
+Rebuilt only when a release changes files under `deploy/agent/`; tag =
+short `connect_livekit` manifest version. Publish only from the merged
+main-branch revision as part of its release. The worker runs on customer hardware, so build multi-arch:
 
 ```
 docker buildx build --platform linux/amd64,linux/arm64 \
