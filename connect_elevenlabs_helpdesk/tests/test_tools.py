@@ -103,6 +103,15 @@ class TestHelpdeskTools(HttpCase):
         for values in ({'subject': ['x']}, {'team_name': {'x': 1}}, {'description': True}):
             self.assertEqual(self._post('create_ticket', **values).status_code, 400)
 
+    def test_description_has_no_link_references(self):
+        text = 'See https://example.invalid/a now'
+        ticket_id = self._post('create_ticket', subject='Link', description=text).json()['ticket_id']
+        self.assertEqual(self._post('fetch_ticket', ticket_id=ticket_id).json()['description'], text)
+        self.assertEqual(self._post('search_tickets').json()['tickets'][0]['description'], text)
+        self.env['helpdesk.ticket'].browse(ticket_id).description = (
+            '<p>See <a href="https://example.invalid/?access_token=private">the file</a></p>')
+        self.assertEqual(self._post('fetch_ticket', ticket_id=ticket_id).json()['description'], 'See the file')
+
     def test_new_ticket_uses_company_of_the_verified_call(self):
         company = self.env['res.company'].create({'name': 'Phone ticket company'})
         team = self.env['helpdesk.team'].sudo().with_company(company).create({
