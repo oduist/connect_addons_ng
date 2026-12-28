@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from odoo.addons.connect import compat
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
@@ -130,6 +132,42 @@ class TestSettings(ConnectTestCommon):
         result = self.env['connect.settings'].connect_notify(
             'Test message', title='Test')
         self.assertTrue(result)
+
+    def test_connect_notify_removes_scripts(self):
+        """Browsers render the message as HTML and any user can send one."""
+        for model in ('connect.settings', 'res.users'):
+            for message in ('<img src="x" onerror="alert(1)">Hi', ['<img src=x onerror=alert(1)>']):
+                with self.subTest(model=model, message=message), patch.object(
+                        type(self.env['bus.bus']), '_sendone') as send:
+                    self.env[model].with_user(self.portal_user).connect_notify(
+                        message, notify_uid=self.admin_user.id)
+                    self.assertNotIn('onerror', send.call_args.args[-1]['message'])
+
+    def test_connect_notify_keeps_escaped_text(self):
+        with patch.object(type(self.env['bus.bus']), '_sendone') as send:
+            self.env['connect.settings'].connect_notify('A &lt;b&gt; failed')
+        self.assertEqual(send.call_args.args[-1]['message'], 'A &lt;b&gt; failed')
+
+    def test_invalid_call_duration_limit_uses_default(self):
+        self.env['ir.config_parameter'].sudo().set_param('connect.call_duration_limit', '2h')
+        compat.invalidate_recordset(self.settings, ['call_duration_limit'])
+        self.assertEqual(self.settings.call_duration_limit, 7200)
+
+    def test_reformat_numbers_writes_only_changed_contacts(self):
+        self.partner.write({'country_id': self.env.ref('base.us').id, 'phone': '(555) 123-4567'})
+        written = []
+        Partner = type(self.env['res.partner'])
+        original = Partner.write
+
+        def write(records, vals):
+            written.extend(records.ids)
+            return original(records, vals)
+
+        with patch.object(Partner, 'write', write):
+            self.settings.reformat_numbers_button()
+        self.assertEqual(self.partner.phone, '+15551234567')
+        self.assertIn(self.partner.id, written)
+        self.assertNotIn(self.partner2.id, written)
 
     def test_action_open_system_parameters(self):
         """Test action_open_system_parameters returns action."""
