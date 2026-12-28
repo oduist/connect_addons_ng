@@ -35,6 +35,7 @@ class Call(models.Model):
             return existing.call.id
         params = Channel._map_bird_params(data, event_type, existing)
         channel = Channel.process_channel_event(params)
+        channel._link_bird_session(data.get('session_id'))
         error_data = None
         if channel.status == 'failed':
             error = data.get('error') or {}
