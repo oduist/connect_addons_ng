@@ -114,6 +114,8 @@ class TestCallOrigin(ConnectTestCommon):
         with self.mock_connect_reload_view():
             call.register_call(channel, {})
             call.summary = '<p>Customer will call back tomorrow.</p>'
+            # A provider can deliver the same summary again.
+            call.write({'summary': '<p>Customer will call back tomorrow.</p>', 'status': 'completed'})
         origin_new = self._messages(self.origin)[:len(self._messages(self.origin)) - origin_before]
         partner_new = self._messages(self.partner)[:len(self._messages(self.partner)) - partner_before]
         for new in (origin_new, partner_new):

@@ -9,7 +9,7 @@ from urllib.parse import quote
 import requests
 from markupsafe import escape
 from psycopg2 import DatabaseError
-from psycopg2.errors import SerializationFailure
+from psycopg2.extensions import TransactionRollbackError
 from odoo import fields, models, api, release, SUPERUSER_ID
 from odoo.exceptions import ValidationError
 from ..compat import binary_content
@@ -142,7 +142,8 @@ class Recording(models.Model):
                     response_format='verbose_json', timestamp_granularities=["segment"])
             result['transcription_price'] = self._get_transcription_price(transcript)
             segments = ''
-            for s in transcript.segments:
+            # Silent audio can have no segments at all.
+            for s in transcript.segments or []:
                 seconds = int(s.start)
                 ts = f"{int(seconds // 3600):02d}:{int((seconds % 3600) // 60):02d}:{int(seconds % 60):02d}"
                 segments += '{} {}\n'.format(ts, s.text)
@@ -463,9 +464,10 @@ class Recording(models.Model):
                 if rec.exists():
                     rec.transcription_pending = False
                 self.env.cr.commit()
-            except SerializationFailure:
+            except TransactionRollbackError:
                 # A provider webhook can supply a summary while the cron is
-                # generating one. Preserve that write and let the queue retry.
+                # generating one. Preserve that write and let the queue retry
+                # after a conflict or a deadlock.
                 self.env.cr.rollback()
                 continue
             except DatabaseError:

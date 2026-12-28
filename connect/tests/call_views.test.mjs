@@ -46,11 +46,18 @@ function page(answers, panel) {
             call: async (model, method, args) => local(answers(method, args)), read: async () => local([]),
             searchRead: async () => local([{phone_number: "+12025550144"}]), search: async () => local([]),
         },
-        action: {doAction: (action) => actions.push(action)}, notification: {add() {}},
+        action: {doAction: (action, options) => { actions.push(action); page.options = options }}, notification: {add() {}},
     }
     const xml = owl.tags.xml
     Object.assign(window, {
-        useService: (name) => services[name], user: {userId: 7}, _t: (text) => text,
+        useService: (name) => services[name],
+        // As in web/core/utils/hooks of Odoo 15.
+        onDestroyed(callback) {
+            const component = owl.Component.current
+            const destroy = component.__destroy
+            component.__destroy = (...args) => { destroy.call(component, ...args); callback() }
+        },
+        user: {userId: 7}, _t: (text) => text,
         deserializeDateTime: (value) => value, formatDateTime: (value) => value,
         luxon: {DateTime: {fromISO: (value) => ({toLocaleString: () => value})}},
         registry: {category: () => ({add() {}, get: () => panel && panel(owl, xml)})},
@@ -63,6 +70,7 @@ function page(answers, panel) {
         const source = read(path).replace(/^import .*$/gm, "").replace(/^export /gm, "")
         Object.assign(window, window.eval(`(() => {${source}\nreturn {${names.join(",")}}})()`))
     }
+    load("components/calls/call_peer.js", "callPeer")
     load("components/calls/calls.js", "Calls")
     load("components/dashboard/metrics.js", "change", "duration", "trend")
     load("components/dashboard/dashboard.js", "CallDashboard")
@@ -97,7 +105,8 @@ test("every template compiles", mounted, () => {
 
 test("the call list opens a call, dials it and returns", mounted, async () => {
     const row = {id: 3, caller: "+12025550144", called: "100", caller_user: false, called_users: [7, "Me"],
-        partner: [9, "Acme, Carol"], started_at: "today", has_contact_number: true, duration_human: "01:05"}
+        partner: [9, "Acme, Carol"], partner_name: "Carol", started_at: "today", has_contact_number: true,
+        duration_human: "01:05"}
     const {window, mount, texts, click, document} = page(() => [row])
     const bus = window.eval(`new (class extends EventTarget {
         trigger(name, detail) { this.dispatchEvent(new CustomEvent(name, {detail})) }
@@ -115,6 +124,49 @@ test("the call list opens a call, dials it and returns", mounted, async () => {
     assert.deepEqual(texts(".o_partner_name"), ["Carol", "+12025550144", "01:05"])
     await click(".o_call_detail_header i")
     assert.equal(texts(".o_phone_call_details").length, 0)
+})
+
+test("each row keeps its own party and a closed list stops listening", mounted, async () => {
+    const row = (id, values) => ({id, caller: "101", called: "+12025550100", caller_user: [7, "Me"], called_users: [],
+        partner: false, started_at: "today", has_contact_number: true, duration_human: "01:05", ...values})
+    let rows = [row(1, {}), row(2, {called: "600", called_users: [7, "Me"]}),
+        row(3, {caller: "102", called: "101", caller_user: [8, "Smith, Ann"], called_users: [7, "Me"]})]
+    let requests = 0
+    const {window, mount, texts, click, actions} = page((method, args) => {
+        requests++
+        return args[1] === 1 ? rows.filter((item) => item.id === args[0][0][2]) : rows
+    })
+    const bus = window.eval(`new (class extends EventTarget {
+        trigger(name, detail) { this.dispatchEvent(new CustomEvent(name, {detail})) }
+    })()`)
+    const dialled = []
+    bus.addEventListener("busPhoneMakeCall", ({detail}) => dialled.push(detail.phone))
+    const list = await mount("Calls", {bus})
+    bus.trigger("busCallsGetCalls")
+    await flush()
+    assert.deepEqual(texts(".card-identifier"), ["+12025550100", "600", "Smith, Ann"])
+    await click(".info-card", 0)
+    await click(".info-card", 2)
+    assert.deepEqual(dialled, ["+12025550100", "102"])
+    await click(".partner-icon", 0)
+    await click(".fa-user-plus")
+    assert.equal(actions.at(-1).context.default_phone, "+12025550100")
+    // The contact form links the new contact to the call.
+    rows = [row(1, {partner: [9, "Acme, Carol"], partner_name: "Carol"})]
+    await page.options.onClose()
+    await flush()
+    assert.equal(texts(".o_partner_name")[0], "Carol")
+    // A call that can no longer be read keeps its details.
+    rows = []
+    await page.options.onClose()
+    await flush()
+    assert.equal(texts(".o_partner_name")[0], "Carol")
+    list.destroy()
+    const before = requests
+    bus.trigger("busCallsGetCalls")
+    await page.options.onClose()
+    await flush()
+    assert.equal(requests, before)
 })
 
 test("the dashboard shows totals, filters calls and opens them", mounted, async () => {

@@ -148,7 +148,6 @@
                 <field name="name"/>
                 <filter name="filter_available" string="Available" domain="[('slot_type', '=', 'available')]"/>
                 <filter name="filter_closed" string="Closed" domain="[('slot_type', '=', 'closed')]"/>
-                <separator/>
                 <filter name="filter_schedule" string="Working Schedule" domain="[('slot_type', '=', 'schedule')]"/>
                 <filter name="filter_holiday" string="Public Holidays" domain="[('slot_type', '=', 'holiday')]"/>
                 <filter name="filter_special" string="Special Working Days" domain="[('slot_type', '=', 'special')]"/>

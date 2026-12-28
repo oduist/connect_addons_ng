@@ -104,7 +104,7 @@ Each call record shows:
 | **Call Type** | Phone or WhatsApp. Hidden by default in the list — switch it on from the column picker at the right end of the header row; the choice is remembered. |
 | **Caller / Called** | Phone numbers or extension names. On an outgoing click-to-call, **Called** is the number you dialed, not the extension the system rang to reach you. |
 | **Status** | Ringing, in progress, completed, busy, failed, no-answer or canceled. A second device declining does not end a live conversation. |
-| **Duration** | Call length in human-readable format (e.g., "2m 30s"). |
+| **Duration** | Call length in minutes and seconds, for example `02:30`. |
 | **Partner** | Linked contact, if recognized. |
 | **Summary** | AI-generated call summary, when available. |
 | **Transcript** | Full AI-generated transcript, when available. It is retained even when the audio recording is deleted. |
@@ -133,7 +133,7 @@ If a call's number matches a contact in Odoo, the partner is automatically linke
 ## Active Calls
 
 Connect users have a **Toggle Calls** icon (a small server icon) in the top
-navbar. Click it to open a panel listing the calls currently in progress —
+navbar. Click it to open a panel listing the calls in progress that you may see —
 caller, called, the users involved, the linked partner and the direction.
 Click a row to open the call record, or the partner name to jump to the
 contact. The panel hides itself again after a few seconds. Calls that are

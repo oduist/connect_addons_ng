@@ -6,6 +6,10 @@ from .settings import debug
 
 logger = logging.getLogger(__name__)
 
+# The number in a trunk address, e.g. sip:+15551234567@trunk.example.com.
+# Short local parts are extensions.
+SIP_NUMBER_RE = re.compile(r'^(?:sips?:)?(\+?\d{7,})@')
+
 CALL_END_STATUSES = ('completed', 'busy', 'failed', 'no-answer', 'canceled')
 
 
@@ -134,6 +138,11 @@ class Channel(models.Model):
             if late:
                 data.pop('status')
                 data.pop('duration', None)
+            # Providers retry webhooks. The same final status cannot change
+            # the outcome of a call whose legs had all ended before it.
+            repeated = (channel.call and channel.status in CALL_END_STATUSES
+                        and data.get('status', channel.status) == channel.status
+                        and all(leg.status in CALL_END_STATUSES for leg in channel.call.channels))
             # Click-to-call stores the real destination on the channel it
             # creates, then the first status event for that same leg reports
             # the transport-level target -- the agent's client:/sip: URI --
@@ -167,7 +176,8 @@ class Channel(models.Model):
                     if parent_channel:
                         data['parent_channel'] = parent_channel.id
             channel.write(data)
-            if late:
+            # A leg that has just found its parent joins another call.
+            if late or (repeated and 'parent_channel' not in data):
                 # The final event registered this call. Do not post it again.
                 channel = channel.with_context(connect_late_event=True)
             debug(self, 'Channel %s updated.' % channel.id)
@@ -247,6 +257,12 @@ class Channel(models.Model):
     def _find_partner(self, caller_pbx_user, called_pbx_user, caller, called, direction):
         """Determine which number is external and find the partner."""
         Partner = self.env['res.partner']
+
+        def get_number(party):
+            match = SIP_NUMBER_RE.match(party) if isinstance(party, str) else None
+            return match.group(1) if match else party
+
+        caller, called = get_number(caller), get_number(called)
 
         if caller_pbx_user and called:
             debug(self, 'Setting partner by called number (caller is PBX user).')
