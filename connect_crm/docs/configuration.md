@@ -58,8 +58,8 @@ rule:
     2. `completed` calls need **For Answered Calls**; non-completed calls need
        **For Not Answered Calls**; otherwise **For Unknown Callers** is the last
        fallback.
-    3. The salesperson is taken from the answering PBX user, then the first
-       called PBX user, then the **Default Salesperson**.
+    3. The salesperson is the user who answered the call, then the user of the
+       first called PBX user, then the **Default Salesperson**.
     4. The lead name is the matched partner's name, or the caller number; the
        caller number is stored as the lead `phone` when there is no partner.
        A number that differs from the contact's main phone is stored as `mobile`.
@@ -75,11 +75,12 @@ rule:
        is stored as `phone` when there is no partner. A number that differs
        from the contact's main phone is stored as `mobile`.
 
-If a call already has a lead linked, auto-create does nothing.
+If a call already has a lead linked, or somebody unlinked its lead,
+auto-create does nothing.
 
-If a caller has only a display name, Connect skips phone matching. The
-usual auto-create rules can still create a lead with that name. Its
-**Phone** field stays empty until you supply a number.
+If a caller has only a display name or withholds the number, Connect skips
+phone matching. The usual auto-create rules can still create a lead with that
+name. Its **Phone** field stays empty until you supply a number.
 
 ## UTM source attribution
 
@@ -107,10 +108,12 @@ attach an existing **open** lead to the call record:
   **called** number.
 - `get_lead_by_number()` searches active leads in non-won stages (or with no
   stage) by normalized `phone`/`mobile`, trying the E.164 form in the company's
-  country, a `+`-prefixed variant, and the stripped number.
+  country, the number as received, a `+`-prefixed variant, and the stripped
+  number.
 - Local numbers on a lead are read in the lead's country, then the country of
   its contact or company.
-- Very short, `unknown` or `anonymous` numbers are skipped. If several leads match, the most
+- Very short numbers and labels of withheld callers, such as `anonymous`,
+  `unknown` or `restricted`, are skipped. If several leads match, the most
   recent is used and a warning is logged.
 
 Matching only **links** an existing lead; it never creates one. Creation is the
@@ -125,7 +128,9 @@ job of the auto-create rules above (or manual creation from the call form).
   fields.
 - **Call form** — a **Lead** button creates or links a lead (reusing an existing
   match when one is found) for users with Sales access, and a **CRM** tab
-  shows the linked **Lead** and **Source** with an **Unlink** button.
+  shows the linked **Lead** and **Source** with an **Unlink** button. Later
+  events of an unlinked call do not link or create a lead. The **Lead** button
+  then opens a new one.
 - **Call list** — a **Lead** column (shown by default) and an optional
   **Source** column (hidden by default).
 
