@@ -203,6 +203,12 @@ def compare(baseline, local, remote):
                 if message not in lines:
                     lines.append(message)
                 continue
+        if path not in current and (
+                any(current.get(path[:size]) is not None for size in range(1, len(path)))
+                or (isinstance(_get(local, path), dict) and _get(local, path))):
+            # The value changed between an object and a plain value. Its new
+            # leaves carry the whole change, so never write below or over them.
+            continue
         if desired == old:
             if changed and desired != live:
                 lines.append('Keep remote · ' + label)
