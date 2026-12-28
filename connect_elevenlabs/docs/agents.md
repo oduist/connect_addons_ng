@@ -16,6 +16,8 @@ fields masked. Enter a partial JSON object there for settings without a
 dedicated field. Keys can include `conversation_config`, `platform_settings`,
 `workflow`, `tags` and, on existing agents, `procedures`. Use a workspace
 secret reference for credentials. Keep a single source for each setting.
+Give each procedure its `procedure_id` and a published `version_id`. The
+agent's other procedures stay attached.
 
 Each prompt edit adds a **Prompt Version**, including edits made after
 selecting an earlier version. Loading a remote agent also loads the
@@ -37,6 +39,10 @@ This agent restriction applies even if English appears in the general
 v2.5 speech catalog. When changing the primary language, review **LLM /
 TTS → Speech model** before publishing. ElevenLabs switches versions for
 [additional languages](https://elevenlabs.io/docs/eleven-agents/customization/voice/customization/language).
+
+In an interface language that is not an **Additional Language** of the
+agent, **First Message** edits the main greeting. In an additional language
+it edits that translation.
 
 Import maps translated greetings to installed Odoo languages when a locale
 is available. A preset without a matching locale stays in ElevenLabs.

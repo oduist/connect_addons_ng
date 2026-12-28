@@ -183,6 +183,9 @@ class ElevenlabsKnowledge(models.Model):
     def action_crawl_status(self):
         result = self._client().request('get_crawl_job_route', {'crawl_job_id': self.crawl_id})
         self.crawl_info = display(result)
+        if result.get('status') in ('succeeded', 'failed', 'skipped', 'cancelled'):
+            # A finished job must not block the next crawl of this site.
+            self.crawl_id = False
         return True
 
     def action_cancel_crawl(self):

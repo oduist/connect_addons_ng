@@ -45,8 +45,11 @@ recording.
 The default local retention is 30 days. An earlier provider deletion time
 wins. The hourly cleanup clears expired Odoo conversation content, including
 the related ElevenLabs transcript and summary. The phone ledger remains.
-Reducing the local limit also applies to existing content. Choose zero days
-for no local time limit. On the agent's **Privacy** tab, compare the draft
+Reducing the local limit also applies to existing content. A longer limit
+applies to new conversations only. Existing ones keep their earlier expiry.
+Choose zero days for no local time limit on new conversations.
+
+On the agent's **Privacy** tab, compare the draft
 with **Published zero retention**. Either setting blocks new history,
 personalized call context and the creation of a native ElevenLabs phone
 record at initiation. A separate carrier may still keep its own call ledger.
