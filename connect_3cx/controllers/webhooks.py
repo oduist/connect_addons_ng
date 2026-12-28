@@ -21,7 +21,9 @@ import secrets
 import base64
 from datetime import datetime, timedelta, timezone
 
+from dateutil import parser as date_parser
 from markupsafe import escape
+from psycopg2 import OperationalError
 
 from odoo import fields, http
 from odoo.http import Response, request
@@ -54,6 +56,29 @@ def _to_int(value):
         return None
 
 
+def _dt_from_millis(millis):
+    """Naive-UTC datetime from epoch milliseconds, or None."""
+    if not millis:
+        return None
+    return datetime.fromtimestamp(
+        millis / 1000.0, tz=timezone.utc).replace(tzinfo=None)
+
+
+def _dt_from_iso(value):
+    """Naive-UTC datetime from an XAPI timestamp, or None. dateutil accepts
+    the seven fraction digits of .NET."""
+    value = _clean(value)
+    if not value:
+        return None
+    try:
+        parsed = date_parser.parse(value)
+        if parsed.tzinfo:
+            parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+    except (ValueError, OverflowError):
+        return None
+    return parsed.replace(microsecond=0)
+
+
 class ThreeCXWebhooksController(http.Controller):
 
     @staticmethod
@@ -71,7 +96,22 @@ class ThreeCXWebhooksController(http.Controller):
                 supplied = auth[7:].strip()
         if not supplied:
             return False
-        return secrets.compare_digest(supplied, expected)
+        # Compare bytes: compare_digest() raises on non-ASCII strings.
+        return secrets.compare_digest(supplied.encode(), expected.encode())
+
+    @staticmethod
+    def _stamp(values):
+        """Write status fields. The context skips the registry cache reset
+        that core does for every real settings change."""
+        request.env['connect.settings'].sudo().with_context(
+            skip_protected_fields=True).search([], limit=1).write(values)
+
+    @staticmethod
+    def _webhook_sudo(model):
+        """Privileged model acting as the webhook user, whose company supplies
+        the country for national numbers. auth='none' has no user at all."""
+        webhook_user = request.env.ref('connect.user_connect_webhook')
+        return request.env[model].with_user(webhook_user.id).sudo()
 
     @staticmethod
     def _json(payload, status=200):
@@ -98,11 +138,23 @@ class ThreeCXWebhooksController(http.Controller):
         return json.loads(raw)
 
     @staticmethod
-    def _partner_payload(partner):
+    def _partner_payload(partner, number=''):
         """Contact JSON the CRM template maps to its 3CX outputs."""
+        phones = {
+            'phone_business': partner.phone or '',
+            'phone_mobile': getattr(partner, 'mobile', '') or '',
+        }
+        if number:
+            # 3CX discards a lookup result unless one of its phones is the
+            # searched number, in the same format.
+            digits = request.env['connect.user']._originate_digits
+            same = [name for name, phone in phones.items()
+                    if digits(phone) == digits(number)]
+            phones[same[0] if same else 'phone_business'] = number
         settings = request.env['connect.settings'].sudo()
-        base_url = (settings.get_param('api_url')
-                    or settings.get_param('web_base_url') or '').rstrip('/')
+        # Agents open this link in a browser. api_url may only serve webhooks.
+        base_url = (settings.get_param('web_base_url')
+                    or settings.get_param('api_url') or '').rstrip('/')
         return {'contact': {
             'id': partner.id,
             'url': '{}/web#id={}&model=res.partner&view_type=form'.format(
@@ -111,9 +163,8 @@ class ThreeCXWebhooksController(http.Controller):
             'last_name': partner.name or '',
             'company_name': partner.commercial_company_name or '',
             'entity_type': 'Company' if partner.is_company else 'Person',
-            'phone_business': partner.phone or '',
-            'phone_mobile': getattr(partner, 'mobile', '') or '',
             'email': partner.email or '',
+            **phones,
         }}
 
     @http.route('/3cx/webhook/lookup',
@@ -130,13 +181,12 @@ class ThreeCXWebhooksController(http.Controller):
         number = _clean(number)
         if not number:
             return self._json({'error': 'no_number'}, status=400)
-        settings = request.env['connect.settings'].sudo()
-        settings.set_param('threecx_last_lookup', fields.Datetime.now())
-        partner = request.env['res.partner'].sudo().get_partner_by_number(
+        self._stamp({'threecx_last_lookup': fields.Datetime.now()})
+        partner = self._webhook_sudo('res.partner').get_partner_by_number(
             number)
         if not partner:
             return self._json({})
-        return self._json(self._partner_payload(partner))
+        return self._json(self._partner_payload(partner, number))
 
     @http.route('/3cx/webhook/report_call',
                 type='http', auth='none', methods=['POST'], csrf=False,
@@ -169,6 +219,9 @@ class ThreeCXWebhooksController(http.Controller):
                     payload, call_type, number)
             if result is None:
                 result = self._process_journal(payload, call_type, number)
+        except OperationalError:
+            # A live event can update the same call. Odoo retries the request.
+            raise
         except Exception:
             logger.exception('Error processing 3CX call journal:')
             return self._json({'error': 'processing_error'}, status=500)
@@ -231,12 +284,13 @@ class ThreeCXWebhooksController(http.Controller):
                 if partner:
                     channel.sudo().partner = partner.id
         if not channel.call:
-            Call.process_call_event(channel)
+            # The journal arrives after hangup.
+            Call.process_call_event(
+                channel, started_at=_dt_from_millis(start_millis))
 
         cls._maybe_create_recording(channel, payload, sid, start_millis)
 
-        settings = request.env['connect.settings'].sudo()
-        settings.set_param('threecx_last_journal', fields.Datetime.now())
+        cls._stamp({'threecx_last_journal': fields.Datetime.now()})
         return {'ok': True, 'sid': sid}
 
     # Window for matching a journal record to an agent-created channel:
@@ -249,36 +303,37 @@ class ThreeCXWebhooksController(http.Controller):
 
         Match: same leg shape (agent extension vs external number, per
         call direction), SID created by the agent (``3cxcc-``), start
-        time within MERGE_WINDOW_SECONDS. Returns the result dict, or
-        None when nothing matches (the caller falls back to the phase-1
-        creation path).
+        time within MERGE_WINDOW_SECONDS. Numbers compare on their
+        trailing digits: the template adds a plus sign and the Call
+        Control API reports the number as the PBX received it.
+        Returns the result dict, or None when nothing matches (the
+        caller falls back to the phase-1 creation path).
         """
         kind, _status = CALL_TYPE_MAP[call_type]
         exten = _clean(payload.get('agent')) \
             or _clean(payload.get('queue_extension'))
         if not exten:
             return None
-        Channel = request.env['connect.channel'].sudo()
-        domain = [('sid', 'like', '3cxcc-%')]
-        if kind == 'inbound':
-            domain += [('caller_number', '=', number),
-                       ('called_number', '=', exten)]
-        else:
-            domain += [('caller_number', '=', exten),
-                       ('called_number', '=', number)]
-        start_millis = _to_int(payload.get('start_utc_millis'))
-        if not start_millis:
+        Channel = cls._webhook_sudo('connect.channel')
+        own, external = (('called_number', 'caller_number')
+                         if kind == 'inbound'
+                         else ('caller_number', 'called_number'))
+        start_dt = _dt_from_millis(_to_int(payload.get('start_utc_millis')))
+        if not start_dt:
             return None
-        start_dt = datetime.fromtimestamp(
-            start_millis / 1000.0, tz=timezone.utc).replace(tzinfo=None)
-        domain += [
-            ('create_date', '>=', start_dt - timedelta(
-                seconds=cls.MERGE_WINDOW_SECONDS)),
-            ('create_date', '<=', start_dt + timedelta(
-                seconds=cls.MERGE_WINDOW_SECONDS)),
-        ]
-        candidates = Channel.search(domain, order='id desc')
-        channel = candidates.sorted(key=lambda c: abs(c.create_date - start_dt))[:1]
+        # Not create_date: the agent delivers queued events late when Odoo
+        # was unavailable.
+        window = timedelta(seconds=cls.MERGE_WINDOW_SECONDS)
+        digits = request.env['connect.user']._originate_digits
+        candidates = Channel.search([
+            ('sid', 'like', '3cxcc-%'),
+            (own, '=', exten),
+            ('call.started_at', '>=', start_dt - window),
+            ('call.started_at', '<=', start_dt + window),
+        ], order='id desc').filtered(
+            lambda c: digits(c[external]) == digits(number))
+        channel = candidates.sorted(
+            key=lambda c: abs(c.call.started_at - start_dt))[:1]
         if not channel:
             return None
         # Partner backfill from our own lookup output.
@@ -292,8 +347,7 @@ class ThreeCXWebhooksController(http.Controller):
                     if channel.call and not channel.call.partner:
                         channel.call.partner = partner.id
         cls._attach_journal_artifacts(channel, payload)
-        request.env['connect.settings'].sudo().set_param(
-            'threecx_last_journal', fields.Datetime.now())
+        cls._stamp({'threecx_last_journal': fields.Datetime.now()})
         return {'ok': True, 'merged': True, 'sid': channel.sid}
 
     @staticmethod
@@ -394,10 +448,6 @@ class ThreeCXWebhooksController(http.Controller):
         if parts:
             summary_html = '<p>{}</p>'.format('<br/>'.join(
                 str(p) for p in parts))
-        start_time = False
-        if start_millis:
-            start_time = datetime.fromtimestamp(
-                start_millis / 1000.0, tz=timezone.utc).replace(tzinfo=None)
         webhook_user = request.env.ref('connect.user_connect_webhook')
         Recording.with_user(webhook_user.id).with_context(
             skip_transcription=True).create({
@@ -414,7 +464,7 @@ class ThreeCXWebhooksController(http.Controller):
                 'duration': channel.duration,
                 'caller_number': channel.caller_number,
                 'called_number': channel.called_number,
-                'start_time': start_time,
+                'start_time': _dt_from_millis(start_millis),
             })
         if channel.call and summary_html and not channel.call.summary:
             channel.call.sudo().summary = summary_html
@@ -453,7 +503,7 @@ class ThreeCXWebhooksController(http.Controller):
         # Partner creation is business data the webhook group has no ACL
         # for: token-gated sudo, blast radius documented in ADR-034.
         try:
-            partner = request.env['res.partner'].sudo().create(vals)
+            partner = self._webhook_sudo('res.partner').create(vals)
         except Exception:
             logger.exception('Error creating partner from 3CX:')
             return self._json({'error': 'processing_error'}, status=500)
@@ -497,12 +547,53 @@ class ThreeCXWebhooksController(http.Controller):
                 with request.env.cr.savepoint():
                     if Channel._on_threecx_participant_event(event):
                         processed += 1
+            except OperationalError:
+                # Not the event's fault: the agent drops events that keep
+                # failing with processing_failed.
+                raise
             except Exception:
                 logger.exception(
                     'Error processing 3CX participant event (%s):',
                     event.get('entity'))
                 return self._json({'error': 'processing_failed'}, status=503)
         return self._json({'ok': True, 'processed': processed})
+
+    # Tolerance between the PBX recording times and the agent event times.
+    RECORDING_SLACK_SECONDS = 30
+
+    @classmethod
+    def _find_recorded_channel(cls, params, start_time):
+        """The answered agent-created channel of the same extension and
+        external number that was connected when the recording started."""
+        caller = _clean(params.get('caller'))
+        called = _clean(params.get('called'))
+        caller_ext = _clean(params.get('from_dn')) or caller
+        called_ext = _clean(params.get('to_dn')) or called
+        digits = request.env['connect.user']._originate_digits
+        slack = timedelta(seconds=cls.RECORDING_SLACK_SECONDS)
+
+        def matches(channel):
+            answered = channel.threecx_answered
+            if start_time > answered + timedelta(
+                    seconds=channel.duration) + slack:
+                return False
+            if channel.technical_direction == 'outbound-api':
+                own, own_number = caller_ext, channel.caller_number
+                other, other_number = called, channel.called_number
+            else:
+                own, own_number = called_ext, channel.called_number
+                other, other_number = caller, channel.caller_number
+            return bool(own and own == own_number and digits(other)
+                        and digits(other) == digits(other_number))
+
+        # On-demand recordings can start long after the answer.
+        candidates = cls._webhook_sudo('connect.channel').search([
+            ('sid', 'like', '3cxcc-%'),
+            ('threecx_answered', '>=', start_time - timedelta(days=1)),
+            ('threecx_answered', '<=', start_time + slack),
+        ], order='id desc').filtered(matches)
+        return candidates.sorted(
+            key=lambda c: abs(c.threecx_answered - start_time))[:1]
 
     @http.route('/3cx/webhook/recording/<string:filename>',
                 type='http', auth='none', methods=['PUT', 'POST'],
@@ -511,9 +602,10 @@ class ThreeCXWebhooksController(http.Controller):
         """Receive a recording audio file from the agent's XAPI poller.
 
         The filename is ``<recid>.<ext>``; call metadata (callid,
-        numbers, duration) arrives as query parameters and is matched
-        to the agent-created channel by ``threecx_callid``. Unlike the
-        phase-1 URL references, this carries real audio, so core
+        numbers, start and end time) arrives as query parameters and is
+        matched to the agent-created channel by ``threecx_callid``, or by
+        numbers and time: the published XAPI has no call id on
+        recordings. Unlike the phase-1 URL references, this carries real audio, so core
         transcription applies (no skip_transcription).
         """
         if not self._check_agent_token():
@@ -541,6 +633,10 @@ class ThreeCXWebhooksController(http.Controller):
                 channel = channel.search(
                     [('threecx_callid', '=', callid)],
                     order='id desc', limit=1)
+            start_time = _dt_from_iso(params.get('start_time'))
+            end_time = _dt_from_iso(params.get('end_time'))
+            if not channel and start_time:
+                channel = self._find_recorded_channel(params, start_time)
             vals = {
                 'sid': rec_id,
                 'call_sid': channel.sid if channel
@@ -552,6 +648,10 @@ class ThreeCXWebhooksController(http.Controller):
                 'caller_number': _clean(params.get('caller')),
                 'called_number': _clean(params.get('called')),
             }
+            if start_time:
+                vals['start_time'] = start_time
+            if start_time and end_time and end_time > start_time:
+                vals['duration'] = int((end_time - start_time).total_seconds())
             if channel:
                 vals.update({
                     'call': channel.call.id if channel.call else False,
@@ -573,11 +673,16 @@ class ThreeCXWebhooksController(http.Controller):
                 reference.write(vals)
                 recording = reference
             else:
-                recording = Recording.create(vals)
+                # A 500 response still commits. Leave no partial record that
+                # would make the agent's retry look like a duplicate.
+                with request.env.cr.savepoint():
+                    recording = Recording.create(vals)
             logger.info(
                 '3CX recording created: id=%s, recid=%s, channel=%s, '
                 '%d bytes', recording.id, rec_id,
                 channel.id if channel else 'orphan', len(file_data))
+        except OperationalError:
+            raise
         except Exception as e:
             logger.exception('Failed to process 3CX recording %s: %s',
                              rec_id, e)
@@ -594,15 +699,15 @@ class ThreeCXWebhooksController(http.Controller):
             payload = self._read_payload()
         except ValueError:
             return self._json({'error': 'bad_json'}, status=400)
-        settings = request.env['connect.settings'].sudo()
+        if not isinstance(payload, dict):
+            return self._json({'error': 'bad_payload'}, status=400)
         ws_ok = payload.get('ws_connected')
-        settings.set_param(
-            'threecx_agent_status',
-            'UP — Call Control WS {}'.format(
-                'connected' if ws_ok else 'DISCONNECTED'))
-        settings.set_param(
-            'threecx_agent_version', payload.get('version') or '')
-        settings.set_param('threecx_last_heartbeat', fields.Datetime.now())
+        self._stamp({
+            'threecx_agent_status': 'UP — Call Control WS {}'.format(
+                'connected' if ws_ok else 'DISCONNECTED'),
+            'threecx_agent_version': payload.get('version') or '',
+            'threecx_last_heartbeat': fields.Datetime.now(),
+        })
         return self._json({'ok': True})
 
     @http.route('/3cx/template',

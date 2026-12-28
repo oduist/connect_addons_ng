@@ -1,4 +1,5 @@
 """Event normalization and the participant registry."""
+import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 from connect_3cx_agent.handler import (
@@ -126,4 +127,30 @@ def test_synthetic_remove():
     event = emitted(odoo)[0]
     assert event["event"] == "remove"
     assert event["state"]["callid"] == 8
+    assert registry.active_entities() == set()
+
+
+async def test_remove_waits_for_running_upsert():
+    """A Remove during the entity fetch must still carry the call ids."""
+    handler, tcx, odoo, registry = make_handler()
+    entity = "/callcontrol/101/participants/5"
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def slow_fetch(_entity):
+        started.set()
+        await release.wait()
+        return {"status": "Ringing", "callid": 9, "legid": 1}
+
+    tcx.get_entity = slow_fetch
+    upsert = asyncio.create_task(handler.handle_message(
+        {"event": {"event_type": 0, "entity": entity}}))
+    await started.wait()
+    remove = asyncio.create_task(handler.handle_message(
+        {"event": {"event_type": 1, "entity": entity}}))
+    await asyncio.sleep(0)
+    release.set()
+    await asyncio.gather(upsert, remove)
+    events = emitted(odoo)
+    assert [e["event"] for e in events] == ["upsert", "remove"]
+    assert events[1]["state"]["callid"] == 9
     assert registry.active_entities() == set()
