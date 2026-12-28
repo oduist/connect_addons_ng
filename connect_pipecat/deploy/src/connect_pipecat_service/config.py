@@ -3,7 +3,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class ServiceSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_file='.env', extra='ignore')
+    model_config = SettingsConfigDict(
+        env_file='.env', extra='ignore',
+        # Odoo stores the token without surrounding spaces.
+        str_strip_whitespace=True,
+    )
 
     odoo_url: str = Field(alias='ODOO_URL')
     pipecat_service_token: str = Field(alias='PIPECAT_SERVICE_TOKEN', min_length=24)
