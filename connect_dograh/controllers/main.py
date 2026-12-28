@@ -13,7 +13,10 @@ import logging
 import re
 import secrets
 
+from odoo.exceptions import UserError
 from odoo.http import Controller, Response, request, route
+
+from odoo.addons.connect_freeswitch.models.channel import check_channel_uuid
 
 logger = logging.getLogger(__name__)
 
@@ -98,10 +101,12 @@ class ConnectDograhController(Controller):
         if not check_dograh_auth():
             return unauthorized_response()
         body = self._parse_body()
-        if body is None or not body.get('call_uuid'):
+        try:
+            # An unchecked value could add its own uuid_kill arguments.
+            call_uuid = check_channel_uuid((body or {}).get('call_uuid'))
+        except UserError:
             return compat.json_response(
-                {'error': 'call_uuid is required'}, status=400)
-        call_uuid = body['call_uuid']
+                {'error': 'invalid call_uuid'}, status=400)
         result = self._settings()._freeswitch_api('uuid_kill', call_uuid)
         if result is False:
             return compat.json_response(

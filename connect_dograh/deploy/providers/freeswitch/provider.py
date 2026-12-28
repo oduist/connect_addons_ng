@@ -78,6 +78,7 @@ class FreeswitchProvider(TelephonyProvider):
         routes and, once answered, attaches mod_audio_fork to the media
         WebSocket of ``workflow_run_id``.
         """
+        from api.db import db_client
         from api.utils.common import get_backend_endpoints
 
         if not self.validate_config():
@@ -123,6 +124,12 @@ class FreeswitchProvider(TelephonyProvider):
 
                 response_data = json.loads(response_text)
                 call_uuid = response_data.get("call_uuid", "")
+
+                # handle_websocket reads the channel from the run. Calls
+                # triggered through Dograh's public API never store it.
+                await db_client.update_workflow_run(
+                    run_id=workflow_run_id, gathered_context={"call_id": call_uuid}
+                )
 
                 return CallInitiationResult(
                     call_id=call_uuid,
@@ -199,6 +206,9 @@ class FreeswitchProvider(TelephonyProvider):
         import inspect
 
         from api.db import db_client
+        from api.services.campaign.campaign_call_dispatcher import (
+            campaign_call_dispatcher,
+        )
         from api.services.pipecat.run_pipeline import run_pipeline_telephony
 
         scope_kwarg = (
@@ -238,6 +248,9 @@ class FreeswitchProvider(TelephonyProvider):
         finally:
             # The serializer may never see EndFrame on a dropped WebSocket.
             await control.execute_hangup(context)
+            # Other providers do this on a status callback, which Odoo does not
+            # send. A campaign would wait 20 minutes for the slot and caller ID.
+            await campaign_call_dispatcher.release_call_slot(workflow_run_id)
 
     # ======== INBOUND CALL METHODS ========
 
