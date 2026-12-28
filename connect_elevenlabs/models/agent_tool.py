@@ -31,7 +31,7 @@ class ElevenlabsAgentTool(models.Model):
     method = fields.Selection(
         [('GET', 'GET'), ('POST', 'POST'), ('PATCH', 'PATCH'), ('PUT', 'PUT'), ('DELETE', 'DELETE')],
         default='POST', required=True)
-    params = fields.One2many('connect.agent_tool_params', 'tool', string='Parameters')
+    params = fields.One2many('connect.agent_tool_params', 'tool', string='Parameters', copy=True)
     body_params_description = fields.Text(string='Parameters Description')
     response_timeout_secs = fields.Integer(required=True, default=20, string='Response Timeout')
     param_type = fields.Selection([
@@ -55,6 +55,20 @@ class ElevenlabsAgentTool(models.Model):
         _sql_constraints = [
             ('name_unique', 'UNIQUE(name)', 'This name is already used!')
         ]
+
+    def copy_data(self, default=None):
+        vals_list = super().copy_data(default)
+        if 'name' not in (default or {}):
+            taken = set()
+            for vals in vals_list:
+                base, number = vals['name'][:55] + '_copy', 1
+                name = base
+                while name in taken or self.search_count([('name', '=', name)], limit=1):
+                    number += 1
+                    name = '%s%d' % (base, number)
+                taken.add(name)
+                vals['name'] = name
+        return vals_list
 
     def get_tool_url(self):
         api_url = self.env['connect.settings'].sudo().get_param('api_url') or ''
@@ -89,7 +103,7 @@ class ElevenlabsAgentTool(models.Model):
                 raise ValidationError(
                     'Use up to 64 alphanumerics, underscores and hyphens for the tool name.')
 
-    @api.constrains('response_timeout_secs')
+    @api.constrains('response_timeout_secs', 'tool_type')
     def _check_response_timeout_secs(self):
         for rec in self:
             max_response_timeout_secs = 120 if rec.tool_type == 'webhook' else 30
@@ -246,14 +260,17 @@ class ElevenlabsAgentToolparams(models.Model):
     constant_value = fields.Char()
     dynamic_variable = fields.Char()
     description = fields.Text()
-    tool = fields.Many2one('connect.elevenlabs_agent_tool')
+    tool = fields.Many2one('connect.elevenlabs_agent_tool', ondelete='cascade')
 
     def _constant_schema(self):
         value = self.constant_value
         if not value:
             raise ValidationError('A constant parameter requires a value.')
         if self.data_type == 'integer':
-            value = int(value)
+            try:
+                value = int(value)
+            except ValueError:
+                raise ValidationError('Integer constants must be whole numbers.') from None
         elif self.data_type == 'boolean':
             if value.lower() not in ('true', 'false'):
                 raise ValidationError('Boolean constants must be true or false.')

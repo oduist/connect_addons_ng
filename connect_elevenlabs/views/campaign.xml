@@ -102,7 +102,8 @@
                                 </tree>
                             </field>
                             <group attrs="{'invisible': ['|', ('mode', '!=', 'campaign'), ('remote_uid', '=', False)]}">
-                                <field name="suppress_partner" domain="[('id','in',partner_ids)]"/>
+                                <field name="suppress_partner" domain="[('id','in',partner_ids)]"
+                                       context="{'active_test': False}"/>
                                 <button name="action_suppress" string="Suppress recipient" type="object"
                                         confirm="Suppress this campaign lead and block future contact in Odoo?"/>
                             </group>

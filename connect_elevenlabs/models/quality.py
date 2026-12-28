@@ -344,14 +344,17 @@ class AgentQuality(models.Model):
             body.update(simulation_scenario=self.test_message, success_conditions=[self.test_success],
                         tool_mock_config={'mocking_strategy': 'all', 'fallback_strategy': 'raise_error'})
         else:
-            body.setdefault('chat_history', []).append({
+            if (not isinstance(body.setdefault('chat_history', []), list)
+                    or not isinstance(body.get('tool_call_parameters') or {}, dict)):
+                raise ValidationError('Use a list for chat_history and a JSON object for tool_call_parameters.')
+            body['chat_history'].append({
                 'role': 'user', 'message': self.test_message, 'time_in_call_secs': 0})
             if self.test_type == 'tool':
                 tool = self.expected_tool
                 if not tool or (not tool.tool_id and tool.tool_type != 'system'):
                     raise ValidationError('Select a linked or system tool.')
-                body.setdefault('tool_call_parameters', {})['referenced_tool'] = {
-                    'id': tool.tool_id or tool.name, 'type': tool.remote_type or tool.tool_type}
+                body['tool_call_parameters'] = dict(body.get('tool_call_parameters') or {}, referenced_tool={
+                    'id': tool.tool_id or tool.name, 'type': tool.remote_type or tool.tool_type})
             elif not self.test_success:
                 raise ValidationError('Provide a success condition.')
             else:
@@ -412,7 +415,9 @@ class AgentQuality(models.Model):
 
     def _check_release(self, token):
         super()._check_release(token)
-        if not self._test_ids():
+        # Remote tests need an existing agent. A detached draft keeps its test
+        # IDs and creates a new agent without traffic first.
+        if not self.agent_uid or not self._test_ids():
             return
         run = self.env['connect.elevenlabs_test_run'].search([
             ('agent', '=', self.id), ('review_token', '=', token)], order='id desc', limit=1)
