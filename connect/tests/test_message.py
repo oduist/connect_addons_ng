@@ -2,6 +2,7 @@ from unittest.mock import patch
 
 from odoo.tests import tagged
 
+from odoo.addons.connect.models.message import composer_recipient
 from .common import ConnectTestCommon
 
 
@@ -276,3 +277,13 @@ class TestMessage(ConnectTestCommon):
         """Test action_retry on non-failed message returns True."""
         result = self.message.action_retry()
         self.assertTrue(result)
+
+    def test_composer_recipient_reads_national_numbers(self):
+        """The country of the contact completes a national number."""
+        self.partner.country_id = self.env.ref('base.uk')
+        for value, expected in (('07400 123456', '+447400123456'), ('+41 31 380 83 16', '+41313808316')):
+            wizard = self.env['sms.composer'].create({
+                'composition_mode': 'comment', 'res_model': 'res.partner', 'res_id': self.partner.id,
+                'recipient_single_number_itf': value, 'body': 'Hello'})
+            with self.subTest(value=value):
+                self.assertEqual(composer_recipient(wizard), expected)
