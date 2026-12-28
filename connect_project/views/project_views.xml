@@ -23,7 +23,8 @@
                 <field name="partner_mobile" widget="phone" readonly="1"/>
             </field>
             <notebook position="inside">
-                <page name="recorded_calls" string="Recorded Calls">
+                <page name="recorded_calls" string="Recorded Calls"
+                      groups="connect.group_user">
                     <field name="recorded_calls">
                         <tree>
                             <field name="start_time"/>
