@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect HR',
-    'version': '20.0.1.0.6',
+    'version': '20.0.1.0.7',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
