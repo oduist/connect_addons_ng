@@ -23,7 +23,7 @@
                     <div class="oe_button_box" name="button_box">
                         <button name="create_extension" type="object"
                                 class="oe_stat_button" icon="fa-phone"
-                                string="Extension"/>
+                                string="Extension" groups="connect.group_admin"/>
                     </div>
                     <widget name="web_ribbon" text="Archived" bg_color="text-bg-danger" attrs="{'invisible': [('active', '!=', False)]}"/>
                     <group>

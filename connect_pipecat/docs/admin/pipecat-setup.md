@@ -76,6 +76,9 @@ Check these logs when diagnosing failures:
 - `mod_audio_fork::connect_failed` in FreeSWITCH: WSS, certificate or Basic
   token mismatch;
 - sidecar `401`: Odoo/service token mismatch;
+- no error but the caller hears nothing: the `Dialplan - Pipecat AI Agent`
+  template must set `send_silence_when_idle=-1` before `park`. An upgrade does
+  not change a customized template, so compare it with the new default;
 - provider initialization error: missing key or unsupported model/voice;
 - call result `404`: CDR creation was delayed beyond the sidecar retry window.
 
