@@ -7,7 +7,7 @@ import uuid
 from markupsafe import Markup
 from psycopg2.extensions import TransactionRollbackError
 
-from odoo import models, api, SUPERUSER_ID
+from odoo import fields, models, api, SUPERUSER_ID
 from odoo.exceptions import UserError, ValidationError
 
 from odoo.addons.connect.models.settings import debug
@@ -26,6 +26,21 @@ STATUS_RANK = {
 
 class ConnectMessage(models.Model):
     _inherit = 'connect.message'
+
+    eightx8_can_retry = fields.Boolean(compute='_compute_eightx8_can_retry')
+
+    @api.depends('status', 'direction')
+    @api.depends_context('uid')
+    def _compute_eightx8_can_retry(self):
+        try:
+            selected = self.env['connect.settings']._get_message_provider()
+        except UserError:
+            selected = False
+        for rec in self:
+            # The core button covers the "failed" status.
+            rec.eightx8_can_retry = (
+                selected == '8x8' and rec.direction == 'outgoing'
+                and rec.status in ('undelivered', 'rejected'))
 
     @api.model
     def _owned_message_addresses(self):
@@ -201,6 +216,9 @@ class ConnectMessage(models.Model):
             return super().send(
                 recipient, body, res_id=res_id, res_model=res_model,
                 outgoing_callerid=outgoing_callerid, **kwargs)
+        # Reachable over RPC, while the API key is read with sudo. Only Connect
+        # users may send paid messages.
+        self.check_access('create')
         sender_user = self.env.user
         if res_model and res_id:
             # The note is posted as superuser, so check the sender first.
