@@ -25,7 +25,9 @@ VoiceML signs every callback and every voice URL fetch with the
 sorted POST parameters, keyed with the account **API key**. The module
 validates it with `voiceml.webhooks.RequestValidator` while **Verify
 VoiceTel Requests** is on (default). Requests that fail validation are
-answered with a spoken "Invalid VoiceTel request" and are not processed.
+not processed. Voice requests are answered with a spoken "Invalid VoiceTel
+request". Call status, recording, voicemail and caller ID verification callbacks
+get HTTP 403.
 
 The validated URL is the HTTPS form of the request URL, query string
 included. Keep the Connect **API URL** equal to the public address VoiceML

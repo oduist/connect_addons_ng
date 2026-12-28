@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect VoiceTel
 - **Technical:** `connect_voicetel`
-- **Version:** 19.0.1.0.0
+- **Version:** 19.0.1.0.4
 - **Depends:** `connect`
 - **Python deps:** `voiceml` (the VoiceTel VoiceML SDK, PyPI `voiceml`)
 - **Application:** False
@@ -56,7 +56,7 @@ copies (ADR-031).
 
 Fields: `voicetel_account_sid`, `voicetel_api_key` (groups
 `base.group_erp_manager`) + `display_voicetel_api_key` (masked mirror,
-`VOICETEL_PROTECTED_FIELDS`), `voicetel_api_host` (default
+registered in the core `PROTECTED_FIELDS`), `voicetel_api_host` (default
 `voiceml.voicetel.com`), `voicetel_sip_suffix` (default `vml.voice.tel`),
 `voicetel_stun_server`,
 `voicetel_phone_enabled` (global browser-phone switch), `voicetel_balance`,
@@ -74,8 +74,7 @@ credentials for the configured host only), `get_voicetel_client()` (returns a
 `originate_call()` (dispatcher override for key `voicetel`: creates the call
 to `sip:<username>@<domain>` with inline `Twiml=`; records the initial
 agent leg locally and requests only answered and completed callbacks for
-that leg to avoid racing an initiated callback), `get_voicetel_balance()`,
-`write()` (masking).
+that leg to avoid racing an initiated callback), `get_voicetel_balance()`.
 
 The SDK transport is used as-is (requires `voiceml >= 0.9.4` for
 `status_callback` on number update and caller-ID validation).
@@ -87,14 +86,14 @@ Fields: `voicetel_username` (UNIQUE, alphanumeric), `originate_provider` /
 `voicetel_exten` (M2O `connect.voicetel.exten`), `voicetel_exten_number`
 (related, stored, in `_pbx_number_fields()`), `voicetel_outgoing_callerid`,
 `voicetel_sid` (credential SID), `voicetel_password` (groups admin + user,
-never masked), `voicetel_domain` (M2O domain, cascade), `voicetel_sip_enabled`,
+never masked), `voicetel_domain` (M2O domain, set null), `voicetel_sip_enabled`,
 `voicetel_ring_timeout`, `voicetel_phone_enabled`, `voicetel_ring_volume`,
 `voicetel_mask_call_number`, `voicetel_call_popup_is_enabled`,
 `voicetel_call_popup_is_sticky`, `voicetel_uri` (computed
 `username@domain_name`), `voicetel_application`.
 
 Constraints: username/domain required when SIP is enabled; the username
-cannot change while the credential exists; enabling SIP registers the `sip`
+and domain cannot change while the credential exists; enabling SIP registers the `sip`
 user callflow, `voicemail_enabled` the `voicemail` one (prio 10).
 
 Credential lifecycle (`voicetel_auto_sync`): `create()` generates a password
@@ -133,11 +132,14 @@ Methods: `create_voicetel_sip_domain(client)` (domain + credential list +
 registrations/calls mappings + credentials for the domain's SIP-enabled
 users), `_import_existing_domain_by_name()` (adopts a domain the account
 already holds; refuses one held by another tenant),
-`_import_sip_credentials_from_voicetel()`, `create_domain()`,
+`_import_sip_credentials_from_voicetel()` (links credentials to existing
+users by username and sets the password stored in Odoo; credentials without a
+Connect user are left alone), `create_domain()` (keeps the selected app),
 `update_voicetel_domain()`, `sync()`, `route_call(request, params)`
 (exten → `exten.render()`, `+E164` → `originate_external_call()`),
 `originate_external_call()`. A 409 / 21631 "domain taken" answer is handled
-like "already exists" and never re-creates.
+like "already exists" and never re-creates. The label of a created domain is
+fixed. `unlink()` is refused while SIP-enabled users are assigned.
 
 ### voiceml.py — `connect.voicetel.voiceml`
 
@@ -147,8 +149,8 @@ The Application mirror. Fields: `sid`, `name`, `description`, `code_type`
 (computed, `/voicetel/webhook/voiceml/<id>`), `exten`, `exten_number`.
 Methods: `create_voicetel_app()`, `update_voicetel_app()` (by SID only;
 re-creates on *not found*, never on other failures), `sync()`, `render()`,
-`render_voiceml()` (Jinja2), `render_python()` (exec with the `twilio`
-helper), `create_extension()`. `pretty_xml()` helper.
+`render_voiceml()` (Jinja2, request values are XML-escaped),
+`render_python()` (exec with the `voiceml` builder; saving only checks the syntax), `create_extension()`. `pretty_xml()` helper.
 
 ### number.py — `connect.voicetel.number`
 
@@ -158,8 +160,8 @@ computed `voice_url` (`/voicetel/webhook/number`), `voice_fallback_url`,
 `voice_status_url`, `message_url` / `message_fallback_url`
 (`/voicetel/webhook/message`, always set). Methods: `update_voicetel_number()`
 (IncomingPhoneNumbers update), `sync()` (materializes the paginated SDK
-iterator before updating webhooks and reconciling by SID, preserving existing
-routes), `render()`, `route_call()` (by `Called`/`To`).
+iterator before updating webhooks and reconciling by SID, adopting a number
+entered by hand and preserving existing routes), `render()`, `route_call()` (by `Called`/`To`).
 
 ### exten.py — `connect.voicetel.exten`
 
@@ -179,7 +181,9 @@ domain. `voicetel_on_call_action(flow_id, request)`, `gather_action()`.
 Copy of the Twilio caller ID: `callerid_type` `outgoing_callerid` (verified
 external number) | `number` (owned DID), `is_default`, E.164 constraint,
 `validate()` (`validation_requests.create` with the status callback),
-`update_status(params)` (`VerificationStatus`, `OutgoingCallerIdSid`),
+`update_status(params)` (`VerificationStatus`, `OutgoingCallerIdSid`; a late
+failure does not revoke a verified number). The number and type of an entry
+with a SID cannot change,
 `sync()` reconciles owned and verified IDs separately from complete SDK
 snapshots. Cleanup removes stale local SIDs without triggering a remote
 delete, even with Auto Sync enabled. Entries without a SID are retained.
@@ -201,8 +205,9 @@ Fields: `voicetel_call_sid`, `voicetel_price`, `voicetel_price_unit`,
 `voicetel_is_price_fetched`. Methods: `on_voicetel_call_status(params)`
 (channel adapter → `process_call_event`, error data, incoming-call
 notification, price marking), `on_voicetel_vm_recording_status()`,
-`on_voicetel_call_action()`, `voicetel_fetch_call_prices_batch()` (cron),
-`voicetel_transfer()` (conference-based attended transfer).
+`on_voicetel_call_action()`, `voicetel_fetch_call_prices_batch()` (cron).
+The status and recording handlers of
+the shared models are `@api.private`: only the controllers may call them.
 
 ### channel.py — `connect.channel` (inherit)
 
@@ -217,9 +222,11 @@ controls `_softphone_recording_{state,start,stop}_voicetel()`
 
 Field `voicetel_account_sid`. `voicetel_receive(params)` (inbound
 `SmsStatus=received` → message + routing + chatter; otherwise status update
-from `MessageStatus`/`SmsStatus`), `send()` (dispatcher override for key
+from `MessageStatus`/`SmsStatus`). A repeated `MessageSid` is stored once, and
+a late progress receipt does not replace a final status. Routing and chatter
+errors keep the message; a message that cannot be stored raises. `send()` (dispatcher override for key
 `voicetel`, SMS only), `voicetel_client_send()` (Messages create with the
-status callback), provider-aware `action_retry()` and `_check_retry_provider()`.
+status callback, raises with the reason VoiceML gives), provider-aware `action_retry()` and `_check_retry_provider()`.
 `_owned_message_addresses()` adds VoiceTel numbers to the shared direction lookup.
 
 ### recording.py — `connect.recording` (inherit)
@@ -311,10 +318,14 @@ and `res.users.get_voicetel_sip_user_config(uid)` answer. The UA registers to
 `sip:<sip_user>@<phone_sip_proxy>` and the SIP password. The Contact URI
 adds `;transport=ws` so OpenSIPS selects ICE and DTLS-SRTP for the WebRTC
 branch. If the browser lacks `navigator.mediaDevices.getUserMedia`, the
-phone warns the user and skips registration. Transfer and
-forward use SIP REFER (no DTMF feature codes). `widgets/phone_field` prefers
-the browser phone for click-to-call and falls back to
-`connect.settings.originate_call`.
+phone warns the user and skips registration. The STUN server is optional and
+is passed to JsSIP as `pcConfig`. Transfer and forward use SIP REFER (no DTMF
+feature codes): the call stays on screen until the platform reports that the
+other side took it. `widgets/phone_field` uses the browser phone for
+click-to-call while it is registered and VoiceTel is the user's provider.
+Otherwise it calls `connect.settings.originate_call`. Colleagues come from
+`connect.user.search_directory`; with several providers installed the phone
+confirms each VoiceTel extension with `get_user_by_exten_number`.
 
 ---
 
@@ -326,7 +337,9 @@ the browser phone for click-to-call and falls back to
 `test_user_caller_id` (caller ID, SIP leg, domain-scoped URI lookup),
 `test_user_prompts`, `test_user_sip_account` (credential lifecycle, phone
 config channel), `test_voiceml_client` (host rewrite, callback URLs),
-`test_webhook_signature` (HttpCase), `test_inbound_message_routing`.
+`test_webhook_signature` (HttpCase), `test_inbound_message_routing`,
+`test_ledger_events` (calls, recordings, messages, caller IDs, RPC access).
+`phone.test.mjs` covers the web phone (`node --test connect_voicetel/tests/*.test.mjs`).
 
 ---
 

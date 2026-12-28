@@ -30,7 +30,7 @@
             <!--Keypad-->
             <div t-attf-class="{{state.isKeypad ? '' : 'o_hide'}} o_body_phone">
                 <div class="o_phone_number_content">
-                    <input id="phoneInput" class="o_phone_number_input" type="tel" t-ref="phone-input" t-on-keyup="debounceEnterPhoneNumber" placeholder="Enter name or number" autocomplete="off"/>
+                    <input id="phoneInput" class="o_phone_number_input" type="tel" t-ref="phone-input" t-on-keyup="_onEnterPhoneNumber" t-on-input="_onInputPhoneNumber" placeholder="Enter name or number" autocomplete="off"/>
                     <div aria-label="Backspace" class="fa fa-long-arrow-left o_phone_number_back" role="img" title="Backspace" t-on-click="_onClickBackSpace"/>
                 </div>
                 <div class="o_keypad" t-if="!state.isContactList">
@@ -80,7 +80,7 @@
                             </button>
                         </div>
                     </t>
-                    <div t-if="state.xTransferPartner" class="o_partner_link" t-on-click="() => this._openPartner(state.xTransferPartner.partnerId)">
+                    <div t-if="state.xTransferPartner" class="o_partner_link" t-on-click="() => state.xTransferPartner.partnerId and this._openPartner(state.xTransferPartner.partnerId)">
                         <span class="o_partner_name"><i class="fa fa-arrow-down"/></span>
                         <img alt="Avatar" class="o_partner_avatar" t-if="state.xTransferPartner.partnerId" t-att-src="state.xTransferPartner.partnerIconUrl"/>
                         <span class="o_partner_name"><t t-esc="state.xTransferPartner.partnerName"/></span>
@@ -94,11 +94,11 @@
             </div>
             <!--Contacts-->
             <div t-attf-class="{{ state.isContacts || state.isContactList ? '' : 'o_hide' }} o_body_phone">
-                <Contacts bus="bus" contactSearch="contactSearch"/>
+                <Contacts bus="bus" contactSearch="contactSearch" isMasked="isMaskCallNumber"/>
             </div>
             <!--Favorites-->
             <div t-attf-class="{{ state.isFavorites ? '' : 'o_hide' }} o_body_phone">
-                <Favorites t-if="state.isFavorites" bus="bus"/>
+                <Favorites t-if="state.isFavorites" bus="bus" isMasked="isMaskCallNumber"/>
             </div>
             <!--Calls-->
             <div t-attf-class="{{ state.isCalls ? '' : 'o_hide' }} o_body_phone">
@@ -139,8 +139,8 @@
                     <button data-hotkey="d" aria-label="Answer" t-attf-class="{{ state.inIncoming ? '' : 'o_hide' }} flex-item" title="Accept" t-on-click="_onClickAcceptIncoming">
                         <i class="icon-call call"/>
                     </button>
-                    <button data-hotkey="r" aria-label="Reject call" t-attf-class="{{ state.inIncoming ? '' : 'o_hide' }} flex-item" title="Reject">
-                        <i class="icon-call_end reject-call" t-on-click="_onClickRejectIncoming"/>
+                    <button data-hotkey="r" aria-label="Reject call" t-attf-class="{{ state.inIncoming ? '' : 'o_hide' }} flex-item" title="Reject" t-on-click="_onClickRejectIncoming">
+                        <i class="icon-call_end reject-call"/>
                     </button>
                 </div>
             </div>
