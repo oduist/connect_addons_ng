@@ -14,7 +14,6 @@ class Task(models.Model):
     # Odoo 15 only hides a page with groups and still reads its fields.
     recorded_calls = fields.One2many(
         'connect.recording', 'task', groups='connect.group_user')
-    partner_phone = fields.Char(related='partner_id.phone')
     partner_mobile = fields.Char(related='partner_id.mobile')
 
     @api.depends('connect_calls')
