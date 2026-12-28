@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """User call steps, web phone calls and dialplans on retried and sparse events."""
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.exceptions import ValidationError
 from odoo.tests import new_test_user, tagged
 
@@ -74,6 +75,25 @@ class TestVonageVoiceRouting(VonageTestCommon):
         self.assertEqual(channel.called, '+15559998888')
         self.assertEqual(channel.caller_pbx_user, self.caller)
 
+    def test_own_number_is_not_the_contact_of_the_call(self):
+        # Vonage needs a phone number, so an internal call shows our own one.
+        self.env['res.partner'].create({'name': 'Own company', 'phone': '+15550001111'})
+        self._client_call('10001')
+        Call = self.env['connect.call']
+        Call.vonage_on_voice_event(make_channel_event(
+            uuid='leg-web', from_=self.caller.vonage_username, to='10001'))
+        Call.vonage_on_voice_event(self._leg_event('ringing'))
+        leg = self.env['connect.channel'].search([('sid', '=', 'leg-client')])
+        self.assertEqual(leg.called_pbx_user, self.agent)
+        self.assertFalse(leg.partner)
+        self.assertEqual(leg.call.direction, 'internal')
+        self.assertFalse(leg.call.partner)
+
+    def test_number_is_stored_in_e164(self):
+        # A call to a number without the plus would find no destination.
+        with self.assertRaises(ValidationError):
+            self.env['connect.vonage.number'].create({'phone_number': '15550009999'})
+
     def test_custom_data_as_text(self):
         self.assertEqual(
             self._actions(self._client_call('', custom_data='{"to": "10001"}')), ['connect'])
@@ -131,6 +151,25 @@ class TestVonageVoiceRouting(VonageTestCommon):
         self.assertEqual(ncco[-1]['endpoint'][0]['number'], '442079460958')
         self.assertEqual(
             self._actions(self._client_call('#31#442079460958', uuid='leg-code')), ['talk'])
+
+    def test_web_phone_national_number_uses_the_company_country(self):
+        self.env['connect.vonage.outgoing_callerid'].search([]).unlink()
+        self.env['connect.vonage.outgoing_callerid'].create({
+            'friendly_name': 'Main', 'number': '+15550001111', 'is_default': True})
+        company = self.caller.user.company_id
+        company.country_id = self.env.ref('base.uk')
+        ncco = self._client_call('02079460958', uuid='leg-national')
+        self.assertEqual(ncco[-1]['endpoint'][0]['number'], '442079460958')
+        company.country_id = False
+        self.env.user.company_id.country_id = False
+        self.assertEqual(
+            self._actions(self._client_call('02079460958', uuid='leg-unknown')), ['talk'])
+
+    def test_call_limit_stays_in_the_accepted_range(self):
+        for value, expected in (('0', 7200), ('600', 600), ('14400', 7200)):
+            set_system_param(self.env, 'connect.call_duration_limit', value)
+            self.settings.invalidate_model(['call_duration_limit'])
+            self.assertEqual(self.settings._vonage_call_limit(), expected)
 
     def test_gather_timeout_stays_in_the_accepted_range(self):
         flow = self.env['connect.vonage.callflow'].create({
