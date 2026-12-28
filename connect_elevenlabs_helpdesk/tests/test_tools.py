@@ -82,6 +82,20 @@ class TestHelpdeskTools(HttpCase):
         self.assertEqual(self._post('fetch_ticket', ticket_id=own.id).json(), {'error': 'Ticket not found'})
         self.assertEqual(self._post('search_tickets', partner_id=self.other.partner_id.id).status_code, 404)
 
+    def test_contact_of_the_calling_number_does_not_block_the_customer(self):
+        owner = self.env['res.partner'].create({'name': 'Number owner', 'phone': '+41215121155'})
+        own = self.env['helpdesk.ticket'].create({'name': 'Owner request', 'partner_id': owner.id})
+        self.call.write({'direction': 'outgoing', 'caller': '+41215121155', 'called': '+41215121140'})
+        created = self._post('create_ticket', subject='Outbound request', partner_id=owner.id).json()
+        self.assertEqual(self.env['helpdesk.ticket'].browse(created['ticket_id']).partner_id, self.partner)
+        listed = self._post('search_tickets', partner_id=owner.id).json()['tickets']
+        self.assertEqual([ticket['ticket_id'] for ticket in listed], [created['ticket_id']])
+        self.assertEqual(self._post('fetch_ticket', ticket_id=own.id, partner_id=owner.id).json(),
+                         {'error': 'Ticket not found'})
+        self.assertEqual(self._post('search_tickets', partner_id=self.other.partner_id.id).status_code, 404)
+        self.call.direction = 'incoming'
+        self.assertEqual(self._post('search_tickets', partner_id=owner.id).status_code, 404)
+
     def test_text_is_plain(self):
         text = 'Pressure < 2 bar\nand <b>falling</b>'
         ticket_id = self._post('create_ticket', subject=None, description=text).json()['ticket_id']
