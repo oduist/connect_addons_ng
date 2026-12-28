@@ -40,7 +40,7 @@ Two things, both of which it already needs for the documentation site:
 2. `<module>/docs/<page>.md` for every page the `nav` lists.
 
 `site_name` is the name shown above the module's pages in the Book's table of
-contents; the module's technical name is the fallback if it is missing.
+contents. If it is missing, the Book uses the module's name from its manifest.
 
 A module with no `mkdocs.yml`, or whose `nav` lists no readable page for an
 audience, simply does not appear in that book.

@@ -1,0 +1,84 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {registerHooks} from "node:module";
+
+// Load the viewer without Odoo: imports resolve to the stubs below.
+const stubs = `
+const web = globalThis.bookTest;
+export const Component = class {};
+export const useProps = () => ({});
+export const proxy = value => value;
+export const signal = {ref: () => () => web.content.el};
+export const onWillStart = fn => web.hooks.start = fn;
+export const onMounted = fn => web.hooks.mounted = fn;
+export const useLayoutEffect = () => {};
+export const markup = value => value;
+export const registry = {category: () => ({add() {}})};
+export const rpc = async () => ({modules: web.modules});
+export const user = {userId: 2, hasGroup: async () => false};
+export const session = {db: "test"};
+export const browser = {localStorage: {getItem: () => null, setItem() {}}};
+export const router = web.router;
+export const ConnectBrand = {};
+export const Alchemy = {};
+`;
+registerHooks({
+    resolve(name, context, next) {
+        if (name.startsWith("@") || name === "./alchemy") {
+            return {url: "data:text/javascript," + encodeURIComponent(stubs), shortCircuit: true};
+        }
+        return next(/^\.\/\w+$/.test(name) ? name + ".js" : name, context);
+    },
+});
+
+const web = globalThis.bookTest = {
+    hooks: {}, content: {el: null},
+    modules: [{id: "connect", title: "Core", pages: [{id: "connect/user/calls.md", title: "Calls", html: ""}]}],
+    router: {current: {}, updates: [], replaceState(state) { this.updates.push(state); }},
+};
+const {BookApp} = await import("../static/src/book/book.js");
+
+async function open(current) {
+    Object.assign(web.router, {current, updates: []});
+    const app = new BookApp();
+    app.setup();
+    await web.hooks.start();
+    web.hooks.mounted();
+    return app;
+}
+
+test("a shared page stays in the URL when Odoo resets it on mount", async () => {
+    await open({book_page: "connect/user/calls.md", book_section: "transfer"});
+    assert.deepEqual(web.router.updates, [{book_page: "connect/user/calls.md", book_section: "transfer"}]);
+    await open({});
+    await open({book_page: "connect/admin/security.md"});
+    assert.deepEqual(web.router.updates, []);
+});
+
+test("a section link prefers the heading over a page title with the same ID", async () => {
+    const app = await open({book_page: "connect/user/calls.md"});
+    const scrolled = [];
+    const node = name => ({
+        id: "overview", scrollIntoView: () => scrolled.push(name), getBoundingClientRect: () => ({top: 0}),
+    });
+    web.content.el = {
+        scrollTop: 0, getBoundingClientRect: () => ({top: 0}),
+        querySelectorAll: () => [node("section")], querySelector: () => node("title"),
+    };
+    globalThis.CSS = {escape: value => value};
+    app.heading = "overview";
+    app.moveToTarget();
+    assert.deepEqual(scrolled, ["section"]);
+    web.content.el = null;
+});
+
+test("a link the Book cannot follow leaves the URL alone", async () => {
+    const app = await open({});
+    let prevented = false;
+    app.onContentClick({
+        target: {closest: selector => selector === "a[href^='#']" ? {dataset: {}} : null},
+        preventDefault: () => { prevented = true; },
+    });
+    assert.ok(prevented);
+    assert.deepEqual(web.router.updates, []);
+});
