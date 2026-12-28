@@ -22,7 +22,10 @@ The call path is:
 1. A `connect.freeswitch.exten` resolves to `connect.pipecat.agent`.
 2. Odoo renders a dialplan that answers, waits 500 ms, configures WebSocket
    Basic auth, starts `uuid_audio_fork` in bidirectional raw-stream mode and
-   parks the channel.
+   parks the channel. `send_silence_when_idle=-1` makes the parked channel send
+   frames, because `mod_audio_fork` can only replace frames that are sent.
+   The agent's recording starts after the fork, so it contains the agent's
+   audio even if an earlier recording is still running.
 3. The sidecar authenticates FreeSWITCH, loads agent configuration from Odoo,
    and runs a 16 kHz Pipecat pipeline with Silero VAD.
 4. Pipecat interruption frames send `killAudio`; generated audio is returned as
@@ -93,7 +96,9 @@ disabled to avoid splitting conversational utterances into premature finals.
 Deepgram STT receives the base language code, except for the regional codes that
 both Nova-2 and Nova-3 publish. After a failed Deepgram STT connection the
 sidecar waits one second before the next attempt. OpenAI speech is read at its
-native 24 kHz.
+native 24 kHz. Every reply ends with 0.4 seconds of silence, because
+`mod_audio_fork` holds back up to 240 ms until more audio arrives. The service
+token and Odoo URL are read without surrounding spaces, as in Odoo.
 
 `AudioForkFrameSerializer` maps raw binary PCM to `InputAudioRawFrame`, output
 audio to 16 kHz binary PCM, interruptions to `killAudio`, and terminal frames
