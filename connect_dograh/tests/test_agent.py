@@ -75,7 +75,7 @@ class TestDograhAgent(DograhTestCommon):
         with patch('odoo.addons.connect_dograh.models.agent.requests.post') as post:
             dialplan = exten.generate_dialplan(DIALPLAN_PARAMS)
         post.assert_not_called()
-        self.assertIn('respond" data="486"', dialplan)
+        self.assertIn('hangup" data="USER_BUSY"', dialplan)
 
     def test_invalid_run_replies_fail_busy(self):
         exten = self._create_extension(self._create_agent())
@@ -87,7 +87,7 @@ class TestDograhAgent(DograhTestCommon):
                     post.return_value.json.return_value = body
                     post.return_value.status_code = 200
                     dialplan = exten.generate_dialplan(DIALPLAN_PARAMS)
-                    self.assertIn('respond" data="486"', dialplan)
+                    self.assertIn('hangup" data="USER_BUSY"', dialplan)
                     self.assertNotIn('uuid_audio_fork', dialplan)
 
     def test_media_timeout_precedes_fork(self):
@@ -142,7 +142,7 @@ class TestDograhAgent(DograhTestCommon):
                 200, {'error': 'phone_number_not_configured',
                       'message': 'not configured'})
             dialplan = exten.generate_dialplan(DIALPLAN_PARAMS)
-        self.assertIn('respond" data="486"', dialplan)
+        self.assertIn('hangup" data="USER_BUSY"', dialplan)
         self.assertNotIn('uuid_audio_fork', dialplan)
 
     def test_dialplan_dograh_unreachable(self):
@@ -153,7 +153,7 @@ class TestDograhAgent(DograhTestCommon):
                    '.requests.post') as post:
             post.side_effect = requests_lib.ConnectionError('down')
             dialplan = exten.generate_dialplan(DIALPLAN_PARAMS)
-        self.assertIn('respond" data="486"', dialplan)
+        self.assertIn('hangup" data="USER_BUSY"', dialplan)
 
     def test_dialplan_settings_incomplete(self):
         self.settings.set_param('dograh_api_url', False)
@@ -163,7 +163,7 @@ class TestDograhAgent(DograhTestCommon):
                    '.requests.post') as post:
             dialplan = exten.generate_dialplan(DIALPLAN_PARAMS)
         post.assert_not_called()
-        self.assertIn('respond" data="486"', dialplan)
+        self.assertIn('hangup" data="USER_BUSY"', dialplan)
 
     def test_create_extension_action(self):
         agent = self._create_agent()
