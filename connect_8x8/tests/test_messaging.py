@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 from unittest.mock import patch
 
-from odoo.exceptions import UserError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 from odoo.tools import mute_logger
 
@@ -256,3 +256,31 @@ class TestEightX8Messaging(EightX8TestCommon):
             'mediaUrls': ['https://media.example.test/a?signature=secret'],
             'externalFileUrl': 'https://bucket.example.test/b?signature=secret'})
         self.assertNotIn('secret', text)
+
+    def test_failed_note_keeps_the_sent_message(self):
+        def fail(_self, *args, **kwargs):
+            _self.env.cr.execute('SELECT 1/0')
+
+        with patch.object(type(self.partner), 'message_post', autospec=True,
+                          side_effect=fail), mute_logger(
+                'odoo.sql_db', 'odoo.addons.connect_8x8.models.message'):
+            _captured, message = self._send(
+                {'umid': 'umid-note', 'status': {'code': 'QUEUED'}},
+                res_model='res.partner', res_id=self.partner.id)
+        self.assertEqual(message.message_sid, 'umid-note')
+
+    def test_send_needs_access_to_the_document(self):
+        # Only administrators can read the message configuration.
+        config = self.env['connect.8x8.message_configuration'].create({
+            'number': self.number.id})
+        with patch.object(Settings, '_eightx8_sms_request', autospec=True) as api:
+            with self.assertRaises(AccessError):
+                self.env['connect.message'].with_user(self.sender.user).send(
+                    '+15550009999', 'Hello', res_model=config._name, res_id=config.id)
+            failed = self.env['connect.message'].sudo().create({
+                'from_number': '+15550001234', 'to_number': '+15550009999',
+                'status': 'failed', 'body': 'Test', 'sender_user': self.sender.user.id,
+                'res_model': config._name, 'res_id': config.id})
+            with self.assertRaises(AccessError):
+                failed.with_user(self.sender.user).action_retry()
+        api.assert_not_called()
