@@ -2,8 +2,8 @@
 <odoo>
     <!-- Read-only: process_call_event() only sets call.invoice (a field on
          connect.call, already writable by the webhook user via core
-         security). get_invoice_by_partner() and register_summary_to_rec()
-         both run .sudo()/with_user(SUPERUSER_ID), bypassing ACLs. There is
+         security). process_call_event() runs the invoice lookup under sudo()
+         and register_summary_to_rec() posts as the superuser. There is
          no create button (invoices are never created from a call) and
          unlink_invoice() runs as the Connect user (their own rights), not
          the webhook user. So the webhook user never creates, writes or
