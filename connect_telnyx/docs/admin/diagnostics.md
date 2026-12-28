@@ -243,6 +243,10 @@ not save names, settings, credentials or payment identifiers. An incomplete
 response means the check is inconclusive. An entry in the list does not
 demonstrate that the processor works.
 
+If both lists are empty, Odoo shows an informational notice. No setup is
+needed for calls, messaging or account sync. A live connector triggers a
+persistent warning so administrators can distinguish it from a test setup.
+
 Connect does not initiate phone payments. Do not collect card data in
 ordinary IVR prompts, conversations, AI instructions, messages or notes.
 Do not point a custom [Pay](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/pay)

@@ -206,12 +206,18 @@ class AccountMonitor(models.Model):
             except (UserError, ValueError, TypeError):
                 raise UserError('Could not confirm payment connector availability. '
                                 'Check the account and API permissions in Telnyx.') from None
-        test = self.env._('Test connector found.') if found['test'] else self.env._('No test connector found.')
-        live = self.env._('A live connector exists.') if found['live'] else self.env._('No live connector found.')
+        if not any(found.values()):
+            message = self.env._(
+                'No test or live payment connectors are configured. '
+                'Calls, messaging and account sync work without them. Connect does not collect payments.')
+        else:
+            test = self.env._('Test connector found.') if found['test'] else self.env._('No test connector found.')
+            live = self.env._('Live connector found.') if found['live'] else self.env._('No live connector found.')
+            message = ' '.join((test, live, self.env._(
+                'This check does not test the payment processor. Connect does not collect payments.')))
         return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
             'title': self.env._('Telnyx Pay connectors'),
-            'message': ' '.join((test, live, self.env._('Inventory only. Connect does not collect payments.'))),
-            'sticky': True, 'type': 'warning' if found['live'] or not found['test'] else 'info',
+            'message': message, 'sticky': found['live'], 'type': 'warning' if found['live'] else 'info',
         }}
 
     @api.model

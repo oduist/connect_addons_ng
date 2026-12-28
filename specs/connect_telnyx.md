@@ -449,7 +449,9 @@ with persistent warning notifications for non-fatal optional-resource and
 AI-assistant synchronization failures,
 `_ensure_telnyx_account_sid()` (stores the account SID reported by
 `GET /v2/whoami` as `organization_id`; a failure only warns),
-`_ensure_telnyx_messaging_profile()`, `originate_call()` (core
+`_ensure_telnyx_messaging_profile()` (skips matching reviewed webhooks and
+retries Telnyx 40331 once with the same profile's current SMS destinations),
+`originate_call()` (core
 dispatcher override for the `'telnyx'` key; originates via
 `POST /texml/Accounts/{sid}/Calls` with the mandatory `ApplicationSid`
 of the number application, sent through `_telnyx_api_request()` with
@@ -2196,7 +2198,8 @@ broadcast. No messages, documents or credentials appear in alerts.
 query [GET /pay_connectors](https://developers.telnyx.com/api-reference/pay-connectors/list-pay-connectors).
 Filter each mode separately with page size one. Validate the resource,
 mode and identifier and reject unconfirmed empty responses. Return only
-presence in a transient notification. No configuration is stored, no
+presence in a notification. Confirmed empty and test-only results are
+informational. A live connector warrants a persistent warning. No configuration is stored, no
 payment verb is generated and no processor request is made. Ordinary
 TeXML endpoints reject recognized Pay forms at the shared signature gate,
 including in unsigned compatibility mode. Drop whole payment objects and
