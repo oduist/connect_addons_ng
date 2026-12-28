@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Pipecat
 - **Technical:** `connect_pipecat`
-- **Version:** 20.0.1.0.1
+- **Version:** 20.0.1.0.8
 - **Depends:** `connect`, `connect_freeswitch`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -67,13 +67,14 @@ ElevenLabs keys require `base.group_erp_manager`, the same as in
 `connect_livekit` and `connect_elevenlabs`, which also declare them. Display twins participate in the core
 `PROTECTED_FIELDS` masking flow. `get_pipecat_ws_url()` and
 `get_pipecat_http_url()` translate the configured scheme for media and health
-requests respectively.
+requests respectively. They are not callable over RPC.
 
 ## HTTP API
 
 All routes require `Authorization: Bearer <pipecat_service_token>` and fail
-closed when no token is configured. Mutating Odoo 19 routes set
-`readonly=False`.
+closed when no token is configured. Odoo accepts tokens of up to 82 characters,
+the longest that fits the Basic auth buffer of `mod_audio_fork`. Mutating
+Odoo 19 routes set `readonly=False`.
 
 | Method and route | Purpose |
 |---|---|
@@ -99,6 +100,9 @@ sidecar waits one second before the next attempt. OpenAI speech is read at its
 native 24 kHz. Every reply ends with 0.4 seconds of silence, because
 `mod_audio_fork` holds back up to 240 ms until more audio arrives. The service
 token and Odoo URL are read without surrounding spaces, as in Odoo.
+
+Anthropic models may call only one tool per reply, because Pipecat 1.5.0 runs
+only the last of several.
 
 `AudioForkFrameSerializer` maps raw binary PCM to `InputAudioRawFrame`, output
 audio to 16 kHz binary PCM, interruptions to `killAudio`, and terminal frames
@@ -137,6 +141,7 @@ transfers the caller instead of hanging up.
 Audio follows `delete_recording_after_transcription` once the transcript and
 summary are stored and the call holds that transcript.
 Call results write transcript and summary even without a recording, and only
-stop pending transcription of the matching Pipecat segment. With a successful
-transfer, the worker allows around two hours for the human leg to finish
-and its CDR to arrive. A sidecar restart ends outstanding in-memory retries.
+stop pending transcription of the matching Pipecat segment. The worker
+retries delivery for around two hours, so that a human leg can finish, a
+caller whom Odoo could not hang up can leave, and the CDR can arrive. A
+sidecar restart ends outstanding in-memory retries.
