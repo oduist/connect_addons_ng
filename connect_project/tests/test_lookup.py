@@ -1,5 +1,12 @@
 from unittest.mock import patch
 
+from psycopg2.errors import SerializationFailure
+
+from odoo.exceptions import ValidationError
+from odoo.tests import new_test_user
+
+from odoo.addons.connect.compat import has_access
+
 from .common import ConnectProjectTestCommon
 
 
@@ -20,7 +27,7 @@ class TestLookup(ConnectProjectTestCommon):
             'name': 'Support ticket', 'partner_id': self.partner.id,
             'project_id': project.id, 'stage_id': open_stage.id,
         })
-        self.env.flush_all()
+        self.env['base'].flush()
         # Set the channel's partner directly: connect core's number-matching
         # (_find_partner) is exercised by the core module's own tests, not
         # here — we only need call.partner populated so the Project bridge's
@@ -52,7 +59,7 @@ class TestLookup(ConnectProjectTestCommon):
             'name': 'Closed ticket', 'partner_id': self.partner.id,
             'project_id': project.id, 'stage_id': folded_stage.id,
         })
-        self.env.flush_all()
+        self.env['base'].flush()
         channel = self._create_channel(
             'project-pce2', caller=self.partner.phone, called='+380670000001',
             partner=self.partner.id,
@@ -81,5 +88,106 @@ class TestLookup(ConnectProjectTestCommon):
         task = self.Task.with_context(connect_call_id=call.id).create({
             'name': 'T', 'partner_id': self.partner.id,
         })
-        self.env.flush_all()
+        self.env['base'].flush()
         self.assertEqual(call.task, task)
+
+    def _open_task(self, **vals):
+        project = self.Project.create({'name': 'Support', 'partner_id': self.partner.id})
+        stage = self.env['project.task.type'].create({
+            'name': 'Open', 'fold': False, 'project_ids': [(4, project.id)]})
+        return self.Task.create({
+            'name': 'Ticket', 'partner_id': self.partner.id,
+            'project_id': project.id, 'stage_id': stage.id, **vals})
+
+    def test_task_in_closing_stage_is_skipped(self):
+        """A closing stage may stay unfolded in Odoo 15."""
+        task = self._open_task()
+        task.stage_id.is_closed = True
+        call = self._create_call(partner=self.partner.id)
+        call._match_call_records()
+        self.assertFalse(call.task)
+        self.assertEqual(call.project, task.project_id)
+
+    def test_unlink_survives_later_events(self):
+        task = self._open_task()
+        call = self._create_call(partner=self.partner.id)
+        call._match_call_records()
+        self.assertEqual(call.task, task)
+        call.unlink_task()
+        call._match_call_records()
+        self.assertFalse(call.task or call.project)
+        call.task = task
+        call.task = False
+        call._match_call_records()
+        self.assertFalse(call.task or call.project)
+
+    def test_routed_call_uses_its_company(self):
+        office = self.env['res.company'].create({'name': 'Office'})
+        project = self.Project.create({
+            'name': 'Office job', 'partner_id': self.partner.id, 'company_id': office.id})
+        foreign = self.Project.create({
+            'name': 'Main job', 'partner_id': self.partner.id,
+            'company_id': self.env.company.id})
+        call = self._create_call(partner=self.partner.id, routing_company_id=office.id)
+        call._match_call_records()
+        self.assertEqual(call.project, project)
+        with self.assertRaises(ValidationError):
+            call.project = foreign
+            self.env['base'].flush()
+
+    def test_serialization_failure_is_retried(self):
+        call = self._create_call(partner=self.partner.id)
+        with patch.object(type(call), '_match_project_records', autospec=True,
+                          side_effect=SerializationFailure()):
+            with self.assertRaises(SerializationFailure):
+                call._match_call_records()
+
+    def test_subtask_does_not_take_the_call_link(self):
+        call = self._create_call()
+        project = self.Project.create({'name': 'Support'})
+        task = self.Task.with_context(connect_call_id=call.id).create({
+            'name': 'Main', 'project_id': project.id,
+            'child_ids': [(0, 0, {'name': 'Sub', 'project_id': project.id})]})
+        self.assertTrue(task.child_ids)
+        self.assertEqual(call.task, task)
+
+    def test_new_task_is_named_after_the_external_party(self):
+        for direction, name in (('incoming', 'Call from +380671111111'),
+                                ('outgoing', 'Call to +380670000001')):
+            with self.subTest(direction=direction):
+                call = self._create_call(direction=direction)
+                self.assertEqual(call.create_task_button()['context']['default_name'], name)
+
+    def test_linked_task_opens_without_the_call_context(self):
+        """A contact created from that form must not replace the caller."""
+        task = self._open_task()
+        call = self._create_call(partner=self.partner.id, task=task.id)
+        action = call.create_task_button()
+        self.assertEqual(action['res_id'], task.id)
+        self.assertNotIn('connect_call_id', action['context'])
+
+    def test_summary_edit_with_restricted_task(self):
+        self.Settings.set_param('register_summary', True)
+        task = self._open_task()
+        task.project_id.privacy_visibility = 'followers'
+        user = new_test_user(self.env, login='project_call_user', groups='base.group_user,connect.group_user')
+        self.assertFalse(has_access(task.with_user(user), 'read'))
+        call = self._create_call(task=task.id, caller_user=user.id)
+        with patch.object(type(call), 'register_summary_to_rec', autospec=True) as post, \
+                self.mock_connect_reload_view():
+            call.with_user(user).summary = '<p>Follow up</p>'
+            self.env['base'].flush()
+        self.assertIn(task, [args[1] for args, _ in post.call_args_list])
+
+    def test_recordings_page_needs_connect_access(self):
+        views = ('project.view_task_form2', 'project.edit_project')
+        for login, groups, visible in (
+                ('project_only', 'project.group_project_user', False),
+                ('project_connect', 'project.group_project_user,connect.group_user', True)):
+            user = new_test_user(self.env, login=login, groups=groups)
+            for xmlid in views:
+                with self.subTest(login=login, view=xmlid):
+                    view = self.env.ref(xmlid)
+                    arch = self.env[view.model].with_user(user).fields_view_get(view.id, 'form')['arch']
+                    self.assertEqual('<field name="recorded_calls"' in arch, visible)
+                    self.assertEqual('<field name="connect_calls_count"' in arch, visible)
