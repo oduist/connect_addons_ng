@@ -1,12 +1,9 @@
-import logging
 from datetime import timedelta
 
 from dateutil.relativedelta import relativedelta
 
 from odoo import api, fields, models
 from odoo.addons.connect.models.settings import get_system_param
-
-_logger = logging.getLogger(__name__)
 
 
 class ResPartner(models.Model):
@@ -31,10 +28,11 @@ class ResPartner(models.Model):
         # find commercial partners that HAVE paid invoices in the period,
         # then keep only those whose digest cursor is stale
         Move = self.env["account.move"]
+        # Reversed invoices offset their credit notes in the total.
         paid_moves = Move.search([
             ("move_type", "in", ("out_invoice", "out_refund")),
             ("state", "=", "posted"),
-            ("payment_state", "in", ("paid", "in_payment", "partial")),
+            ("payment_state", "in", ("paid", "in_payment", "partial", "reversed")),
             ("date", ">=", date_from),
         ])
         partner_ids = set(paid_moves.mapped("commercial_partner_id").ids)
@@ -48,25 +46,29 @@ class ResPartner(models.Model):
         ).sorted(key=lambda p: (p.memory_payment_digest_date or fields.Datetime.from_string("1970-01-01 00:00:00"), p.id))[:batch]
         if not partners:
             return
+        mixin = self.env["connect.hindsight.sale.mixin"]
         for partner in partners:
-            moves = paid_moves.filtered(lambda move: move.commercial_partner_id == partner)
-            for company in moves.company_id:
-                invoices = moves.filtered(lambda move: move.company_id == company)
-                if len(invoices) >= min_inv:
-                    partner._memory_emit_company_digest(invoices, company, months)
+            # One broken partner must not stop the digest for all the others.
+            with mixin._memory_sale_guard("payment digest"):
+                moves = paid_moves.filtered(lambda move: move.commercial_partner_id == partner)
+                for company in moves.company_id:
+                    company_moves = moves.filtered(lambda move: move.company_id == company)
+                    invoices = company_moves._memory_sale_digest_invoices()
+                    if len(invoices) >= max(min_inv, 1):
+                        partner._memory_emit_company_digest(company_moves, company, months)
             partner.memory_payment_digest_date = fields.Datetime.now()
 
-    def _memory_emit_company_digest(self, invoices, company, months):
+    def _memory_emit_company_digest(self, moves, company, months):
         partner = self
         mixin = self.env["connect.hindsight.sale.mixin"]
         company_currency = company.currency_id
-        total = sum(invoices.mapped("amount_total_signed"))
-        days_late = []          # per-payment lateness, feeds avg/max
+        invoices = moves._memory_sale_digest_invoices()
+        total = sum(moves.mapped("amount_total_signed"))
+        days_late = []          # late payments only, feeds avg/max
         late_invoices = 0       # invoices with at least one late payment
         for inv in invoices:
             inv_late = False
-            paid_dates = list(inv._get_reconciled_payments().mapped("date"))
-            paid_dates.extend(inv._get_reconciled_statement_lines().mapped("date"))
+            paid_dates = inv._memory_sale_paid_dates()
             for paid_date in paid_dates:
                 if inv.invoice_date_due and paid_date and paid_date > inv.invoice_date_due:
                     days_late.append((paid_date - inv.invoice_date_due).days)
@@ -75,15 +77,17 @@ class ResPartner(models.Model):
                 late_invoices += 1
         avg_late = round(sum(days_late) / len(days_late)) if days_late else 0
         max_late = max(days_late) if days_late else 0
-        ratio = late_invoices / len(invoices) if invoices else 0.0
+        ratio = late_invoices / len(invoices)
         late_pct = round(ratio * 100)
-        text = ("%s: %d invoices in %d months (%g %s). "
-                "Avg %d days late, %d%% paid late%s.") % (
-            partner.display_name, len(invoices), months, total,
-            company_currency.name, avg_late, late_pct,
-            ", max %d days" % max_late if max_late else "")
+        late_str = ", by %d days on average, max %d" % (avg_late, max_late) if days_late else ""
+        text = "%s: %d invoices in %d months (%s). %d%% paid late%s." % (
+            partner.display_name, len(invoices), months,
+            mixin._memory_sale_format_amount(total, company_currency),
+            late_pct, late_str)
         tags = mixin._memory_sale_base_tags("account", "customer", partner.id) \
-            + ["signal:late_payment", "kind:digest"]
+            + ["kind:digest"]
+        if late_invoices:
+            tags.append("signal:late_payment")
         envelope = mixin._memory_sale_build(
             domain="account", kind="observation",
             scope={"commercial_partner_id": partner.id,

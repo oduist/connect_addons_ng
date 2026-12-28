@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Hindsight — Sale & Payment Behavior
 - **Technical:** `connect_hindsight_sale`
-- **Version:** 19.0.1.0.1
+- **Version:** 20.0.1.0.2
 - **Depends:** `connect_hindsight`, `sale`, `account`
 - **Python deps:** none
 - **Application:** False
@@ -16,8 +16,8 @@
 ([ADR-156](decisions/156-connect-memory-outbox-inbox.md)): it feeds sales and finance activity into the same outbox/inbox
 contract. It captures sale-order lifecycle, posted invoices/refunds, customer
 payments, and an hourly per-customer payment-behavior digest. Like the base
-module, **capture never breaks the host operation** — every path snapshots
-before `super()` and wraps emission in `try/except` — and every emit goes through
+module, **capture never breaks the host operation** — every path runs in
+`_memory_sale_guard`, a savepoint that logs and swallows errors, with elevated access — and every emit goes through
 `connect.hindsight.mixin._memory_emit(...)`, so it is
 gated by the master switch.
 
@@ -41,6 +41,11 @@ Shared envelope builders for all sale paths:
 - `_memory_sale_scope(record, partner)` / `_memory_sale_source(record)` —
   commercial-partner scope and the `source` block (system/db/company/model/res_id/url).
 - `_memory_sale_content_hash(text)` — `sha256:` helper.
+- `_memory_sale_guard(what)` — context manager that flushes pending business
+  writes, then isolates the capture in a savepoint.
+- `_memory_sale_repost_hash(dedup_key, text)` — content hash of a replacing event.
+- `_memory_sale_format_amount`, `_memory_sale_format_qty` and
+  `_memory_sale_document_label` — event text helpers.
 
 ### `sale.order` (extension) — models/sale_order.py
 
@@ -48,28 +53,31 @@ Tracked scalars: `amount_total`, `amount_untaxed`, `currency_id`, `date_order`,
 `validity_date`, `commitment_date`, `partner_shipping_id`. Tracked line fields:
 `product_uom_qty`, `price_unit`, `discount`, `price_subtotal`.
 
-- **`create`** → `created` event (`domain=sale`), text summarizing lines,
-  `data={amount_total, currency, lines}`, `dedup_key=sale.order-<id>@created`.
+- **`create`** → `created` event (`domain=sale`), text summarizing product lines,
+  `data={amount_total, currency, lines}`, `dedup_key=sale.order-<id>@created`. An order created in `sale` also emits "confirmed".
 - **`write`** — snapshots tracked scalars/lines **before** `super().write()`,
   then:
-  - `state=='sale'` → `lifecycle` "confirmed"; `state=='cancel'` → "cancelled";
-    `locked is True` → "locked" (`dedup_key=sale.order-<id>@<label>`).
-  - otherwise, on an order already in `sale` → `state_change` (renegotiation):
-    diff of tracked scalars + a parsed `order_line` o2m diff (update/add/delete),
-    `tag signal:renegotiation`, `dedup_key=sale.order-<id>@edit-<timestamp>`.
+  - `state` becomes `sale` → `lifecycle` "confirmed"; becomes `cancel` → "cancelled";
+    `locked` switched on → "locked" (`dedup_key=sale.order-<id>@<label>`, repeats add `-<n>`).
+  - on an order already in `sale` → `state_change` (renegotiation):
+    before/after diff of tracked scalars and product lines (update/add/delete),
+    `tag signal:renegotiation`, `dedup_key=sale.order-<id>@edit-<uuid>`.
 
 ### `account.move` (extension) — models/account_move.py
 
 `_post` (posted moves only) → `posted` event for `out_invoice` / `out_refund` / `in_invoice` /
 `in_refund` (`role` customer/vendor, `domain=account`, `kind=lifecycle`,
 `dedup_key=account.move-<id>@posted`), `data` with move type, totals, due date,
-payment state.
+payment state. A later post replaces the earlier text of the same key in the engine. An unchanged
+repost is dropped, while a return to an earlier text gets a new `content_hash`.
 
 ### `account.partial.reconcile` (extension) — models/account_partial_reconcile.py
 
 `create` → a payment event per reconcile touching a customer/vendor invoice.
-Picks the real invoice over a refund, computes `days_late` from `max_date` vs
-`invoice_date_due`, adds `signal:late_payment` when late
+The counterpart must be in a bank, cash or credit card journal, so exchange differences, cash
+basis taxes and write-offs are skipped. Point of Sale payment entries created before Odoo 20
+use another journal and are accepted through `pos_payment_ids`. Computes `days_late` of invoices
+and bills from the payment entry date vs `invoice_date_due`, adds `signal:late_payment` when late
 (`kind=lifecycle`, `dedup_key=account.partial.reconcile-<id>`), `data` with
 amount, currency, payment date, days late, invoice ref.
 
@@ -80,7 +88,8 @@ amount, currency, payment date, days late, invoice ref.
   with paid invoices in the period whose digest is stale (> 7 days / never) and
   who are external: emit one `observation` (`domain=account`) with avg/max days
   late and late ratio over the last N months, then advance the cursor. Partners
-  with fewer than `digest_min_invoices` just get their cursor advanced.
+  with fewer than `digest_min_invoices` just get their cursor advanced. Refunds and
+  reversed invoices count only toward the total. A failing partner is logged and skipped.
 
 ## Security
 
@@ -101,7 +110,7 @@ base module.
 `test_sale_capture`, `test_invoice_capture`, `test_payment_capture`,
 `test_payment_digest`.
 
-Line snapshots retain the owning order. Unchanged values are skipped and
+Lines are compared per order. Unchanged values are skipped and
 edits have distinct IDs. Credit offsets are excluded from payment events.
 The digest processes the oldest cursors first, groups invoices per company
 and includes statement settlements in the payment dates.

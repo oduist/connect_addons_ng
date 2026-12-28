@@ -1,8 +1,10 @@
 import json
 from datetime import date, timedelta
+from unittest.mock import patch
 
 from odoo.fields import Command
 from odoo.tests import tagged
+from odoo.tools import mute_logger
 
 from odoo.addons.connect.system_parameters import set_system_param
 from odoo.addons.sale.tests.common import TestSaleCommon
@@ -43,6 +45,8 @@ class TestPaymentDigest(TestSaleCommon):
             ("domain", "=", "account"),
         ]).filtered(lambda r: "kind:digest" in (r.payload or ""))
         self.assertTrue(rows, "cron must emit an observation digest")
+        self.assertNotIn("signal:late_payment", rows[-1].payload,
+                         "a punctual customer has no late payment signal")
 
     def _digest_data(self, partner):
         self.env["res.partner"]._memory_sale_payment_digest()
@@ -81,3 +85,57 @@ class TestPaymentDigest(TestSaleCommon):
         self.assertEqual(data["late_count"], 1, "one late invoice, not two payments")
         self.assertLessEqual(data["late_ratio"], 1.0, "ratio must not exceed 100%")
         self.assertEqual(data["late_ratio"], 1.0)
+
+    def _pay_invoice(self, pay=True, **values):
+        move = self.env["account.move"].create({
+            "move_type": "out_invoice",
+            "partner_id": self.partner.id,
+            "invoice_date": date.today(),
+            "invoice_line_ids": [Command.create({
+                "product_id": self.product_a.id,
+                "price_unit": 1000.0,
+                "quantity": 1.0,
+            })],
+            **values,
+        })
+        move.action_post()
+        if pay:
+            self.env["account.payment.register"].with_context(
+                active_model="account.move", active_ids=move.ids
+            ).create({})._create_payments()
+        return move
+
+    def test_credited_invoice_does_not_distort_digest(self):
+        paid = self._pay_invoice()
+        reversed_move = self._pay_invoice(pay=False)
+        reversed_move._reverse_moves(
+            [{"invoice_date": date.today()}], cancel=True)
+        self.assertEqual(reversed_move.payment_state, "reversed")
+        data = self._digest_data(self.partner)
+        self.assertEqual(data["invoices_count"], 1)
+        self.assertAlmostEqual(
+            data["total_amount_company_currency"], paid.amount_total_signed)
+
+    def test_late_payment_without_journal_entry(self):
+        """A payment method without an outstanding account posts no entry."""
+        self.company_data["default_journal_bank"] \
+            .inbound_payment_method_line_ids.payment_account_id = False
+        # Without the Accounting app Odoo sets an outstanding account anyway.
+        with patch.object(self.env.registry["account.move"], "_get_invoice_in_payment_state",
+                          autospec=True, return_value="in_payment"):
+            move = self._pay_invoice(
+                invoice_date=date.today() - timedelta(days=40),
+                invoice_date_due=date.today() - timedelta(days=30))
+        self.assertFalse(move.matched_payment_ids.move_id)
+        self.assertFalse(move._get_reconciled_payments())
+        data = self._digest_data(self.partner)
+        self.assertEqual(data["late_count"], 1)
+        self.assertEqual(data["max_days_late"], 30)
+
+    def test_failed_digest_does_not_block_the_queue(self):
+        self._pay_invoice()
+        with patch.object(type(self.partner), "_memory_emit_company_digest",
+                          autospec=True, side_effect=ValueError("broken partner")), \
+                mute_logger("odoo.addons.connect_hindsight_sale.models.memory_sale_mixin"):
+            self.env["res.partner"]._memory_sale_payment_digest()
+        self.assertTrue(self.partner.commercial_partner_id.memory_payment_digest_date)
