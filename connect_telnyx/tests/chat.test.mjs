@@ -84,11 +84,12 @@ for (const removed of [1, 2]) {
         const AssistantChats = runInNewContext(source.replace(/^import .*$/gm, '').replace('export class', 'class') +
             '\nAssistantChats', {
             Component: class {}, Layout: {}, registry: {category: () => ({add() {}})},
-            subscribe: (bus, ...args) => bus.subscribe(...args), useService: () => bus, useState: state => state, useRef() {}, useEffect() {}, document: {},
+            subscribe: (bus, ...args) => bus.subscribe(...args), useService: () => bus, useState: state => state, useRef() {}, useSubEnv() {}, getDefaultConfig: () => ({}), useEffect() {}, document: {},
             onMounted() {}, onWillDestroy() {}, useExternalListener() {}, _t: text => text,
             chatRequest, forgetConversation, mayReply, sameRoute, selectConversation,
         })
         const view = new AssistantChats()
+        view.env = {config: {}}
         view.props = {action: {}}
         view.setup()
         const chat = {...selected, id: 1}
@@ -114,13 +115,14 @@ test('a reloaded assistant chat page keeps its profile and restores the operator
     const AssistantChats = runInNewContext(source.replace(/^import .*$/gm, '').replace('export class', 'class') +
         '\nAssistantChats', {
         Component: class {}, Layout: {}, registry: {category: () => ({add() {}})},
-        useService: () => ({}), useState: state => state, useRef() {}, useEffect() {}, document: {},
+        useService: () => ({}), useState: state => state, useRef() {}, useSubEnv() {}, getDefaultConfig: () => ({}), useEffect() {}, document: {},
         onMounted: callback => { mounted = callback }, onWillDestroy() {}, useExternalListener() {}, _t: text => text,
         chatRequest, forgetConversation, mayReply, sameRoute, selectConversation,
     })
     const domain = [['share', '=', false]]
     const open = async params => {
         const view = new AssistantChats(), calls = [], saved = {}
+        view.env = {config: {}}
         view.props = {action: {params}}
         view.setup()
         view.router = {pushState: state => Object.assign(saved, state)}
@@ -139,4 +141,9 @@ test('a reloaded assistant chat page keeps its profile and restores the operator
         ['connect.telnyx.ai.messaging', 'list_assistant_chats', 13]])
     assert.equal(again.view.name, 'Service')
     assert.equal(again.view.operatorDomain, domain)
+})
+
+test('the chats page brings the control panel that Odoo 16 gives to views only', () => {
+    const source = readFileSync(new URL('../static/src/components/chat/chats.js', import.meta.url), 'utf8')
+    assert.match(source, /useSubEnv\(\{config: \{\.\.\.getDefaultConfig\(\), \.\.\.this\.env\.config\}\}\)/)
 })

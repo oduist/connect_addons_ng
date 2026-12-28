@@ -2,7 +2,7 @@
 <templates xml:space="preserve">
     <t owl="1" t-name="connect_telnyx.AssistantChats">
         <div class="o_action o_tnx_chat_action">
-            <Layout display="{ controlPanel: {} }" className="'o_telnyx_chats'">
+            <Layout display="{ controlPanel: {'top-right': false, 'bottom-right': false} }" className="'o_telnyx_chats'">
                 <main class="o_tnx_chat_desk p-2 p-md-4">
                     <header class="d-flex align-items-center gap-3 mb-3">
                         <div class="me-auto">
