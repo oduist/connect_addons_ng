@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+from lxml import html
 from werkzeug.exceptions import BadRequest, NotFound
 
 from odoo import http
@@ -38,6 +39,18 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
         if isinstance(value, bool) or not isinstance(value, (str, int, float)):
             raise BadRequest('Expected text for %s' % key)
         return str(value).strip()
+
+    @staticmethod
+    def _description_text(ticket):
+        if not ticket.description:
+            return ''
+        # Numbered references would come back as text in the next update and
+        # expose access tokens of images and links.
+        tree = html.fragment_fromstring(ticket.description, create_parent='div')
+        for node in tree.iter('a', 'img'):
+            node.attrib.pop('href', None)
+            node.attrib.pop('src', None)
+        return html2plaintext(html.tostring(tree, encoding='unicode')).strip()
 
     @staticmethod
     def _caller_phone(call):
@@ -125,7 +138,7 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
                 'ticket_name': ticket.name,
                 'stage': ticket.stage_id.name if ticket.stage_id else 'New',
                 'create_date': str(ticket.create_date),
-                'description': html2plaintext(ticket.description or '').strip(),
+                'description': self._description_text(ticket),
             })
         return http.request.make_json_response({'tickets': result})
 
@@ -139,7 +152,7 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
         result = {
             'ticket_id': ticket.id,
             'ticket_name': ticket.name,
-            'description': html2plaintext(ticket.description or '').strip(),
+            'description': self._description_text(ticket),
             'stage': ticket.stage_id.name if ticket.stage_id else 'New',
             'partner_name': ticket.partner_id.name if ticket.partner_id else '',
             'partner_email': ticket.partner_email or '',
