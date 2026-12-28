@@ -36,7 +36,7 @@
     </t>
     <t t-name="connect_book.BookApp" owl="1">
         <t t-if="!activePage">
-            <Alchemy modules="catalog" saved="saved" openGuide.bind="openGuide"
+            <Alchemy modules="catalog" saved="saved" openGuide="openGuide"
                      searching="!!state.search.trim()">
                 <t t-call="connect_book.Search"/>
             </Alchemy>
@@ -63,7 +63,7 @@
                             t-on-click="() => state.browsing = !state.browsing">Contents</button>
                 </div>
                 <t t-call="connect_book.Search"/>
-                <ConnectBrand variant="'reader'" onNavigate.bind="showCatalog"/>
+                <ConnectBrand variant="'reader'" onNavigate="showCatalog"/>
             </div>
             <div class="o_connect_book_content flex-grow-1 overflow-auto"
                  t-ref="content" t-on-click="onContentClick" t-on-scroll="onScroll">
@@ -79,7 +79,7 @@
                         <option t-foreach="activePage.headings" t-as="h" t-key="h.id"
                                 t-att-value="h.id" t-esc="h.title"/>
                     </select>
-                    <div class="o_connect_book_doc" t-out="activePage.body"/>
+                    <div class="o_connect_book_doc" t-raw="activePage.body"/>
                 </t>
             </div>
             <aside t-if="activePage and activePage.headings.length"
