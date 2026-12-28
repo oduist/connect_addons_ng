@@ -3,30 +3,47 @@
 
 import {patch} from "@web/core/utils/patch"
 import {PhoneField} from "@web/views/fields/phone/phone_field"
-import {registry} from "@web/core/registry"
+import {useService} from "@web/core/utils/hooks"
 
 patch(PhoneField.prototype, {
     setup() {
         super.setup()
-        this.mainPhone = registry.category("main_components").get('mainPhone', null)
+        this.action = useService("action")
     },
 
-    _onClickCallButton(e) {
+    async _onClickCallButton(e) {
+        // This patch hides the Asterisk one, which serves users of that web phone.
+        if (!this.env.services.connect_voicetel_phone && this.env.services.connect_asterisk_phone) {
+            return super._onClickCallButton(e)
+        }
         e.preventDefault()
-        const {resModel, resId} = this.props.record.model.config
-        const phone = this.props.record.data[this.props.name]
-        if (this.mainPhone) {
-            // The JsSIP web phone is active: place the call from the
-            // browser (SIP over WSS directly to VoiceTel).
-            this.mainPhone.props.bus.trigger('busPhoneMakeCall', {
-                phone, resModel, resId,
-            })
-        } else {
-            // No web phone: server-side click-to-call via AMI Originate
-            // (rings the user's desk phone first).
-            this.env.model.orm.call(
-                "connect.settings", "originate_call",
-                [phone, resModel, resId], {})
+        // Every originate request rings the desk phone again.
+        if (this.voicetelCalling) return
+        this.voicetelCalling = true
+        try {
+            // The root model may be the parent company of a contact dialog.
+            const {record, name} = this.props
+            const {resModel, resId} = record
+            // An edited number reaches record.data only after its onchange.
+            await record.model.mutex.getUnlockedDef()
+            const phone = record.data[name]
+            const bus = this.env.services.connect_voicetel_phone
+            if (bus?.phoneRegistered) {
+                // The JsSIP web phone is active: place the call from the
+                // browser (SIP over WSS directly to VoiceTel).
+                bus.trigger('busPhoneMakeCall', {
+                    phone, resModel, resId,
+                })
+            } else {
+                // No registered web phone: server-side click-to-call through
+                // the user's provider (rings the user's desk phone first).
+                const result = await this.env.model.orm.call(
+                    "connect.settings", "originate_call",
+                    [phone, resModel, resId], {})
+                if (result?.type) return this.action.doAction(result)
+            }
+        } finally {
+            this.voicetelCalling = false
         }
     },
 })
