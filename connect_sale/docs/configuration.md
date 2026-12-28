@@ -12,9 +12,10 @@ resolved its partner:
 
 1. If the call already has a linked order, nothing happens (a manual assignment is
    never overwritten). An order that somebody unlinked is not linked again.
-2. Otherwise, if the call has a **partner**, the module looks up that partner's most
+2. A call started from a sale order links to that order.
+3. Otherwise, if the call has a **partner**, the module looks up that partner's most
    recent **open** order.
-3. If one is found, it is attached to the call's `sale_order` field.
+4. If one is found, it is attached to the call's `sale_order` field.
 
 If the call is routed to a specific company, only that company's orders are matched.
 You cannot link an order of another company to such a call.
@@ -37,11 +38,11 @@ On the **Connect call form**:
 - The **Sale Order** notebook page shows the linked order and an **Unlink** button
   (visible only when an order is set).
 - A **Sale Order** stat button (cart icon) opens the linked order, or — if none is
-  linked yet — first retries the partner lookup and then opens a new **New Sale
+  linked yet — first retries the matching above and then opens a new **New Sale
   Order** form pre-filled with the caller as customer. A brand-new order created
   this way is back-linked onto the call automatically (the call id travels in the
   form context and `sale.order.create()` reads it). After **Unlink**, the button
-  skips the lookup and opens a new order.
+  skips the matching and opens a new order.
 
 The call list gains an optional `Sale Order` column (right of `Partner`).
 
