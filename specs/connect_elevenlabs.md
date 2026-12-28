@@ -221,6 +221,9 @@ Import is read only upstream. A separate local rotation permits the previous
 token for at most 24 hours. Revoke it after explicit tool and webhook updates.
 A server-side registry keyed by database UUID and resource type restricts
 remote deletion to locally created objects.
+The registry shares the settings row with other writers. Call
+`_elevenlabs_lock_receipts` before a request that creates or deletes an owned
+resource, so that a database conflict replays the action before it is sent.
 
 The agent UID identifies the virtual SIP route for every DID and extension.
 A duplicate starts without the original agent UID, virtual number or extension.
@@ -328,6 +331,8 @@ without audio never replaces the carrier recording shown on the call.
 
 A withheld caller ID or a number under three characters identifies nobody, and
 `create_partner` leaves the phone empty for a withheld one.
+At initiation an incoming call is matched by its caller and an outgoing one by the called
+number. The match is linked to the call, which the tools read.
 Caller lookup searches the received number, its E.164 form for the agent
 company's country and `phone_sanitized`. One match is used. Several matches
 disclose no contact.
