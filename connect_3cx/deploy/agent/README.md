@@ -51,7 +51,8 @@ On a normal container stop the agent gives active HTTP requests up to
 five seconds to finish, then sends queued call events to Odoo for up to
 three seconds before closing its connections. Keep the volume when you
 replace the container: the agent uses it to end calls in Odoo that finished
-while it was stopped.
+while it was stopped, and to deliver events Odoo could not receive before
+the stop.
 
 ## Tests
 
