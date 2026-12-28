@@ -183,6 +183,10 @@ export class BookApp extends Component {
     }
 
     onSearchKey(ev) {
+        if (ev.isComposing) {
+            // This key belongs to the input method, for example for Japanese.
+            return;
+        }
         if (ev.key === "Escape") {
             this.state.search = "";
             this.state.browsing = false;

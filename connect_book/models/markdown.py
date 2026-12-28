@@ -15,6 +15,7 @@ installing extra packages. All text is escaped, so no raw markup from the
 source files ends up in the HTML.
 """
 import re
+from html import unescape
 
 from markupsafe import escape
 
@@ -34,6 +35,8 @@ _TAB_RE = re.compile(r'^(\s*)===\s+"(.*)"\s*$')
 
 #: A backslash escape or an inline code span, whichever starts first.
 _LITERAL_RE = re.compile(r"\\([!-/:-@\[-`{-~])|(?<!`)(`+)(?!`)(.+?)(?<!`)\2(?!`)")
+#: Character references such as ``&lt;``, which the site needs in place of ``<``.
+_ENTITY_RE = re.compile(r"&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]*);")
 _TOKEN_RE = re.compile(r"\x00(\d+)\x00")
 #: A link target may hold balanced parentheses, such as ``/wiki/SIP_(protocol)``.
 _LINK_TARGET = r"\(((?:[^()\s]|\([^()\s]*\))+)\)"
@@ -71,7 +74,9 @@ _BLOCK_STARTERS = (_FENCE_RE, _HEADING_RE, _HR_RE, _QUOTE_RE, _ADMONITION_RE, _T
 
 def _safe_url(url):
     """Return ``url`` if its scheme is safe (or it has none), else ``"#"``."""
-    match = _URL_SCHEME_RE.match(url)
+    # A decoded reference can put a control character into the scheme, which
+    # browsers ignore.
+    match = _URL_SCHEME_RE.match(re.sub(r"[\x00-\x20]+", "", url))
     if match and match.group(1).lower() not in _SAFE_URL_SCHEMES:
         return "#"
     return url
@@ -438,6 +443,11 @@ def _inline(text):
         code = str(escape(code))
         return _stash("<code>%s</code>" % code, code)
 
+    def _stash_entity(match):
+        # Decode, then escape, so an entity can never become markup.
+        char = str(escape(unescape(match.group(0)).replace("\x00", "")))
+        return _stash(char, char)
+
     def _plain(value):
         # Attribute values take the text of a token, never its markup.
         return _TOKEN_RE.sub(lambda m: tokens[int(m.group(1))][1], value)
@@ -445,6 +455,7 @@ def _inline(text):
     # First stash escaped characters and inline code so that neither is
     # formatted. NUL delimits the tokens and cannot come from the source.
     text = _LITERAL_RE.sub(_stash_literal, text.replace("\x00", ""))
+    text = _ENTITY_RE.sub(_stash_entity, text)
     text = str(escape(text))
     text = re.sub(r"&lt;kbd&gt;(.*?)&lt;/kbd&gt;", r"<kbd>\1</kbd>", text)
     # URLs are already HTML-escaped here; still validate their scheme so a
