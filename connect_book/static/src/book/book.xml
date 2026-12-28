@@ -46,7 +46,7 @@
                 <div class="p-2 d-flex gap-2">
                     <button class="btn btn-secondary" type="button" aria-label="All modules"
                             title="All modules" t-on-click="showCatalog"><i class="fa fa-th"/></button>
-                    <select class="form-select fw-bold" aria-label="Documentation module"
+                    <select class="custom-select font-weight-bold mx-2" aria-label="Documentation module"
                             t-if="activePage" t-on-change="changeModule">
                         <t t-foreach="catalog" t-as="mod" t-key="mod.id">
                             <option t-if="!mod.childOnly" t-att-value="mod.id"
@@ -73,7 +73,7 @@
                         <t t-if="activePage.guide === 'user'">User Guide</t>
                         <t t-else="">Admin Guide</t>
                     </div>
-                    <select t-if="activePage.headings.length" class="form-select d-xl-none mb-3"
+                    <select t-if="activePage.headings.length" class="custom-select d-xl-none mb-3"
                             aria-label="On this page" t-on-change="onOutlineChange">
                         <option value="">On this page</option>
                         <option t-foreach="activePage.headings" t-as="h" t-key="h.id"
