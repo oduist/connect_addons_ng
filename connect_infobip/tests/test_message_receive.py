@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 """Inbound SMS / WhatsApp webhooks and delivery reports."""
+import json
 from unittest.mock import patch
 
-from odoo.tests import tagged
+from odoo.tests import HttpCase, tagged
 
-from .common import InfobipTestCommon
+from ..controllers.infobip_webhooks import ConnectInfobipController
+from .common import InfobipTestCommon, count_locks
 
 
 @tagged('at_install', '-post_install')
@@ -281,3 +283,42 @@ class TestInfobipMessageReceive(InfobipTestCommon):
         self.assertTrue(self.env['mail.message'].search_count([
             ('model', '=', 'res.partner'), ('res_id', '=', received.partner.id),
             ('body', 'ilike', 'Failed to send this WhatsApp message')]))
+
+    def test_message_lock_keys(self):
+        keys = ConnectInfobipController._message_lock_keys
+        event = {'results': [
+            {'messageId': 'in-1', 'from': '15550002222'}, {'messageId': 'in-2'}, None]}
+        self.assertEqual(keys(event, 'from'), ['15550002222', 'in-2'])
+        self.assertEqual(keys(event, 'messageId'), ['in-1', 'in-2'])
+        for event in ({}, {'results': None}, {'results': {'messageId': 'in-1'}}):
+            self.assertEqual(keys(event, 'from'), [])
+
+
+@tagged('post_install', '-at_install')
+class TestInfobipMessageRoutes(InfobipTestCommon, HttpCase):
+
+    def test_deliveries_of_one_message_take_turns(self):
+        """Overlapping deliveries would both miss the stored message."""
+        Message = self.env['connect.message']
+        sms = {'messageId': 'in-lock', 'from': '15550002222', 'to': '15550001111'}
+        whatsapp = dict(sms, message={'type': 'TEXT', 'text': 'Hi'})
+        for path, method, result, message_type in (
+                ('message', '_infobip_receive', dict(sms, text='Hi'), 'sms'),
+                ('whatsapp', '_infobip_receive_whatsapp', whatsapp, 'WhatsApp')):
+            original = getattr(type(Message), method)
+            held = []
+
+            def receive(records, event):
+                held.append(count_locks(records.env.cr, '15550002222'))
+                return original(records, event)
+
+            with patch.object(type(Message), method, autospec=True, side_effect=receive):
+                for _attempt in range(2):
+                    response = self.url_open(
+                        '/infobip/webhook/' + path, data=json.dumps({'results': [result]}),
+                        headers={'Content-Type': 'application/json'})
+                    self.assertEqual(response.status_code, 200)
+            self.assertEqual(held, [1, 1])
+            self.assertEqual(count_locks(self.env.cr, '15550002222'), 0)
+            self.assertEqual(Message.search_count([
+                ('message_sid', '=', 'in-lock'), ('message_type', '=', message_type)]), 1)

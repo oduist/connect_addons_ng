@@ -237,6 +237,77 @@ test("a formatted favorite is dialed without separators", async () => {
     assert.equal(builder.data.dialed_number, "12025550144")
 })
 
+test("a double click places one REST call", async () => {
+    const requests = []
+    const {phone} = setup({orm: (...args) => new Promise((resolve) => requests.push({args, resolve}))})
+    phone.viaRest = true
+    const dials = [phone.prepareCall({phone: "101"}), phone.prepareCall({phone: "101"})]
+    await flush()
+    dials.push(phone.prepareCall({phone: "101"}))
+    await flush()
+    assert.equal(requests.length, 1)
+    requests[0].resolve()
+    await Promise.all(dials)
+    const next = phone.prepareCall({phone: "101"})
+    await flush()
+    assert.equal(requests.length, 2)
+    requests[1].resolve()
+    await next
+})
+
+test("the trunk zero in parentheses is not dialed", async () => {
+    const {phone, agents, builder} = setup()
+    phone.phoneInput.el.value = "+44 (0)20 7946 0018"
+    phone._onClickMakeCall()
+    await flush()
+    assert.equal(builder.data.dialed_number, "442079460018")
+    for (const [number, dialed] of [
+        ["0044 (0)20 7946 0018", "00442079460018"], ["+39 (0)6 6982 0000", "390669820000"], ["(020) 7946 0018", "02079460018"],
+    ]) {
+        agents[0].calls.at(-1).emit("hangup", {})
+        await phone.prepareCall({phone: number})
+        assert.equal(builder.data.dialed_number, dialed)
+    }
+})
+
+test("a failed lookup of a dialed number keeps the caller who rang meanwhile", async () => {
+    const {phone} = setup()
+    const lookup = phone.searchPartner
+    let refuse
+    phone.searchPartner = () => new Promise((resolve, reject) => { refuse = reject })
+    const dial = phone.prepareCall({phone: "101"})
+    phone.searchPartner = lookup
+    await phone._handleIncoming(new FakeCall(), {From: "12025550101", Partner: "9", CallerName: "Ann"})
+    refuse(new Error("offline"))
+    await dial
+    assert.equal(phone.state.isPartner, true)
+    assert.equal(phone.state.callerId.partnerId, 9)
+})
+
+test("a colleague opens as a contact", async () => {
+    const {phone} = setup({orm: async (model) => model === "res.partner"
+        ? {id: false} : {id: 3, name: "Ann", user: [8, "Ann"], partner_id: 21}})
+    delete phone.searchPartner
+    await phone.searchPartner("101")
+    assert.equal(phone.state.isPartner, true)
+    assert.equal(phone.state.callerId.partnerId, 21)
+})
+
+test("a contact created from an incoming call gets an international number", async () => {
+    const {phone} = setup()
+    const created = []
+    phone.action = {doAction: ({context}) => created.push(context.default_phone)}
+    // A typed number stays as typed: it can be a national one.
+    phone.state.callerId = {phoneNumber: "2025550144"}
+    phone._createPartner()
+    await phone._handleIncoming(new FakeCall(), {From: "12025550101"})
+    for (const phoneNumber of ["12025550101", "+12025550101", "0170555010", "101"]) {
+        phone.state.callerId = {phoneNumber}
+        phone._createPartner()
+    }
+    assert.deepEqual(created, ["2025550144", "+12025550101", "+12025550101", "0170555010", "101"])
+})
+
 test("turning the sound on during a ringing call starts the ringtone", async () => {
     let played = 0
     const {phone} = setup({extra: {
@@ -350,6 +421,16 @@ test("the call button dials the edited number of the record that owns the field"
     assert.equal(calls.length, 1)
     assert.deepEqual(Array.from(calls[0][2]), ["+12025550102", "res.partner", 9])
     await field._onClickInfobipWhatsappMessageButton({preventDefault() {}})
+})
+
+test("the message button is hidden inside every message composer", () => {
+    const field = phoneField({resModel: "res.partner"}, () => {})
+    field.infobipConnectUser = true
+    assert.equal(field.infobipWhatsapp, true)
+    for (const model of ["connect.infobip.whatsapp_composer", "connect.telnyx.whatsapp_composer", "connect.telnyx.rcs_composer"]) {
+        field.props.record.resModel = model
+        assert.equal(field.infobipWhatsapp, false)
+    }
 })
 
 test("the Asterisk web phone keeps its own call button", async () => {

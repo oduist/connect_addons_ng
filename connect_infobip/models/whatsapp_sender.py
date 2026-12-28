@@ -243,6 +243,8 @@ class InfobipWhatsappSender(models.Model):
             logger.error('WhatsApp API did not return a message ID.')
             return False
 
+        Message._infobip_lock_sent(message_id)
+
         # Create connect.message record mirroring ConnectMessage.send
         sender_user = self.env.user
         partner = self.env['res.partner'].get_partner_by_number(recipient)
