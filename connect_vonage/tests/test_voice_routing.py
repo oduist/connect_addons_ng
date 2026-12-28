@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """User call steps, web phone calls and dialplans on retried and sparse events."""
 from odoo.exceptions import ValidationError
-from odoo.tests import tagged
+from odoo.tests import new_test_user, tagged
 
 from .common import VonageTestCommon, make_channel_event
 
@@ -110,6 +110,56 @@ class TestVonageVoiceRouting(VonageTestCommon):
         flow = self.env['connect.vonage.callflow'].create({
             'name': 'Ring', 'prompt_message': False, 'ring_users': [(6, 0, self.agent.ids)]})
         self.assertEqual(flow.render({})[0]['from'], '15550001111')
+
+    def test_callflow_rings_a_withheld_caller_without_a_default_number(self):
+        self.env['connect.vonage.outgoing_callerid'].search([]).unlink()
+        flow = self.env['connect.vonage.callflow'].create({
+            'name': 'Ring', 'prompt_message': False, 'ring_users': [(6, 0, self.agent.ids)],
+            'voicemail_enabled': True, 'voicemail_prompt': 'Leave a message'})
+        ncco = flow.render({})
+        self.assertEqual(self._actions(ncco), ['connect', 'talk', 'record'])
+        self.assertTrue(ncco[0]['randomFromNumber'])
+        # The voicemail must wait until nobody has answered.
+        self.assertEqual(ncco[0]['eventType'], 'synchronous')
+        self.assertNotIn('from', ncco[0])
+
+    def test_gather_timeout_stays_in_the_accepted_range(self):
+        flow = self.env['connect.vonage.callflow'].create({
+            'name': 'Slow', 'gather_input': True})
+        for value, expected in ((0, 1), (30, 30), (900, 600)):
+            flow.gather_timeout = value
+            self.assertEqual(flow.render({})[-1]['dtmf']['timeOut'], expected)
+
+    def test_extension_is_not_sent_as_a_caller_number(self):
+        self.env['connect.vonage.outgoing_callerid'].search([]).unlink()
+        self.env['connect.vonage.outgoing_callerid'].create({
+            'friendly_name': 'Main', 'number': '+15550001111', 'is_default': True})
+        self.env['connect.vonage.exten'].create({
+            'number': '10009', 'model': 'connect.user', 'res_id': self.caller.id})
+        ncco = []
+        self.agent.vonage_render_client(
+            ncco, {'from': self.caller.vonage_username}, {})
+        self.assertEqual(ncco[-1]['from'], '15550001111')
+
+    def test_web_phone_call_logs_a_long_extension(self):
+        self._client_call('10001', uuid='leg-exten')
+        self.assertEqual(self.env['connect.channel'].search(
+            [('sid', '=', 'leg-exten')]).called, '10001')
+
+    def test_greeting_is_played_on_an_internal_call(self):
+        self.agent.greeting_message = 'Welcome'
+        self.assertEqual(
+            self._actions(self._client_call('10001')), ['talk', 'connect'])
+
+    def test_user_can_be_created_before_the_first_sync(self):
+        self.settings.set_param('vonage_auto_sync', True)
+        self.settings.set_param('vonage_application_id', False)
+        odoo_user = new_test_user(self.env, login='vonage_early')
+        with self.mock_vonage_client() as client:
+            user = self.env['connect.user'].create({
+                'user': odoo_user.id, 'vonage_username': 'vonageearly'})
+            client.users.create_user.assert_not_called()
+        self.assertFalse(user.vonage_user_id)
 
     def test_callflow_without_a_reachable_phone_takes_voicemail(self):
         self.agent.vonage_client_enabled = False
