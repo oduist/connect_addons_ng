@@ -17,6 +17,8 @@ follows the core convention:
 
 CRM records themselves (`crm.lead`, `utm.source`) keep their normal Odoo CRM/UTM
 access rights; `connect_crm` only adds telephony fields and behavior on top.
+A user can link only a lead they can read to a call. Unlinking needs no access
+to the lead.
 
 ## Webhook access rules
 
