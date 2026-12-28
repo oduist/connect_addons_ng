@@ -62,7 +62,7 @@
                             <field name="response_timeout_secs"
                                    invisible="tool_type == 'system'"/>
                             <field name="disable_interruptions"
-                                   invisible="tool_type != 'system'"/>
+                                   invisible="tool_type == 'linked'"/>
                             <field name="voicemail_message"
                                    invisible="name != 'voicemail_detection'"/>
                             <field name="use_out_of_band_dtmf"

@@ -221,14 +221,24 @@ class TestCatalog(TransactionCase):
                 ('get_speech_history', {'has_more': True, 'last_history_item_id': 'h'}, {},
                  'start_after_history_item_id', 'h'),
                 ('get_library_voices', {'has_more': True}, {}, 'page', 1),
-                ('get_audio_isolation_history', {'has_more': True}, {'page': 3}, 'page', 4),
+                ('get_audio_isolation_history', {'has_more': True},
+                 {'page': 3, 'search': 'podcast'}, 'page', 4),
                 ('get_branches_route', {'meta': {'total': 4, 'page_size': 2, 'page': 1}}, {}, 'page', 2)]:
             result = format_result(response, operations()[operation], query)
             self.assertEqual(result['next'], {'name': key, 'value': value})
         self.assertNotIn('next', format_result({'has_more': False, 'next_doc': 'd'},
                                                operations()['get_workspace_batch_calls'], {}))
+        # Without a search the provider ignores the page and repeats the first one.
+        self.assertNotIn('next', format_result({'has_more': True},
+                                               operations()['get_audio_isolation_history'], {}))
         titles = [item['title'] for item in self.settings.elevenlabs_api_catalog()]
         self.assertEqual(len(titles), len(set(titles)))
+
+    def test_voice_sample_keeps_its_audio_format(self):
+        for data, expected in ((b'RIFF\0\0\0\0WAVEfmt ', ('audio/wav', 'wav')), (b'ID3\4', ('audio/mpeg', 'mp3')),
+                               (b'\xff\xfb\x90', ('audio/mpeg', 'mp3')), (b'other', ('application/octet-stream', 'bin'))):
+            track = format_result(data, operations()['get_audio_from_sample'], {})['download']
+            self.assertEqual((track['type'], track['extension']), expected)
 
     def test_reference_voice_data_is_masked_in_review(self):
         params = {'body': {'voice_description': 'A friendly original conversational voice',

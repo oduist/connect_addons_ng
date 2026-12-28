@@ -55,7 +55,8 @@
                             invisible="mode != 'batch' or state not in ['done','failed']"/>
                     <button name="action_pause" type="object" string="Pause" invisible="state != 'active' or mode != 'campaign'"
                             confirm="Pause this campaign?"/>
-                    <button name="action_resume" type="object" string="Resume" invisible="state != 'paused' or mode != 'campaign'"
+                    <button name="action_resume" type="object" string="Resume"
+                            invisible="mode != 'campaign' or (state != 'paused' and remote_status != 'attention')"
                             confirm="Resume paid delivery for this campaign?"/>
                     <button name="action_stop" type="object" string="Stop"
                             invisible="state not in ['queued','active','paused'] or (state == 'queued' and sent_at)"

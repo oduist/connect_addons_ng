@@ -8,6 +8,7 @@ from odoo.tests import TransactionCase, new_test_user, tagged
 
 from ..api.changes import compare, merge, snapshot
 from ..api.client import ProviderError
+from ..models.agent import language_code
 
 
 @tagged('post_install', '-at_install')
@@ -469,3 +470,107 @@ class TestAgentSync(TransactionCase):
         # Replacing a whole remote object is shown for an explicit decision.
         self.assertEqual(conflicts, ['platform_settings.widget.avatar'])
         self.assertIn('Conflict', report)
+
+    def test_greeting_edited_in_another_interface_language_is_published(self):
+        self.env['res.lang']._activate_lang('fr_FR')
+        french = self.agents.with_context(lang='fr_FR')
+        self.assertEqual(french._import_agents(self.client, []), (1, 0))
+        agent = french.search([('agent_uid', '=', 'agent_remote')])
+        self.assertEqual(agent.first_message, 'Welcome')
+        agent.first_message = 'Bonjour'
+        self.assertEqual(agent.with_context(lang='en_US').first_message, 'Bonjour')
+        agent.action_review()
+        agent.update_elevenlabs_agent()
+        self.assertEqual(self.writes, [{'conversation_config': {'agent': {'first_message': 'Bonjour'}}}])
+        agent.with_context(lang='en_US').first_message = 'Hello'
+        self.assertEqual(agent.first_message, 'Hello')
+
+    def test_presets_use_provider_language_codes(self):
+        norwegian = self.env['res.lang']._activate_lang('nb_NO')
+        self.remote['conversation_config']['language_presets'] = {
+            'no': {'overrides': {'agent': {'first_message': 'Velkommen'}}}}
+        agent = self._import()
+        self.assertEqual(agent.additional_languages, norwegian)
+        self.assertEqual(list(agent._build_conversational_config()['language_presets']), ['no'])
+        self.assertEqual([language_code(code) for code in ('pt_BR', 'pt_PT', 'sr@latin', 'es_419', 'tl_PH')],
+                         ['pt-br', 'pt', 'sr', 'es', 'tl'])
+
+    def test_review_accepts_a_draft_which_already_matches_the_remote_agent(self):
+        doc = self.env['connect.elevenlabs_knowledge'].create({
+            'name': 'Notes', 'knowledge_id': 'doc1', 'state': 'active', 'document_type': 'text'})
+        self.remote['conversation_config']['agent']['prompt']['knowledge_base'] = [
+            {'type': 'text', 'name': 'Notes', 'id': 'doc1'}]
+        agent = self._import()
+        doc.name = 'Renamed'
+        self.remote['conversation_config']['agent']['first_message'] = 'Remote edit'
+        self.assertNotEqual(agent._local_config(), agent.baseline['local'])
+        agent.action_review()
+        self.assertFalse(agent.review_token)
+        self.assertEqual(agent._local_config(), agent.baseline['local'])
+        # The unseen remote edit still needs a decision.
+        agent.first_message = 'Local edit'
+        agent.action_review()
+        self.assertIn('Conflict', agent.review)
+
+    def test_procedure_changes_send_the_complete_map(self):
+        def ref(uid, version):
+            return {'procedure_id': uid, 'version_id': version}
+
+        remote = {'procedures': {
+            'refund': dict(ref('refund', 'v1'), name='Refund', trigger='refund'),
+            'return': dict(ref('return', 'v1'), name='Return', trigger='return')}}
+        baseline = snapshot({}, remote)
+        # The API removes every procedure that is absent from the request.
+        local = {'procedures': {'claim': ref('claim', 'v1')}}
+        patch_, _report, conflicts = compare(baseline, local, remote)
+        self.assertFalse(conflicts)
+        self.assertEqual(patch_, {'procedures': {
+            'refund': ref('refund', 'v1'), 'return': ref('return', 'v1'), 'claim': ref('claim', 'v1')}})
+        self.assertEqual(merge(remote, patch_)['procedures'], patch_['procedures'])
+
+        remote = merge(remote, patch_)
+        baseline = snapshot(local, remote)
+        patch_, _report, _conflicts = compare(baseline, {'procedures': {'claim': ref('claim', 'v2')}}, remote)
+        self.assertEqual(patch_['procedures']['claim'], ref('claim', 'v2'))
+        self.assertEqual(patch_['procedures'].keys(), {'refund', 'return', 'claim'})
+        patch_, report, conflicts = compare(baseline, {}, remote)
+        self.assertFalse(conflicts)
+        self.assertIn('Remove · procedures.claim', report)
+        self.assertEqual(patch_['procedures'].keys(), {'refund', 'return'})
+        remote['procedures']['refund']['version_id'] = None
+        with self.assertRaises(ValidationError):
+            compare(baseline, {}, remote)
+
+    def test_removed_advanced_list_is_cleared_without_null(self):
+        local = {'conversation_config': {'asr': {'keywords': ['Oduist']}}}
+        baseline = snapshot(local, local)
+        self.assertEqual(compare(baseline, {'conversation_config': {'asr': {}}}, local)[0],
+                         {'conversation_config': {'asr': {'keywords': []}}})
+
+    def test_sip_number_deleted_or_detached_in_elevenlabs(self):
+        agent = self._import()
+        agent.write({'el_virtual_number_uid': 'gone', 'el_inbound_allowed_ips': '192.0.2.0/24'})
+        calls = []
+        number = {'assigned_agent': {'agent_id': 'agent_remote'}}
+
+        def request(operation, path=None, query=None, body=None, **kw):
+            calls.append(operation)
+            if operation == 'get_phone_number_route':
+                if path['phone_number_id'] == 'gone':
+                    raise ProviderError(operation, 404)
+                return number
+            if operation == 'create_phone_number_route':
+                return {'phone_number_id': 'new'}
+            return deepcopy(self.remote)
+
+        self.client.request.side_effect = request
+        agent.action_register_sip()
+        self.assertEqual(agent.el_virtual_number_uid, 'new')
+        self.settings._elevenlabs_owned('agent', 'agent_remote', add=True)
+        with self.assertRaises(ValidationError):
+            agent.delete_elevenlabs_agent()
+        self.assertNotIn('delete_agent_route', calls)
+        number['assigned_agent'] = None
+        agent.delete_elevenlabs_agent()
+        self.assertEqual(calls[-1], 'delete_agent_route')
+        self.assertFalse(agent.agent_uid)
