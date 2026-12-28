@@ -109,7 +109,9 @@ class Ticket(models.Model):
             debug(self, 'Ticket by number {}: skip search'.format(number))
             return self.env['helpdesk.ticket']
         e164 = format_number(self, number, country or self.env.company.country_id.code)
-        for candidate in dict.fromkeys(['+' + digits, digits, '+' + strip_number(e164)]):
+        # Without its leading zero a local number can look like a number of another
+        # country, so the reading in the company's country goes first.
+        for candidate in dict.fromkeys(['+' + strip_number(e164), '+' + digits, digits]):
             ticket = self._search_ticket_by_number(candidate)
             if ticket:
                 return ticket
