@@ -37,7 +37,8 @@ def _check_bearer(request: Request, token: str) -> bool:
     auth = request.headers.get("Authorization", "")
     if not auth.lower().startswith("bearer "):
         return False
-    return secrets.compare_digest(auth[7:].strip(), token)
+    return secrets.compare_digest(
+        auth[7:].strip().encode(), token.encode())
 
 
 def build_app(
@@ -101,7 +102,9 @@ def build_app(
             payload = await request.json()
         except Exception:
             payload = {}
-        scope = (payload or {}).get("scope", "all")
+        scope = payload.get("scope") if isinstance(payload, dict) else None
+        if scope not in ("config", "participants"):
+            scope = "all"
         reconciler.trigger(scope=scope)
         return {"status": "queued", "scope": scope}
 
@@ -111,18 +114,22 @@ def build_app(
             payload = await request.json()
         except Exception:
             return JSONResponse({"error": "bad_json"}, status_code=400)
-        dn = str((payload or {}).get("dn") or "").strip()
-        destination = str((payload or {}).get("destination") or "").strip()
-        if not dn or not destination:
+        if not isinstance(payload, dict):
             return JSONResponse({"error": "bad_request"}, status_code=400)
-        timeout = int((payload or {}).get("timeout") or 30)
-        device_id = str((payload or {}).get("device_id") or "")
+        dn = str(payload.get("dn") or "").strip()
+        destination = str(payload.get("destination") or "").strip()
+        try:
+            timeout = int(payload.get("timeout") or 30)
+        except (TypeError, ValueError):
+            timeout = 0
+        if not dn or not destination or timeout <= 0:
+            return JSONResponse({"error": "bad_request"}, status_code=400)
+        device_id = str(payload.get("device_id") or "")
         try:
             response = await tcx.makecall(
                 dn, destination, timeout=timeout, device_id=device_id)
         except Exception as exc:
-            logger.warning("Originate %s -> %s failed: %s",
-                           dn, destination, exc)
+            logger.warning("Originate from %s failed: %s", dn, exc)
             return JSONResponse({"error": str(exc)}, status_code=502)
         return {"response": response}
 

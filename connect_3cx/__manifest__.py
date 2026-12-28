@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect 3CX',
-    'version': '15.0.1.0.2',
+    'version': '15.0.1.0.3',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
@@ -17,6 +17,7 @@
         'views/user_views.xml',
         'views/settings.xml',
     ],
+    'post_load': 'post_load',
     'post_init_hook': 'post_init_hook',
     'images': ['static/description/banner.png'],
     'installable': True,
