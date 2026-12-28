@@ -33,6 +33,31 @@ class TestVonageExtensionDestination(VonageTestCommon):
         self.assertFalse(second.vonage_exten)
         self.assertEqual(line.name, '8397 <>')
 
+    def test_extensions_are_found_by_name(self):
+        Exten = self.env['connect.vonage.exten']
+        user = self._create_connect_user('vonage_searched')
+        exten = Exten.create({'number': '8377', 'model': 'connect.user', 'res_id': user.id})
+        empty = Exten.create({'number': '8378'})
+        for text in ('8377', user.name):
+            self.assertIn(exten, Exten.search([('name', 'ilike', text)]))
+            self.assertNotIn(exten, Exten.search([('name', 'not ilike', text)]))
+        self.assertIn(empty, Exten.search([('name', 'not ilike', user.name)]))
+        # An employee sees the colleague's name without access to their settings.
+        colleague = self._create_connect_user('vonage_searching')
+        seen = exten.with_user(colleague.user)
+        seen.invalidate_recordset()
+        self.assertEqual(seen.display_name, '8377 <{}>'.format(user.name))
+
+    def test_copied_call_flow_keeps_its_choices(self):
+        exten = self.env['connect.vonage.exten'].create({'number': '8379'})
+        flow = self.env['connect.vonage.callflow'].create({
+            'name': 'Menu', 'choices': [(0, 0, {
+                'choice_digits': '1', 'exten': exten.id, 'speech': 'sales'})]})
+        copied = flow.copy().choices
+        self.assertEqual(
+            (copied.choice_digits, copied.exten, copied.speech), ('1', exten, 'sales'))
+        self.assertEqual(len(flow.choices), 1)
+
     def test_imported_employee_extensions_all_keep_their_destination(self):
         employees = [self._create_connect_user(f'vonage_dst_import_{index}') for index in range(3)]
         result = self.env['connect.vonage.exten'].load(['number', 'dst'], [
