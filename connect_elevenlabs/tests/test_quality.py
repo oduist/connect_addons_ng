@@ -212,3 +212,13 @@ class TestPublication(TransactionCase):
         with self.assertRaises(ValidationError):
             self.agent.action_preview_release()
         self.assertFalse(self.actions)
+
+    def test_branch_inventory_lists_branches_before_one_is_selected(self):
+        self.agent.action_branches()
+        self.assertEqual([name for name, body in self.actions], ['get_branch_route'])
+        self.actions.clear()
+        # A linked agent that was never reloaded has no branch to describe.
+        self.agent.branch_id = False
+        self.agent.action_branches()
+        self.assertFalse(self.actions)
+        self.assertIn('"main"', self.agent.branch_inventory)
