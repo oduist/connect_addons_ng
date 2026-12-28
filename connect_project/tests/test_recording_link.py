@@ -30,7 +30,7 @@ class TestRecordingLink(ConnectProjectTestCommon):
         call = self._create_call(project=project.id)
         rec = self.env['connect.recording'].create({'call': call.id})
         self.assertEqual(rec.project, project)
-        task = self.Task.with_context(connect_call_id=call.id).create({'name': 'Callback'})
+        task = self.Task.with_context(connect_task_call_id=call.id).create({'name': 'Callback'})
         self.assertFalse(call.project)
         self.assertEqual(rec.task, task)
         self.assertFalse(rec.project)
