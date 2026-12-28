@@ -18,7 +18,7 @@ function field(record, call) {
         env: {services: {orm: {call}}},
         threecxAction: {doAction: (action) => { actions.push(action) }},
     }
-    return {actions, click: () => component._onClickCallButton({preventDefault() {}})}
+    return {actions, component, patched, click: () => component._onClickCallButton({preventDefault() {}})}
 }
 
 test("click-to-call dials the edited number of the record that owns the field", async () => {
@@ -51,4 +51,19 @@ test("a double click places one call", async () => {
     release(true)
     await again
     assert.equal(calls, 2)
+})
+
+test("an Asterisk web phone keeps its own call button", async () => {
+    let calls = 0, asterisk = 0
+    const record = {data: {phone: "101"}, askChanges: async () => {}}
+    const {component, click} = field(record, () => { calls++ })
+    // Odoo 16 binds the handler patched earlier to _super for each call.
+    component._super = () => { asterisk++ }
+    component.env.services.connect_asterisk_phone = {}
+    await click()
+    assert.deepEqual([asterisk, calls], [1, 0])
+    // The service has no value for users of another provider.
+    component.env.services.connect_asterisk_phone = null
+    await click()
+    assert.deepEqual([asterisk, calls], [1, 1])
 })
