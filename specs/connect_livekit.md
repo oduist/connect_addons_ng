@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect LiveKit
 - **Technical:** `connect_livekit`
-- **Version:** 20.0.1.0.7
+- **Version:** 20.0.1.0.8
 - **Depends:** `connect`
 - **Python deps:** `livekit-api`
 - **Application:** False
@@ -119,7 +119,7 @@ because `env.user` is a sudo recordset.
 `name`, `room_name` (`meet-<uuid8>`, unique, readonly), `sid`, `state`
 (draft/active/finished), `user` (organizer), `partner`,
 `guest_token` (urlsafe, unguessable public link), `public_url` (compute),
-`record`, `egress_sid`, `empty_timeout`, `max_participants`, `call` (M2o
+`record`, `egress_sid`, `empty_timeout` (also sent as `departure_timeout`), `max_participants`, `call` (M2o
 ledger link). Actions: `action_join`, `action_start_recording` /
 `action_stop_recording` (RoomComposite Egress, audio OGG by default,
 filepath `/out/{room_name}-{time}` so the uploader sees it),
@@ -184,7 +184,8 @@ wizard. The wizard refuses an archived agent and, when no contact is
 selected, links the call to the contact with the dialed number.
 
 Without a phone argument, tools use the live caller's number unless it is
-hidden. The CRM and Helpdesk tools require the respective Connect bridge lookup
+hidden. New leads have no salesperson, and a number other than the contact's
+main phone goes to the lead's `mobile`. The CRM and Helpdesk tools require the respective Connect bridge lookup
 methods. Realtime prompts use `generate_reply` and pipeline prompts use
 `say`. The worker starts audio Egress when `record_calls` is enabled,
 closes the room at the time limit, and reports elapsed session seconds
@@ -212,7 +213,8 @@ includes its ringing time. Browser legs retain the
 outbound number for redial. Terminal participant events are final for
 that SID, preventing duplicate chatter and late joins reopening a call.
 An outbound SIP leg that ends with a LiveKit failure reason is recorded as
-`no-answer`, `busy` or `failed`. A leg
+`no-answer`, `busy` or `failed`. A leg that ends while `dialing` or `ringing`
+is `canceled`, together with a browser leg that left first. A leg
 that ends without an answer has duration 0. An answered outbound leg includes
 its ringing time. SIP legs in `meet-` rooms are incoming.
 Recorder participants, and the agent in `ai-out-` rooms, get no channel.

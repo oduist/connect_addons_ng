@@ -300,3 +300,29 @@ class TestLivekitLedger(LivekitTestCommon):
         self._dispatch(dict(event, event='egress_updated'))
         rec = self.env['connect.recording'].search([('sid', '=', 'EG_1')])
         self.assertEqual(rec.status, 'complete')
+
+    def test_call_canceled_before_the_answer(self):
+        for number, browser_first in enumerate((True, False)):
+            room, sid = 'out-cancel{}'.format(number), 'SIP_cancel{}'.format(number)
+            call = self.env['connect.call'].create({
+                'caller': '+15550000001', 'called': '+15551239999',
+                'direction': 'outgoing', 'livekit_room_name': room})
+            self.env['connect.channel'].create({
+                'sid': sid, 'call': call.id, 'status': 'in-progress',
+                'technical_direction': 'outbound-api'})
+            browser = {
+                'room': {'name': room}, 'createdAt': '1700000030',
+                'participant': {
+                    'sid': 'PA_' + room, 'joinedAt': '1700000000',
+                    'identity': 'user-{}'.format(self.connect_user.id)}}
+            self._dispatch(dict(browser, event='participant_joined'))
+            leave = _participant_event('participant_left', room, sid)
+            leave['participant'].update(
+                disconnectReason='ROOM_DELETED', joinedAt='1700000000')
+            leave['participant']['attributes']['sip.callStatus'] = 'ringing'
+            leave['createdAt'] = '1700000030'
+            events = [dict(browser, event='participant_left'), leave]
+            for event in events if browser_first else reversed(events):
+                self._dispatch(event)
+            self.assertEqual((call.status, call.duration), ('canceled', 0))
+            self.assertEqual(set(call.channels.mapped('status')), {'canceled'})
