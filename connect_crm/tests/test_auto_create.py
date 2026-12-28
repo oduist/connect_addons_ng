@@ -183,6 +183,20 @@ class TestAutoCreateLead(ConnectCrmTestCommon):
         self.assertTrue(call._auto_create_lead())
         self.assertTrue(call.lead.name)
 
+    def test_withheld_caller_lead_has_no_phone(self):
+        self._set_autocreate_flags(auto_create_leads_for_in_calls=True)
+        call = self._create_call(caller='Restricted')
+        self.assertNotIn('default_phone', call.create_lead_button()['context'])
+        self.assertTrue(call._auto_create_lead())
+        self.assertEqual(call.lead.name, 'Restricted')
+        self.assertFalse(call.lead.phone)
+
+    def test_lead_goes_to_the_user_recorded_on_the_call(self):
+        self._set_autocreate_flags(auto_create_leads_for_in_calls=True)
+        call = self._create_call(caller='+380670000041', answered_user=self.admin_user.id)
+        call._auto_create_lead()
+        self.assertEqual(call.lead.user_id, self.admin_user)
+
     def test_outgoing_extension_creates_no_lead(self):
         self._set_autocreate_flags(auto_create_leads_for_out_calls=True)
         for called in ('600', '*97', False):

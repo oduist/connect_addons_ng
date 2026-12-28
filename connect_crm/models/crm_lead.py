@@ -8,6 +8,14 @@ from odoo.addons.connect.models.res_partner import strip_number, format_number
 
 logger = logging.getLogger(__name__)
 
+WITHHELD_CALLERS = ('s', 'anonymous', 'private', 'restricted', 'unavailable', 'withheld')
+
+
+def is_withheld_caller(number):
+    """Tell a provider's label for a hidden number from a real caller."""
+    label = number.strip().lower()
+    return 'unknown' in label or label in WITHHELD_CALLERS
+
 
 class Lead(models.Model):
     _inherit = 'crm.lead'
@@ -46,7 +54,7 @@ class Lead(models.Model):
         if self.env.context.get('connect_call_id'):
             call = self.env['connect.call'].browse(
                 self.env.context['connect_call_id'],
-            )
+            ).exists()
             if call.source:
                 for vals in vals_list:
                     vals.setdefault('source_id', call.source.id)
@@ -57,6 +65,11 @@ class Lead(models.Model):
 
     def _merge_get_fields(self):
         return super()._merge_get_fields() + ['mobile']
+
+    def _prepare_customer_values(self, *args, **kwargs):
+        values = super()._prepare_customer_values(*args, **kwargs)
+        values['mobile'] = self.mobile
+        return values
 
     def _merge_dependences(self, opportunities):
         super()._merge_dependences(opportunities)
@@ -127,8 +140,7 @@ class Lead(models.Model):
         original = number
         number = strip_number(number)
         # Withheld callers are different people, so they share no lead.
-        if (not number or 'unknown' in number or number.lower() == 'anonymous' or number == 's'
-                or len(number) <= MAX_EXTEN_LEN):
+        if not number or is_withheld_caller(number) or len(number) <= MAX_EXTEN_LEN:
             debug(self, '{} skip search'.format(number))
             return self.env['crm.lead']
         # A local number stripped of its zero can look like another country's
@@ -136,7 +148,8 @@ class Lead(models.Model):
         e164_number = format_number(
             self, original, country=country or self.env.company.country_id.code, format_type='e164',
         )
-        for candidate in dict.fromkeys([e164_number, '+' + number, number]):
+        # A lead keeps a number as typed when formatting is off or impossible.
+        for candidate in dict.fromkeys([e164_number, original, '+' + number, number]):
             lead = self._search_lead_by_number(candidate)
             if lead:
                 return lead

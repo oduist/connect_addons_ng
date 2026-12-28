@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect CRM
 - **Technical:** `connect_crm`
-- **Version:** 20.0.1.0.8
+- **Version:** 20.0.1.0.9
 - **Depends:** `connect`, `crm`, `utm`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -55,6 +55,7 @@ Links calls to CRM leads and UTM sources.
 | Field | Type | Notes |
 |-------|------|-------|
 | `lead` | Many2one → `crm.lead` | ondelete='set null', tracked |
+| `lead_unlinked` | Boolean | Read-only. Set by `write()` when the lead is cleared, reset when one is linked. Stops automatic matching and lead creation for this call |
 | `source` | Many2one → `utm.source` | ondelete='set null', tracked |
 | `ref` | Reference (selection_add) | Adds `crm.lead` as ref option |
 
@@ -66,9 +67,9 @@ Links calls to CRM leads and UTM sources.
 | `register_call()` | Override: after call fully ends, run `_auto_create_lead()` if configured |
 | `_auto_create_lead()` | Private: implements auto-creation logic based on call direction, status, and config; the unknown-callers rule fires only when the call has no matched `partner`. An outgoing call without a contact to four digits or fewer is skipped |
 | `_get_origin_lead()` | Lead a click-to-call started from, when the routing company allows it. It takes priority over the number match |
-| `_get_lead_phone_field()` | Stores the call number in `phone` without a contact, or in `mobile` when it differs from the contact's main phone, so Odoo does not overwrite that phone |
+| `_get_lead_phone_field()` | Stores the call number in `phone` without a contact, or in `mobile` when it differs from the contact's main phone, so Odoo does not overwrite that phone. Labels of withheld callers are not stored |
 | `_get_ref()` | Override: returns `crm.lead,<id>` if lead is set |
-| `create_lead_button()` | UI action: create/link a lead from the call form |
+| `create_lead_button()` | UI action: create/link a lead from the call form. An unlinked call always opens a new lead. Only a new lead receives the call ID and defaults |
 | `unlink_crm_lead()` | UI action: unlink the lead from this call |
 | `get_widget_fields()` | Override: adds `'lead'` to widget field list |
 | `_get_registration_targets()` | Adds the linked lead to the core registration targets, so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
@@ -113,7 +114,8 @@ first filled `mobile`.
 | `create_record_from_message()` | `@api.model`: create a lead from an inbound message if no existing lead matches the number |
 | `_get_phone_normalized()` | Compute: normalize phone/mobile using partner phone normalization |
 | `_get_connect_calls_count()` | Group visible calls by linked record for this user |
-| `get_lead_by_number()` | Search open leads by phone/mobile (E.164 in the company country, then +prefix, then stripped). Skips extensions, `unknown` and `anonymous` |
+| `get_lead_by_number()` | Search open leads by phone/mobile (E.164 in the company country, then as received, then +prefix, then stripped). Skips extensions and labels of withheld callers |
+| `_prepare_customer_values()` | Override: copy `mobile` to a contact created from the lead |
 | `_merge_dependences()` | Override: move calls to the surviving lead, except routed calls of another company |
 | `_search_lead_by_number()` | Private: search active leads in open (non-won) stages by `phone_normalized`/`mobile_normalized` |
 | `create()` | Override: set `source_id` from context `connect_call_id` if provided, and back-link the new lead onto that call |
