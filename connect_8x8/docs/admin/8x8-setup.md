@@ -91,6 +91,9 @@ dialled from the call widget.
 When several telephony modules are installed, select **8x8** as the user's
 *Click-to-call Provider* and *Messaging Provider*.
 
+A user's **Voice** applies to the greeting when it is an 8x8 speech profile.
+Otherwise callers hear the system voice.
+
 The core **Record Calls** flag asks 8x8 to record the calls of that user; it
 has no effect until recording is enabled on your 8x8 account (see below). The
 core voicemail settings are ignored by 8x8.
@@ -128,13 +131,15 @@ array of actions (`say`, `playFile`, `sayAndCapture`, `makeCall`, `hangup`;
 the webhook payload fields such as `source` and `destination` are available
 as variables), Python code building a `Callflow` object, or a
 `model.method` reference. A `say` without `voiceProfile` gets the system
-voice.
+voice. Only Connect administrators can read the Python code and the
+`model.method` reference. Saving a script checks its syntax without running it.
 
 ## Click-to-call
 
 Click-to-call posts a two-leg callflow to 8x8: 8x8 dials the user's 8x8 phone
 number with the user's caller ID, and once the user answers it dials the
-destination and bridges both legs. Internal calls to an extension ring the
+destination and bridges both legs. A national number uses the country of the
+contact, or of your company. Internal calls to an extension ring the
 phone number of the user behind it.
 
 ## Call recording
