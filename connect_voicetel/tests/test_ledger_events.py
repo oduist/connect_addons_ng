@@ -248,6 +248,22 @@ class TestLedgerEvents(VoiceTelTestCommon):
             with self.assertRaisesRegex(ValidationError, 'Caller ID is not verified'):
                 self.settings.originate_call(THEIRS, user=agent.user)
 
+    def test_click_to_call_cleans_a_formatted_number(self):
+        agent = self._softphone_user()
+        self.env['connect.voicetel.outgoing_callerid'].search([]).is_default = False
+        self.env['connect.voicetel.outgoing_callerid'].create({
+            'friendly_name': 'Default', 'number': OURS,
+            'callerid_type': 'number', 'is_default': True})
+        for index, (number, dialed) in enumerate((
+                ('+44 (0)20 7946 0958', '+442079460958'),
+                ('+39 (0)6 1234 5678', '+390612345678'),
+                ('+49 89/123 456', '+4989123456'))):
+            with self._client() as client:
+                create = client.return_value.calls.create
+                create.return_value.sid = 'CAformat%s' % index
+                self.settings.originate_call(number, user=agent.user)
+            self.assertIn('>%s</Number>' % dialed, create.call_args.args[0].twiml)
+
     def test_click_to_call_keeps_the_dialed_extension(self):
         agent = self._softphone_user()
         app = self.env['connect.voicetel.voiceml'].with_context(no_voicetel_create=True)
