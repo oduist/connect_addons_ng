@@ -59,6 +59,14 @@ class Call(models.Model):
             # Keep the logged call when its routing fails.
             with self.env.cr.savepoint():
                 return self.env['connect.8x8.number'].route_call(payload)
+        # The controller still needs the database to answer with the spoken
+        # error when a step fails.
+        with self.env.cr.savepoint():
+            return self._eightx8_continue_call(payload)
+
+    @api.model
+    def _eightx8_continue_call(self, payload):
+        """Next callflow for the step named in ``clientActionId``."""
         action_id = payload.get('clientActionId') or ''
         parts = action_id.split(':')
         kind = parts[0] if parts else ''
@@ -149,12 +157,18 @@ class Call(models.Model):
         Channel = self.env['connect.channel']
         first_sid = legs[0].get('callId') if legs else None
         call = self.browse()
+        # Without earlier status events the first leg ends before the others
+        # are logged. Register the call once, when every leg is known.
+        ended = Channel.browse()
         for leg in legs:
             channel = Channel.on_eightx8_session_leg(session_id, leg, first_sid)
             if not channel:
                 continue
+            if not channel.env.context.get('connect_late_event'):
+                ended = ended or channel
             self.process_call_event(
-                channel, error_data if channel.sid == first_sid else None)
+                channel.with_context(connect_late_event=True),
+                error_data if channel.sid == first_sid else None)
             call = channel.call or call
         # The session is over. Close the legs the summary does not describe,
         # such as a click-to-call that failed before 8x8 dialled anyone.
@@ -170,8 +184,12 @@ class Call(models.Model):
                           else 'no-answer')
             channel = Channel.process_channel_event(
                 {'sid': channel.sid, 'status': status})
-            self.process_call_event(channel, error_data)
+            ended = ended or channel
+            self.process_call_event(
+                channel.with_context(connect_late_event=True), error_data)
             call = call or channel.call
+        if ended:
+            self.process_call_event(ended)
         if not call:
             call = self.search(
                 [('eightx8_session_id', '=', session_id)], limit=1)

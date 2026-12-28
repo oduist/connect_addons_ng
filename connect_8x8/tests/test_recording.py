@@ -129,5 +129,39 @@ class TestEightX8Recording(EightX8TestCommon):
         response.iter_content.side_effect = requests.ConnectionError('lost')
         with patch('odoo.addons.connect_8x8.models.recording.requests.get',
                    return_value=response):
-            self.assertIsNone(self.env['connect.recording']._eightx8_download(
-                'https://bucket.example.test/rec.mp3'))
+            self.assertIs(self.env['connect.recording']._eightx8_download(
+                'https://bucket.example.test/rec.mp3'), False)
+
+    def test_interrupted_download_is_retried(self):
+        call = self._recorded_call()
+        item = {
+            'recordingId': 'rec-7', 'status': 'UPLOAD_COMPLETED',
+            'externalFileUrl': 'https://bucket.example.test/rec-7.mp3'}
+        Recording_ = self.env['connect.recording'].sudo()
+        self._fetch(call, [item], audio=False)
+        self.assertTrue(call.eightx8_recording_pending)
+        self.assertFalse(Recording_.search([('sid', '=', 'rec-7')]))
+        self._fetch(call, [item])
+        self.assertTrue(Recording_.search([('sid', '=', 'rec-7')]).recording_attachment)
+        self.assertFalse(call.eightx8_recording_pending)
+
+    def test_last_attempt_keeps_the_link(self):
+        call = self._recorded_call()
+        call.eightx8_recording_attempts = 10
+        self._fetch(call, [{
+            'recordingId': 'rec-8', 'status': 'UPLOAD_COMPLETED',
+            'externalFileUrl': 'https://bucket.example.test/rec-8.mp3'}], audio=False)
+        self.assertTrue(self.env['connect.recording'].sudo().search(
+            [('sid', '=', 'rec-8')]).media_url)
+        self.assertFalse(call.eightx8_recording_pending)
+
+    def test_upload_webhook_restarts_the_attempts(self):
+        call = self._recorded_call()
+        call.write({
+            'eightx8_recording_pending': False, 'eightx8_recording_attempts': 10})
+        with patch.object(Settings, 'eightx8_voice_request', autospec=True,
+                          return_value={'recordings': []}):
+            self._as_webhook('connect.recording').on_eightx8_recording_status(
+                {'sessionId': 'session-rec'})
+        self.assertTrue(call.eightx8_recording_pending)
+        self.assertEqual(call.eightx8_recording_attempts, 0)

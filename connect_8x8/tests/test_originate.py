@@ -196,6 +196,9 @@ class TestEightX8Originate(EightX8TestCommon):
             'name': 'British', 'country_id': self.env.ref('base.uk').id})
         self.assertEqual(
             Settings._eightx8_dial_number('02079460000', partner), '+442079460000')
+        for number in ('+44 (0)20 7946 0000', '+442079460000 ext. 12', '00442079460000'):
+            self.assertEqual(
+                Settings._eightx8_dial_number(number, partner), '+442079460000')
         with patch.object(type(partner), '_get_country', autospec=True, return_value=None):
             with self.assertRaises(ValidationError):
                 Settings._eightx8_dial_number('02079460000', partner)

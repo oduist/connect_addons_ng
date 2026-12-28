@@ -234,6 +234,10 @@ class Exten(models.Model):
             if not rec.dst:
                 rec.dialplan = ''
                 continue
+            if rec.dst._name == 'connect.8x8.script' and rec.dst.code_type != 'json':
+                # Opening the form must not run code that can write records.
+                rec.dialplan = 'This script runs only during a call.'
+                continue
             try:
                 result = rec._render_dst({})
                 rec.dialplan = str(result) if result else ''
