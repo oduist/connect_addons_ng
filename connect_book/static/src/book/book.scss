@@ -10,6 +10,12 @@
         background-color: #f8f9fa;
     }
 
+    // Odoo fields have no background and take the text color of its theme.
+    .form-control, .form-select {
+        color: #212529;
+        background-color: #fff;
+    }
+
     .o_connect_brand_reader {
         flex:none; padding:14px 0; border-top:1px solid #dee2e6;
         font-size:17px; color:#201d2d;
@@ -99,6 +105,7 @@
 
         mark {
             padding: 0;
+            color: #212529;
             background: #ffe69c;
         }
     }
@@ -169,6 +176,10 @@
         }
 
         table {
+            // A wide table scrolls. Its columns must not shrink to single letters.
+            display: block;
+            overflow-x: auto;
+            overflow-wrap: break-word;
             border-collapse: collapse;
             margin: 1rem 0;
         }
@@ -305,11 +316,6 @@
         .o_connect_book_content {
             padding: 1rem;
             overflow-wrap: anywhere;
-        }
-
-        .o_connect_book_doc table {
-            display: block;
-            overflow-x: auto;
         }
     }
 }
