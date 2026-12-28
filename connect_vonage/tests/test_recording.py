@@ -95,6 +95,20 @@ class TestVonageRecording(VonageTestCommon):
         self.assertEqual(
             rec.recording_attachment.content, b'audio-bytes')
 
+    def test_attempt_is_committed_before_the_download(self):
+        self.env['connect.recording'].vonage_on_recording_event(
+            recording_event(recording_uuid='rec-uuid-3'))
+        steps = []
+        with self.mock_vonage_client() as client, \
+                patch('odoo.addons.connect_vonage.models.recording.config',
+                      {'test_enable': False}), \
+                patch.object(self.env.cr, 'commit',
+                             side_effect=lambda: steps.append('commit')):
+            client.voice.download_recording.side_effect = \
+                lambda url, path: steps.append('download')
+            self.env['connect.recording']._cron_download_vonage_recordings()
+        self.assertEqual(steps[:2], ['commit', 'download'])
+
     def test_voicemail_recording_source(self):
         self.env['connect.recording'].vonage_on_vm_recording_event(
             recording_event(recording_uuid='rec-vm-1'))

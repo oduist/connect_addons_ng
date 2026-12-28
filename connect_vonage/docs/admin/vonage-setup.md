@@ -58,10 +58,10 @@ Select **Oduist** in the idle phone header to open the product card.
 If **Documentation** is available, select it to hide the phone and
 open the Connect guides.
 
-Each Connect user needs an alphanumeric **Username**. The web phone
+Each Connect user needs an alphanumeric **Vonage Username**. The web phone
 (systray icon) logs into the Vonage Client SDK with a JWT minted by
-Odoo; enable/disable it per user with **Web Phone Enabled** on the
-user's Vonage tab. Calls to the user ring the browser via the
+Odoo; enable/disable it per user with **Enabled** under **Web Phone** on
+the user's Vonage tab. Calls to the user ring the browser via the
 application (`app`) endpoint for 1 to 120 seconds. With automatic
 synchronization on, adding a username to an existing user also creates the
 Vonage user.
