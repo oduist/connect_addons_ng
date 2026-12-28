@@ -51,12 +51,12 @@
     1. Identify which ticket needs updating
     2. Clarify what changes are needed:
        - Subject modification
-       - Additional description/details
+       - Corrected description (it replaces the current one)
        - Priority change
        - Stage change (e.g., "In Progress", "Resolved")
     3. Confirm the changes before updating
     4. Use helpdesk_update_ticket to apply changes
-    5. Optionally use helpdesk_ticket_activity to add a note about the change
+    5. Use helpdesk_ticket_activity to add new details or a note about the change
     6. Confirm the update was successful
 
     WORKFLOW FOR ADDING NOTES:

@@ -95,7 +95,8 @@ class User(models.Model):
         flow = Callflow('user:{}:dial'.format(self.id))
         if self.greeting_message and not params.get('skip_greeting'):
             flow.say(self.greeting_message, voice=self._eightx8_say_voice())
-        if not (self.eightx8_phone_enabled and self.eightx8_phone_number):
+        # A number or an extension can still point at an archived user.
+        if not (self.active and self.eightx8_phone_enabled and self.eightx8_phone_number):
             flow.say('The person you are calling is not available. Goodbye!',
                      voice=self._eightx8_say_voice())
             flow.hangup()

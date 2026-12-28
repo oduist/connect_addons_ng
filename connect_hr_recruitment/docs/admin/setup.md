@@ -6,6 +6,9 @@ Assign read and, where appropriate, create access in Odoo Recruitment.
 No permissions or telephone numbers are added by installation.
 
 The phone selects records linked to the exact contact, in the selected
-companies or shared across companies. Odoo links an application to a contact
-by email. Check that email and the operator's own record rules if an expected item
-is missing. Archived applications, including refused ones, are not listed.
+companies or shared across companies. Archived applications, including refused ones,
+are not listed.
+
+If an expected item is missing, check the operator's own record rules and the contact
+linked to the application. Odoo links a contact by email only while the application has
+none. Changing the email later keeps the link and updates the linked contact's email.
