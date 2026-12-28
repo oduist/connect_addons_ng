@@ -26,6 +26,12 @@ class TestLivekitMeetController(HttpCase):
             '/livekit/meet/{}'.format(self.room.sudo().guest_token))
         self.assertEqual(resp.status_code, 200)
         self.assertIn('lk-meet', resp.text)
+        version = self.env['ir.module.module'].search(
+            [('name', '=', 'connect_livekit')]).latest_version
+        self.assertTrue(version)
+        for name in ('src/meet/meet.js', 'src/meet/meet.css',
+                     'lib/livekit-client.umd.min.js'):
+            self.assertIn('{}?v={}'.format(name, version), resp.text)
 
     def test_meet_join_returns_token(self):
         with patch.object(
