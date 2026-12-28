@@ -35,8 +35,8 @@ class HrCall(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         if not self._can_set_employee():
-            vals_list = [{name: value for name, value in vals.items() if name not in LINK_FIELDS}
-                         for vals in vals_list]
+            # Set the values: a missing one would be taken from default_employee in the context.
+            vals_list = [dict(vals, **dict.fromkeys(LINK_FIELDS, False)) for vals in vals_list]
         return super().create(vals_list)
 
     def write(self, vals):
@@ -45,6 +45,13 @@ class HrCall(models.Model):
         if 'employee' in vals:
             vals = dict(vals, employee_unlinked=not vals['employee'])
         return super().write(vals)
+
+    def _mail_track(self, tracked_fields, initial_values):
+        # Odoo names the old employee with the rights of the user who removed it.
+        # An administrator may unlink an employee of a company they cannot access.
+        if initial_values.get('employee'):
+            initial_values = dict(initial_values, employee=initial_values['employee'].sudo())
+        return super()._mail_track(tracked_fields, initial_values)
 
     def _match_call_records(self):
         super()._match_call_records()
