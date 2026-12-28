@@ -17,6 +17,37 @@ class TestBirdOriginate(BirdTestCommon):
             'bird_caller', originate_provider='bird',
             bird_phone_number='+15550100')
 
+    def _destination(self, payload):
+        sequence = payload['sequence']
+        nodes = {node['id']: node for node in sequence['definition']['nodes']}
+        entry = nodes[sequence['entry_node_id']]
+        dial = nodes[entry['connections']['event']['node_id']]
+        return dial['input']['pstn']['dest']
+
+    def test_originate_links_destination_leg(self):
+        mock = BirdApiMock(default={'id': 'vcs_1', 'initial_leg_id': 'vcl_1'})
+        with patch_bird_request(mock):
+            self.env['connect.settings'].originate_call(
+                '+31612345678', user=self.connect_user.user)
+        Call = self.env['connect.call']
+        agent = {'call_id': 'vcl_1', 'session_id': 'vcs_1', 'direction': 'outbound',
+                 'from': '+15550200', 'to': '+15550100'}
+        customer = dict(agent, call_id='vcl_2', to='+31612345678')
+        Call._on_bird_call_event(agent, 'voice_call.answered')
+        Call._on_bird_call_event(customer, 'voice_call.initiated')
+        Call._on_bird_call_event(customer, 'voice_call.answered')
+        for leg in (customer, agent):
+            Call._on_bird_call_event(
+                dict(leg, status='answered', duration_ms=65000, billable_ms=60000),
+                'voice_call.ended')
+        call = Call.search([('bird_call_id', '=', 'vcs_1')])
+        self.assertEqual(len(call), 1)
+        self.assertEqual(set(call.channels.mapped('sid')), {'vcl_1', 'vcl_2'})
+        self.assertEqual(call.status, 'completed')
+        self.assertEqual(call.called, '+31612345678')
+        self.assertEqual(call.duration, 60)
+        self.assertTrue(call.bird_recording_pending)
+
     def test_originate_payload_and_ledger(self):
         mock = BirdApiMock(
             default={'id': 'call-orig-1', 'status': 'accepted'})
@@ -28,11 +59,11 @@ class TestBirdOriginate(BirdTestCommon):
         payload = calls[0]['payload']
         self.assertEqual(payload['to'], '+15550100')
         self.assertEqual(payload['from'], '+15550200')
-        self.assertEqual(payload['connect_to'], '+31612345678')
-        self.assertEqual(payload['record'],
-                         self.connect_user.record_calls)
-        self.assertTrue(
-            payload['notification_url'].endswith('/bird/webhook'))
+        self.assertEqual(payload['ringing_timeout_seconds'], 30)
+        self.assertEqual(self._destination(payload), '+31612345678')
+        # Bird refuses fields outside its schema.
+        self.assertEqual(set(payload), {
+            'to', 'from', 'ringing_timeout_seconds', 'sequence'})
         channel = self.env['connect.channel'].search(
             [('sid', '=', 'call-orig-1')])
         self.assertEqual(len(channel), 1)
@@ -75,3 +106,31 @@ class TestBirdOriginate(BirdTestCommon):
         self.assertEqual(channel.status, 'in-progress')
         self.assertEqual(channel.called, '+31612345678')
         self.assertEqual(channel.to, '+15550100')
+
+    def test_originate_national_number(self):
+        partner = self.env['res.partner'].create({
+            'name': 'Bird NL', 'country_id': self.env.ref('base.nl').id})
+        mock = BirdApiMock(default={'id': 'call-national'})
+        with patch_bird_request(mock):
+            self.env['connect.settings'].originate_call(
+                '06 1234.5678', res_model='res.partner', res_id=partner.id,
+                user=self.connect_user.user)
+        payload = mock.calls_to('POST', '/voice/calls')[0]['payload']
+        self.assertEqual(self._destination(payload), '+31612345678')
+
+    def test_originate_rejects_empty_number_and_missing_id(self):
+        user = self.connect_user.user
+        mock = BirdApiMock(default={})
+        with patch_bird_request(mock):
+            for number in (False, '', '+'):
+                with self.assertRaises(ValidationError):
+                    self.env['connect.settings'].originate_call(number, user=user)
+            self.assertFalse(mock.calls)
+            with self.assertRaises(ValidationError):
+                self.env['connect.settings'].originate_call('+31612345678', user=user)
+
+    def test_agent_phone_matches_with_formatting(self):
+        self.connect_user.bird_phone_number = '+1 555-0100'
+        self.assertEqual(
+            self.env['connect.user'].get_user_by_bird_number('15550100'),
+            self.connect_user)

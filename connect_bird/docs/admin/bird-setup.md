@@ -32,7 +32,8 @@ Install `connect_bird` like any Odoo addon.
 In Bird, open **User Settings → Security → Access Keys → Add new access
 key** (bottom-left menu; Application Developer role) and create an access
 key (`bk_...`) with scopes for **sms**, **whatsapp**, **voice**,
-**numbers** and **webhooks**. A key without these scopes authenticates
+**numbers** and **webhooks**, plus read access to **sms_management** and
+**whatsapp_management** for the templates and WhatsApp numbers. A key without these scopes authenticates
 but receives `403` on the respective endpoints. The full key is shown
 only once, at creation.
 
@@ -55,6 +56,14 @@ stored value from Odoo. Rotate or revoke the key in Bird separately.
 
 Mark a number as *Default* if you have several.
 
+WhatsApp senders come from the WhatsApp numbers connected in Bird. A number
+that disappeared from Bird is removed from Odoo. If a *Message
+Configuration* still uses it, Odoo keeps it with the status `removed` and
+no longer offers it as a sender.
+
+After upgrading the module, click **SYNC BIRD ACCOUNT** once: earlier
+versions stored templates without their text and variables.
+
 ## 4. Set up webhooks
 
 Click **SETUP WEBHOOKS**. Odoo registers one webhook endpoint pointing to
@@ -66,13 +75,14 @@ If the access key lacks the webhooks scope (403), register the endpoint
 manually in the Bird dashboard with the same URL and paste the `whsec_`
 secret into the *Webhook Signing Key* field on the *Development* tab.
 
-!!! warning "Platform limitation"
-    As of mid-2026 the Bird platform delivers webhook events for the
-    **email product only** — `sms.*`/`whatsapp.*`/`voice.*` events cannot
-    be subscribed yet. Until they become available, outgoing message
-    delivery statuses are **polled** by the scheduled action
-    "Connect Bird: Poll Message Status" (every 5 minutes), and inbound
-    messages cannot be received.
+After upgrading the module, click **SETUP WEBHOOKS** again. Earlier versions
+subscribed only to SMS delivery events. Odoo adds the missing ones to the
+existing endpoint, so that inbound messages, WhatsApp statuses and calls
+arrive.
+
+Delivery statuses are also checked by the scheduled action "Connect Bird:
+Poll Message Status" (every 5 minutes), which covers events that did not
+arrive.
 
 Requirements:
 
@@ -106,8 +116,10 @@ phone numbers match.
 
 ## Recordings
 
-When *Record Calls* is enabled on the Connect user, click-to-call calls
-are recorded by Bird. A scheduled action ("Connect Bird: Fetch Call
+Odoo imports the recordings that Bird makes, for example in a voice
+sequence with a recording step. Bird offers no recording option for calls
+placed with click-to-call, so *Record Calls* on the Connect user has no
+effect with Bird. A scheduled action ("Connect Bird: Fetch Call
 Recordings", every 2 minutes) downloads finished recordings into the
 Connect ledger — download links are short-lived, so the audio is stored
 as an Odoo attachment. If only some recordings are ready, Odoo retries
@@ -119,12 +131,16 @@ other provider (OpenAI key in core Connect settings).
 
 - **401 in Bird webhook delivery logs** — signing secret mismatch: rotate
   the secret in Bird and update the *Webhook Signing Key* field (or
-  delete the endpoint in Bird and re-run **SETUP WEBHOOKS**).
+  delete the endpoint both in Bird and under *Webhook Endpoints* and re-run
+  **SETUP WEBHOOKS**).
 - **403 from the Bird API** — the access key lacks the scope for that
   product (sms/whatsapp/voice/numbers/webhooks): recreate the key with
   the full scope list.
 - **WhatsApp message fails immediately** — check the sender's WhatsApp
   capability and sync the approved template and language again.
+- **Click-to-call asks for a country code** — the number is national and
+  neither the contact nor your company has a country. Set one, or enter the
+  number with its country code.
 - **Click-to-call error about the agent phone** — set *Bird Agent Phone*
   on the Connect user.
 - Enable *Debug Mode* in core Connect settings to log every Bird API

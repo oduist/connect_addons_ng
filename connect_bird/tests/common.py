@@ -17,8 +17,9 @@ class FakeResponse:
     """Minimal httpx.Response stand-in."""
 
     def __init__(self, status_code=200, json_data=None, content=b'{}',
-                 text=''):
+                 text='', headers=None):
         self.status_code = status_code
+        self.headers = headers or {}
         self._json = json_data if json_data is not None else {}
         self.content = content
         self.text = text or (content.decode('utf-8', 'ignore')
