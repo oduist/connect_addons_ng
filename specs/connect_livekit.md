@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect LiveKit
 - **Technical:** `connect_livekit`
-- **Version:** 19.0.1.0.6
+- **Version:** 19.0.1.0.7
 - **Depends:** `connect`
 - **Python deps:** `livekit-api`
 - **Application:** False
@@ -205,7 +205,10 @@ core `transcription_pending`), AI transcripts
 (`_livekit_apply_agent_transcript`, `source='livekit-ai'`,
 `skip_transcription=True`).
 Inbound SIP callers ring the destination until its browser joins as the
-answering leg. An abandoned ring is `no-answer`. Browser legs retain the
+answering leg. A caller of an agent or a meeting room rings until another
+participant joins; two phone callers in one meeting answer each other. An
+abandoned ring is `no-answer` with duration 0. An answered inbound leg
+includes its ringing time. Browser legs retain the
 outbound number for redial. Terminal participant events are final for
 that SID, preventing duplicate chatter and late joins reopening a call.
 An outbound SIP leg that ends with a LiveKit failure reason is recorded as
