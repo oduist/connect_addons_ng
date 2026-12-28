@@ -1,7 +1,7 @@
 import json
 
 from odoo.addons.connect import compat
-from odoo.tests import HttpCase, tagged
+from odoo.tests import HttpCase, new_test_user, tagged
 
 
 @tagged('post_install', '-at_install')
@@ -70,6 +70,17 @@ class TestHelpdeskTools(HttpCase):
         self.assertEqual(ticket.partner_phone, '+41215121140')
         self.assertFalse(ticket.partner_id)
         self.assertEqual(self._post('search_tickets', partner_id=self.partner.id).json()['tickets'], [])
+
+    def test_employee_contact_stays_valid_after_adding_the_customer(self):
+        employee = new_test_user(self.env, login='el_helpdesk_dialer', groups='base.group_user')
+        own = self.env['helpdesk.ticket'].create({'name': 'Employee request', 'partner_id': employee.partner_id.id})
+        self.call.write({'direction': 'outgoing', 'called': '+41215121140', 'caller_user': employee.id})
+        created = self._post('create_ticket', subject='Customer request', partner_id=employee.partner_id.id).json()
+        self.assertEqual(self.env['helpdesk.ticket'].browse(created['ticket_id']).partner_id, self.partner)
+        listed = self._post('search_tickets', partner_id=employee.partner_id.id).json()['tickets']
+        self.assertEqual([ticket['ticket_id'] for ticket in listed], [created['ticket_id']])
+        self.assertEqual(self._post('fetch_ticket', ticket_id=own.id).json(), {'error': 'Ticket not found'})
+        self.assertEqual(self._post('search_tickets', partner_id=self.other.partner_id.id).status_code, 404)
 
     def test_text_is_plain(self):
         text = 'Pressure < 2 bar\nand <b>falling</b>'
