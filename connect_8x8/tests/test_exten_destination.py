@@ -49,3 +49,29 @@ class TestEightX8ExtensionDestination(EightX8TestCommon):
         Exten.create({'number': '0900'})
         self.assertEqual(first.copy().number, '0901')
         self.assertFalse(first.dialplan)
+
+    def test_extensions_and_caller_ids_are_found_by_name(self):
+        exten = self.env['connect.8x8.exten'].create({'number': '0877'})
+        self.assertEqual(
+            self.env['connect.8x8.exten'].search([('name', 'ilike', '0877')]), exten)
+        self.assertEqual(
+            [row[0] for row in self.env['connect.8x8.exten'].name_search('0877')], exten.ids)
+        user = self._create_connect_user('eightx8_searched')
+        exten.dst = user
+        Exten = self.env['connect.8x8.exten']
+        self.assertEqual(Exten.search([('name', 'ilike', user.name)]), exten)
+        self.assertNotIn(exten, Exten.search([('name', 'not ilike', user.name)]))
+        self.assertNotIn(exten, Exten.search([('name', 'not ilike', '0877')]))
+        colleague = self._create_connect_user('eightx8_searching')
+        seen = exten.with_user(colleague.user)
+        seen.invalidate_recordset()
+        self.assertEqual(seen.display_name, '0877 <{}>'.format(user.name))
+        self.assertEqual(
+            Exten.with_user(colleague.user).search([('name', 'ilike', user.name)]), exten)
+        empty = Exten.create({'number': '0878'})
+        self.assertIn(empty, Exten.search([('name', 'not ilike', user.name)]))
+        CallerID = self.env['connect.8x8.outgoing_callerid']
+        callerid = CallerID.create({
+            'number': '+15550000877', 'friendly_name': 'Search Office'})
+        for text in ('0000877', 'Search Off'):
+            self.assertEqual(CallerID.search([('name', 'ilike', text)]), callerid)

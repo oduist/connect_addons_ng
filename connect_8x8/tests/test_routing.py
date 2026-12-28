@@ -161,6 +161,27 @@ class TestEightX8Routing(EightX8TestCommon):
         flow = Call.eightx8_on_call_action(event)
         self.assertEqual(self._actions(flow), ['hangup'])
 
+    def test_ring_sequence_moves_on_after_an_event_of_the_bridged_leg(self):
+        Call = self._as_webhook('connect.call')
+        caller = self._vca_event()['payload']
+        bridged = {
+            'callId': 'call-2', 'sessionId': 'session-1', 'callDirection': 'OUTBOUND',
+            'source': '+15550001234', 'destination': '+15550100001'}
+        Call.on_eightx8_call_status(caller)
+        Call.on_eightx8_call_status(dict(caller, callStatus='CALL_CONNECTED'))
+        Call.on_eightx8_call_status(dict(bridged, callStatus='CALL_DISCONNECTED'))
+        event = dict(
+            bridged, callStatus='ACTION_COMPLETED',
+            clientActionId='callflow:{}:ring:0'.format(self.callflow.id))
+        flow = Call.eightx8_on_call_action(event)
+        self.assertEqual(self._actions(flow), ['makeCall'])
+        self.assertEqual(flow.actions[0]['params']['destination'], '+15550100002')
+        # Our number, not the phone of the first user.
+        self.assertEqual(flow.actions[0]['params']['source'], '+15550001234')
+        flow = Call.eightx8_on_call_action(dict(
+            event, clientActionId='user:{}:dial'.format(self.sales.id)))
+        self.assertEqual(self._actions(flow), ['say', 'hangup'])
+
     def test_user_dial_action_reports_an_unanswered_call(self):
         Call = self._as_webhook('connect.call')
         Call.on_eightx8_call_status(self._vca_event()['payload'])

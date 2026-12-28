@@ -101,16 +101,14 @@ class Channel(models.Model):
         return placeholder
 
     @api.model
-    def _eightx8_bridged_leg_answered(self, session_id, exclude_sid=None):
-        """True when a leg of the session other than ``exclude_sid`` was
-        answered. The VCA request after a makeCall does not say whether the
-        dialled party picked up, so the ledger is consulted instead."""
-        for channel in self._eightx8_session_channels(session_id):
-            if channel.sid == exclude_sid:
-                continue
-            if channel.status in ANSWERED_STATUSES:
-                return True
-        return False
+    def _eightx8_bridged_leg_answered(self, session_id):
+        """True when a leg bridged to the first one was answered. The VCA
+        request after a makeCall does not say whether the dialled party
+        picked up, so the ledger is consulted instead. Its ``callId`` names
+        the leg that triggered it, which can be either one."""
+        bridged = (self._eightx8_session_channels(session_id)
+                   - self._eightx8_session_root(session_id))
+        return any(leg.status in ANSWERED_STATUSES for leg in bridged)
 
     def _eightx8_set_bridged_partner(self):
         """The leg to a user's phone shows our own number as the caller, which
