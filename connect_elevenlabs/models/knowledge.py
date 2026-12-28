@@ -162,12 +162,18 @@ class ElevenlabsKnowledge(models.Model):
 
     def action_crawl(self):
         client = self._client()
-        # On a linked document only an unconfirmed crawl leaves an error message.
-        if self.crawl_id or self.state == 'unknown' or (self.knowledge_id and self.error_message):
+        if self.crawl_id or self.state == 'unknown':
             raise ValidationError('Check the existing crawl first.')
+        url = self._public_url()
+        for job in client.pages('list_crawl_jobs_route', 'crawl_jobs', query={'page_size': 100}):
+            # An earlier request without an answer may have started this crawl.
+            if (job['seed_url'].rstrip('/') == url.rstrip('/')
+                    and job.get('status', 'queued') in ('queued', 'processing')):
+                self.write({'crawl_id': job['id'], 'crawl_info': display(job)})
+                return notice('ElevenLabs is already crawling this site. No second crawl was started.', 'warning')
         try:
             result = client.request('create_crawl_job_route', body={
-                'url': self._public_url(), 'max_depth': self.crawl_depth, 'max_pages': self.crawl_pages,
+                'url': url, 'max_depth': self.crawl_depth, 'max_pages': self.crawl_pages,
                 'parent_folder_id': self._folder(), **self._sync_options(),
             })
         except ProviderError as error:
@@ -176,7 +182,7 @@ class ElevenlabsKnowledge(models.Model):
             # Agents can still use a document that is already linked.
             self.write({'state': self.state if self.knowledge_id else 'unknown', 'error_message': str(error)})
             return notice(str(error), 'warning')
-        self.write({'crawl_id': result['id'], 'crawl_info': display(result)})
+        self.write({'crawl_id': result['id'], 'crawl_info': display(result), 'error_message': False})
         self.env['connect.settings']._elevenlabs_owned('crawl', self.crawl_id, add=True)
         return notice('Crawl submitted.')
 

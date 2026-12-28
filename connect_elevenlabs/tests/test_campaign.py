@@ -123,7 +123,8 @@ class TestOutbound(TransactionCase):
         self.assertEqual((batch.mode, batch.state), ('batch', 'done'))
 
     def test_suppress_archived_recipient_without_contact_rights(self):
-        manager = new_test_user(self.env, login='el_suppress_admin', groups='connect.group_admin')
+        manager = new_test_user(self.env, login='el_suppress_admin',
+                                groups='base.group_user,connect.group_admin')
         self.campaign.write({'state': 'active', 'remote_uid': 'c2'})
         self.env['connect.settings'].sudo()._elevenlabs_owned('campaign', 'c2', add=True)
         self.partner.active = False
