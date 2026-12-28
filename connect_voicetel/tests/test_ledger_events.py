@@ -141,6 +141,21 @@ class TestLedgerEvents(VoiceTelTestCommon):
         self.assertFalse(users._voicetel_request_user(
             {'Caller': '7189', 'Direction': 'outbound-api'}))
 
+    def test_ring_group_recording_belongs_to_the_colleague_who_answered(self):
+        root = self._channel('CAgroup', caller_user=False, caller_pbx_user=False)
+        silent = new_test_user(self.env, login='vtsilent')
+        for sid, user, status in (
+                ('CAanswered', self.user, 'completed'), ('CAsilent', silent, 'no-answer')):
+            self._channel(sid, call=root.call.id, parent_channel=root.id, status=status,
+                          called_user=user.id, caller_user=False, caller_pbx_user=False)
+        recordings = self.env['connect.recording']
+        with patch.object(type(recordings), 'voicetel_download', autospec=True):
+            recordings.on_voicetel_recording_status({
+                'CallSid': root.sid, 'RecordingSid': 'REgroup', 'RecordingDuration': '5',
+                'RecordingStatus': 'completed', 'RecordingUrl': 'https://x.test/REgroup'})
+        self.assertEqual(
+            recordings.search([('sid', '=', 'REgroup')]).called_user, self.user)
+
     def test_call_flow_presents_the_caller_id_of_a_device(self):
         agent = self._softphone_user()
         self.env['connect.voicetel.outgoing_callerid'].search([]).is_default = False
