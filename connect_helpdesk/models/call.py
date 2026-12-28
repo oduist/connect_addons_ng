@@ -218,7 +218,8 @@ class HelpdeskCall(models.Model):
         if not self.ticket:
             # Only a new ticket links back. On an existing ticket the call ID would
             # make a contact created from the form the caller of an unmatched call.
-            context.update(connect_call_id=self.id, default_partner_id=self.partner.id)
+            context.update(connect_call_id=self.id, connect_ticket_call_id=self.id,
+                           default_partner_id=self.partner.id)
             if tickets._connect_phone_digits(number):
                 context['default_partner_phone'] = number
             if company:
