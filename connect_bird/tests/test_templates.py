@@ -128,3 +128,56 @@ class TestBirdTemplates(BirdTestCommon):
         self.assertTrue(self.env['connect.bird.message_template'].search(
             [('sid', '=', 'smt_6w8134jzjbadbteeca4p9e0dtm')]))
         self.assertTrue(whatsapp.exists())
+
+    def test_sync_reads_content_from_live_version(self):
+        pages = {
+            '/sms/templates': {'data': [{
+                'id': 'smt_order', 'slug': 'order-shipped', 'name': 'Order shipped',
+                'status': 'active', 'scope': 'workspace', 'category': 'transactional',
+                'live_version_id': 'smv_1', 'default_language': 'de',
+                'available_languages': ['de', 'en'],
+            }]},
+            '/sms/templates/smt_order/versions/smv_1': {
+                'variables': [{'key': 'order', 'type': 'text', 'required': True,
+                               'constraint': ''}],
+                'languages': {'en': {'text': 'Order {{ order }}'},
+                              'de': {'text': 'Bestellung {{ order }}'}},
+            },
+            '/whatsapp/templates': {'data': [{
+                'id': 'wat_order', 'slug': 'order_update', 'name': 'Order update',
+                'status': 'active', 'scope': 'workspace', 'category': 'utility',
+                'live_version_id': 'wav_1', 'default_language': 'en',
+                'available_languages': ['en', 'de'],
+                'languages': {'en': {'status': 'approved'},
+                              'de': {'status': 'approved'},
+                              'fr': {'status': 'rejected'}},
+            }]},
+            '/whatsapp/templates/wat_order/versions/wav_1': {
+                'variables': [{'key': 'order_id', 'type': 'text', 'required': True,
+                               'constraint': ''}],
+                'languages': {
+                    lang: {'components': [{'type': 'body', 'text': text}]}
+                    for lang, text in (('en', 'Order {{order_id}}'),
+                                       ('de', 'Bestellung {{order_id}}'))},
+            },
+        }
+
+        def fake_request(method, url, json=None, params=None, headers=None,
+                         timeout=None):
+            return FakeResponse(200, pages[url.split('/v1', 1)[1]])
+
+        Template = self.env['connect.bird.message_template']
+        with patch('odoo.addons.connect_bird.models.settings.httpx.request',
+                   side_effect=fake_request):
+            self.assertTrue(Template.sync())
+        sms = Template.search([('sid', '=', 'smt_order')])
+        self.assertEqual(sms.locale, 'de')
+        self.assertEqual(sms.body_preview, 'Bestellung {{ order }}')
+        self.assertEqual(sms.get_variable_keys(), ['order'])
+        whatsapp = Template.search([('product', '=', 'whatsapp')])
+        self.assertEqual(set(whatsapp.mapped('sid')),
+                         {'wa:order_update:en', 'wa:order_update:de'})
+        self.assertEqual(set(whatsapp.mapped('name')), {'order_update'})
+        self.assertEqual(set(whatsapp.mapped('status')), {'approved'})
+        self.assertEqual(whatsapp[0].get_variable_keys(), ['order_id'])
+        self.assertIn('Order {{order_id}}', whatsapp.mapped('body_preview'))
