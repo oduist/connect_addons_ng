@@ -21,6 +21,15 @@ class TestResPartner(ConnectTestCommon):
             with self.subTest(number=number):
                 self.assertFalse(partners.get_partner_by_number(number))
 
+    def test_pattern_search_does_not_match_extensions(self):
+        self.env['connect.settings'].set_param('number_search_operation', 'like')
+        partners = self.env['res.partner']
+        self.partner.phone = '+15557319042'
+        self.assertFalse(partners.get_partner_by_number('7319'))
+        self.assertEqual(partners.get_partner_by_number('5557319042'), self.partner)
+        self.partner2.phone = '7319'
+        self.assertEqual(partners.get_partner_by_number('7319'), self.partner2)
+
     def test_get_partner_by_number_not_found(self):
         """Test empty recordset for unknown number."""
         partner = self.env['res.partner'].get_partner_by_number('+19999999999')
@@ -85,6 +94,12 @@ class TestResPartner(ConnectTestCommon):
         self._create_call(partner=child.id)
         compat.invalidate_recordset(company)
         self.assertEqual(company.connect_calls_count, 1)
+
+    def test_counts_include_children_of_a_person(self):
+        child = self.env['res.partner'].create({'name': 'Home', 'parent_id': self.partner.id})
+        self._create_call(partner=child.id)
+        compat.invalidate_recordset(self.partner)
+        self.assertEqual(self.partner.connect_calls_count, 1)
 
     def test_connect_user_compute(self):
         """Test connect_user computed from linked res.users."""
