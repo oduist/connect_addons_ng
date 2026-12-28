@@ -14,6 +14,8 @@ the call. mod_audio_fork metadata stays an empty {} on purpose: the
 module's argument parser splits on whitespace (ADR-041, ADR-147).
 A parked channel sends no audio by itself, and mod_audio_fork only replaces
 frames that are sent. send_silence_when_idle provides them.
+A recording captures the agent only if it starts after mod_audio_fork, so one
+that is already running continues in a new segment.
 
 Variables:
   agent_id      - connect.dograh.agent record ID
@@ -22,18 +24,26 @@ Variables:
   run_id        - Dograh workflow run ID (exported for CDR correlation)
   media_watchdog - Whether Dograh acknowledges media setup
   record_calls  - Whether to record the session
-  recording_url - Recording webhook base URL (empty when recording is off or already running)</field>
+  recording_url - Recording webhook base URL (empty when recording is off or already running)
+  segment_url   - Recording URL that continues a running recording (otherwise empty)</field>
         <field name="content"><![CDATA[<extension name="dograh_agent_{{ agent_id }}">
   <condition field="destination_number" expression="^{{ number }}$">
     <action application="answer"/>
     <action application="sleep" data="500"/>
+    {% if segment_url %}
+    <action application="stop_record_session" data="${odoo_recording_path}"/>
+    {% endif %}
     <action application="export" data="odoo_dograh_agent_id={{ agent_id }}"/>
     <action application="export" data="odoo_dograh_run_id={{ run_id }}"/>
     {% if media_watchdog %}
     <action application="set" data="dograh_timer=${sched_api(+30 dograh_${uuid} uuid_kill ${uuid})}"/>
     {% endif %}
     <action application="set" data="api_result=${uuid_audio_fork(${uuid} start {{ ws_url }} mono 16k dograh {} true true 16000)}"/>
-    {% if record_calls and recording_url %}
+    {% if segment_url %}
+    <action application="set" data="odoo_recording_path={{ segment_url }}"/>
+    <action application="record_session" data="${odoo_recording_path}"/>
+    <action application="set" data="odoo_recording_state=on"/>
+    {% elif record_calls and recording_url %}
     <action application="set" data="RECORD_STEREO=true"/>
     <action application="set" data="media_bug_answer_req=true"/>
     <action application="set" data="odoo_recording_path={{ recording_url }}/${uuid}.wav"/>
@@ -49,13 +59,20 @@ Variables:
   <condition field="destination_number" expression="^{{ number }}$">
     <action application="answer"/>
     <action application="sleep" data="500"/>
+    {% if segment_url %}
+    <action application="stop_record_session" data="${odoo_recording_path}"/>
+    {% endif %}
     <action application="export" data="odoo_dograh_agent_id={{ agent_id }}"/>
     <action application="export" data="odoo_dograh_run_id={{ run_id }}"/>
     {% if media_watchdog %}
     <action application="set" data="dograh_timer=${sched_api(+30 dograh_${uuid} uuid_kill ${uuid})}"/>
     {% endif %}
     <action application="set" data="api_result=${uuid_audio_fork(${uuid} start {{ ws_url }} mono 16k dograh {} true true 16000)}"/>
-    {% if record_calls and recording_url %}
+    {% if segment_url %}
+    <action application="set" data="odoo_recording_path={{ segment_url }}"/>
+    <action application="record_session" data="${odoo_recording_path}"/>
+    <action application="set" data="odoo_recording_state=on"/>
+    {% elif record_calls and recording_url %}
     <action application="set" data="RECORD_STEREO=true"/>
     <action application="set" data="media_bug_answer_req=true"/>
     <action application="set" data="odoo_recording_path={{ recording_url }}/${uuid}.wav"/>
