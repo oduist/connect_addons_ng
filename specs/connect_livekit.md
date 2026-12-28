@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect LiveKit
 - **Technical:** `connect_livekit`
-- **Version:** 20.0.1.0.8
+- **Version:** 20.0.1.0.9
 - **Depends:** `connect`
 - **Python deps:** `livekit-api`
 - **Application:** False
@@ -214,12 +214,14 @@ outbound number for redial. Terminal participant events are final for
 that SID, preventing duplicate chatter and late joins reopening a call.
 An outbound SIP leg that ends with a LiveKit failure reason is recorded as
 `no-answer`, `busy` or `failed`. A leg that ends while `dialing` or `ringing`
-is `canceled`, together with a browser leg that left first. A leg
+is `canceled` when its room was deleted or closed, and `failed` otherwise,
+because livekit-sip reports carrier and network errors as a normal leave. A
+browser leg that left first gets the same status. A leg
 that ends without an answer has duration 0. An answered outbound leg includes
 its ringing time. SIP legs in `meet-` rooms are incoming.
 Recorder participants, and the agent in `ai-out-` rooms, get no channel.
-Webhooks and recording uploads of one room are serialized with an advisory
-lock, which dialing also holds until its transaction commits. A
+Webhooks, recording uploads and AI transcripts of one room are serialized with
+an advisory lock, which dialing also holds until its transaction commits. A
 `room_finished` event of an earlier LiveKit session is ignored.
 The uploader retries files still growing at its polling limit and
 records successful deliveries only for HTTP 2xx responses.

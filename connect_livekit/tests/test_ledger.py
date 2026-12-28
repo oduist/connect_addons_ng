@@ -326,3 +326,20 @@ class TestLivekitLedger(LivekitTestCommon):
                 self._dispatch(event)
             self.assertEqual((call.status, call.duration), ('canceled', 0))
             self.assertEqual(set(call.channels.mapped('status')), {'canceled'})
+
+    def test_carrier_error_before_the_answer_is_not_canceled(self):
+        # On a carrier or network error livekit-sip leaves without a reason,
+        # which the LiveKit server reports as CLIENT_INITIATED.
+        call = self.env['connect.call'].create({
+            'caller': '+15550000001', 'called': '+15551239999',
+            'direction': 'outgoing', 'livekit_room_name': 'out-error'})
+        self.env['connect.channel'].create({
+            'sid': 'SIP_error', 'call': call.id, 'status': 'in-progress',
+            'technical_direction': 'outbound-api'})
+        leave = _participant_event('participant_left', 'out-error', 'SIP_error')
+        leave['participant'].update(
+            disconnectReason='CLIENT_INITIATED', joinedAt='1700000000')
+        leave['participant']['attributes']['sip.callStatus'] = 'dialing'
+        leave['createdAt'] = '1700000030'
+        self._dispatch(leave)
+        self.assertEqual((call.status, call.duration), ('failed', 0))

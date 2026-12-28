@@ -43,6 +43,12 @@ class TestLivekitRoom(LivekitTestCommon):
         self.assertEqual(room.state, 'active')
         self.assertEqual(room.sid, 'RM_1')
 
+    def test_negative_limits_are_refused(self):
+        for field in ('empty_timeout', 'max_participants'):
+            with self.assertRaises(ValidationError):
+                self.env['connect.livekit.room'].create(
+                    {'name': 'Demo', field: -1})
+
     def test_start_recording_stores_egress(self):
         room = self.env['connect.livekit.room'].create(
             {'name': 'Demo', 'state': 'active'})
