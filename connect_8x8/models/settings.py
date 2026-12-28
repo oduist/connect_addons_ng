@@ -1,15 +1,18 @@
 # -*- coding: utf-8 -*-
 import json
 import logging
+import re
 import secrets
 from urllib.parse import urljoin
 
 import requests
 
 from odoo import fields, models, api, release
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 
+from odoo.addons.connect.models.res_partner import format_number
 from odoo.addons.connect.models.settings import debug
+from odoo.addons.connect.models.shared_defaults import install_column_defaults
 
 from .callflow_response import Callflow, apply_say_voice, pretty_json
 from .utils import strip_number, to_e164, format_eightx8_debug_payload
@@ -51,6 +54,11 @@ def format_connect_response(text):
 
 class Settings(models.Model):
     _inherit = 'connect.settings'
+
+    def init(self):
+        super().init()
+        install_column_defaults(self, (
+            'eightx8_system_voice', 'eightx8_bridge_callerid'))
 
     # Never grant this to connect.group_webhook: the webhook user is the
     # identity of all public webhook controllers, and get_param() returns
@@ -114,18 +122,31 @@ class Settings(models.Model):
              'source of a call: the subaccount virtual numbers always '
              'work, passing the original caller number requires 8x8 to '
              'whitelist caller ID pass-through on the account.')
-    eightx8_voice_action_url = fields.Char(compute='_compute_eightx8_urls')
-    eightx8_voice_status_url = fields.Char(compute='_compute_eightx8_urls')
-    eightx8_voice_summary_url = fields.Char(compute='_compute_eightx8_urls')
-    eightx8_voice_recording_url = fields.Char(compute='_compute_eightx8_urls')
-    eightx8_sms_inbound_url = fields.Char(compute='_compute_eightx8_urls')
-    eightx8_sms_dlr_url = fields.Char(compute='_compute_eightx8_urls')
+    # These URLs contain the webhook token. get_param() is open to every
+    # employee and only withholds fields restricted to a group.
+    eightx8_voice_action_url = fields.Char(
+        compute='_compute_eightx8_urls', groups='connect.group_admin')
+    eightx8_voice_status_url = fields.Char(
+        compute='_compute_eightx8_urls', groups='connect.group_admin')
+    eightx8_voice_summary_url = fields.Char(
+        compute='_compute_eightx8_urls', groups='connect.group_admin')
+    eightx8_voice_recording_url = fields.Char(
+        compute='_compute_eightx8_urls', groups='connect.group_admin')
+    eightx8_sms_inbound_url = fields.Char(
+        compute='_compute_eightx8_urls', groups='connect.group_admin')
+    eightx8_sms_dlr_url = fields.Char(
+        compute='_compute_eightx8_urls', groups='connect.group_admin')
     eightx8_webhooks_status = fields.Text(readonly=True)
 
     # -- URLs & helpers ----------------------------------------------------
 
     @api.model
-    def get_eightx8_webhook_url(self, endpoint):
+    def _eightx8_require_admin(self):
+        if not (self.env.su or self.env.user.has_group('connect.group_admin')):
+            raise AccessError('Only a Connect administrator can manage 8x8.')
+
+    @api.model
+    def _get_eightx8_webhook_url(self, endpoint):
         """Absolute webhook URL with the shared token, for the 8x8 side."""
         api_url = self.sudo().get_param('api_url') or ''
         url = urljoin(api_url, '8x8/webhook/{}'.format(endpoint))
@@ -136,12 +157,12 @@ class Settings(models.Model):
 
     def _compute_eightx8_urls(self):
         for rec in self:
-            rec.eightx8_voice_action_url = rec.get_eightx8_webhook_url('voice/action')
-            rec.eightx8_voice_status_url = rec.get_eightx8_webhook_url('voice/status')
-            rec.eightx8_voice_summary_url = rec.get_eightx8_webhook_url('voice/summary')
-            rec.eightx8_voice_recording_url = rec.get_eightx8_webhook_url('voice/recording')
-            rec.eightx8_sms_inbound_url = rec.get_eightx8_webhook_url('sms/inbound')
-            rec.eightx8_sms_dlr_url = rec.get_eightx8_webhook_url('sms/status')
+            rec.eightx8_voice_action_url = rec._get_eightx8_webhook_url('voice/action')
+            rec.eightx8_voice_status_url = rec._get_eightx8_webhook_url('voice/status')
+            rec.eightx8_voice_summary_url = rec._get_eightx8_webhook_url('voice/summary')
+            rec.eightx8_voice_recording_url = rec._get_eightx8_webhook_url('voice/recording')
+            rec.eightx8_sms_inbound_url = rec._get_eightx8_webhook_url('sms/inbound')
+            rec.eightx8_sms_dlr_url = rec._get_eightx8_webhook_url('sms/status')
 
     def _compute_eightx8_speech_profiles_display(self):
         for rec in self:
@@ -169,16 +190,29 @@ class Settings(models.Model):
                 or EIGHTX8_SYSTEM_VOICE_DEFAULT)
 
     @api.model
+    def _eightx8_user_voice(self, voice):
+        """The user's voice when 8x8 knows it, else the system voice.
+
+        connect.user.voice is shared by all providers. 8x8 rejects the
+        whole callflow for a name such as "Woman" or "Polly.Joanna".
+        """
+        codes = {p.get('speechProfileCode') for p in self._get_eightx8_speech_profiles()}
+        known = voice in codes if codes else re.match(
+            r'^[a-z]{2,3}-[A-Z]{2}-\w', voice or '')
+        return voice if voice and known else self.eightx8_get_system_voice()
+
+    @api.model
     def eightx8_apply_system_voice(self, content):
         return apply_say_voice(content, self.eightx8_get_system_voice())
 
     def eightx8_regenerate_webhook_token(self):
         self.ensure_one()
+        self._eightx8_require_admin()
         self.sudo().with_context(skip_protected_fields=True).write({
             'eightx8_webhook_token': secrets.token_urlsafe(32)})
         if self.sudo().get_param('eightx8_auto_sync'):
             try:
-                self.eightx8_register_webhooks()
+                self._eightx8_register_webhooks()
             except Exception as e:
                 self.connect_notify(
                     'Token changed, but the 8x8 webhooks were not updated: '
@@ -187,9 +221,10 @@ class Settings(models.Model):
 
     # -- HTTP --------------------------------------------------------------
 
+    # The request helpers add the API key. Never expose them over RPC.
     @api.model
-    def eightx8_api_request(self, method, url, payload=None, params=None,
-                            timeout=20, raise_exc=True):
+    def _eightx8_api_request(self, method, url, payload=None, params=None,
+                             timeout=20, raise_exc=True):
         """Perform one authenticated 8x8 API call and return the JSON body.
 
         The API key never appears in error messages or debug output. 8x8
@@ -246,9 +281,9 @@ class Settings(models.Model):
             base, subaccount, path.lstrip('/'))
 
     @api.model
-    def eightx8_voice_request(self, method, path, payload=None, params=None,
-                              timeout=20, raise_exc=True):
-        return self.eightx8_api_request(
+    def _eightx8_voice_request(self, method, path, payload=None, params=None,
+                               timeout=20, raise_exc=True):
+        return self._eightx8_api_request(
             method, self._eightx8_voice_url(path), payload=payload,
             params=params, timeout=timeout, raise_exc=raise_exc)
 
@@ -269,9 +304,9 @@ class Settings(models.Model):
             base, subaccount, path.lstrip('/'))
 
     @api.model
-    def eightx8_sms_request(self, method, path, payload=None, params=None,
-                            timeout=20, raise_exc=True, account_level=False):
-        return self.eightx8_api_request(
+    def _eightx8_sms_request(self, method, path, payload=None, params=None,
+                             timeout=20, raise_exc=True, account_level=False):
+        return self._eightx8_api_request(
             method, self._eightx8_sms_url(path, account_level=account_level),
             payload=payload, params=params, timeout=timeout,
             raise_exc=raise_exc)
@@ -279,11 +314,15 @@ class Settings(models.Model):
     # -- account sync ------------------------------------------------------
 
     @api.model
-    def eightx8_list_numbers(self):
+    def _eightx8_list_numbers(self):
         """Virtual numbers of the voice subaccount as plain dicts."""
-        response = self.eightx8_voice_request('GET', 'numbers') or {}
+        response = self._eightx8_voice_request('GET', 'numbers')
+        items = response.get('numbers') if isinstance(response, dict) else None
+        if not isinstance(items, list):
+            # The sync removes the numbers missing here, with their routing.
+            raise ValidationError('8x8 did not return the list of numbers.')
         numbers = []
-        for item in response.get('numbers') or []:
+        for item in items:
             msisdn = to_e164(item.get('msisdn'))
             if not msisdn:
                 continue
@@ -297,6 +336,7 @@ class Settings(models.Model):
         return numbers
 
     def eightx8_sync(self):
+        self._eightx8_require_admin()
         if not self.sudo().get_param('eightx8_api_key'):
             raise ValidationError('Set the 8x8 API key first!')
         if not self.sudo().get_param('eightx8_voice_subaccount_id'):
@@ -306,13 +346,13 @@ class Settings(models.Model):
             raise ValidationError(api_url_check)
         self.env['connect.8x8.number'].sync()
         self.env['connect.8x8.outgoing_callerid'].sync()
-        self.eightx8_sync_speech_profiles()
-        self.eightx8_register_webhooks()
+        self._eightx8_sync_speech_profiles()
+        self._eightx8_register_webhooks()
         self.connect_notify('8x8 account synchronized.', title='8x8')
         return True
 
-    def eightx8_sync_speech_profiles(self):
-        response = self.eightx8_voice_request(
+    def _eightx8_sync_speech_profiles(self):
+        response = self._eightx8_voice_request(
             'GET', 'speech-profiles', raise_exc=False)
         if not response:
             return []
@@ -328,7 +368,7 @@ class Settings(models.Model):
         self.sudo().set_param('eightx8_speech_profiles', json.dumps(profiles))
         return profiles
 
-    def eightx8_register_webhooks(self):
+    def _eightx8_register_webhooks(self):
         """Point the 8x8 webhooks at this Odoo (one URL per type).
 
         Voice webhooks live on the voice subaccount; SMS webhooks on the
@@ -341,11 +381,11 @@ class Settings(models.Model):
         for webhook_type, endpoint in EIGHTX8_VOICE_WEBHOOKS:
             payload = {
                 'type': webhook_type,
-                'url': self.get_eightx8_webhook_url(endpoint),
+                'url': self._get_eightx8_webhook_url(endpoint),
                 'httpAuthHeader': auth_header,
                 'enabled': True,
             }
-            self.eightx8_voice_request('POST', 'webhooks', payload=payload)
+            self._eightx8_voice_request('POST', 'webhooks', payload=payload)
             status.append('{}: registered'.format(webhook_type))
             debug(self, '8x8 {} webhook registered.'.format(webhook_type))
         sms_subaccount = self.sudo().get_param('eightx8_sms_subaccount_id')
@@ -355,13 +395,13 @@ class Settings(models.Model):
                 {
                     'subAccountId': sms_subaccount,
                     'type': webhook_type,
-                    'url': self.get_eightx8_webhook_url(endpoint),
+                    'url': self._get_eightx8_webhook_url(endpoint),
                     'httpAuthorization': auth_header,
                     'enabled': True,
                 }
                 for webhook_type, endpoint in EIGHTX8_SMS_WEBHOOKS
             ]
-            self.eightx8_sms_request(
+            self._eightx8_sms_request(
                 'POST', 'webhooks', payload=payload, account_level=True)
             status.append('SMS MO/DR: registered')
             debug(self, '8x8 SMS webhooks registered.')
@@ -401,26 +441,49 @@ class Settings(models.Model):
         return default.number if default else caller
 
     @api.model
+    def _eightx8_dial_number(self, number, partner):
+        """E.164 for a dialled phone number. A national number needs the
+        country of the contact or of the company."""
+        if not number.startswith(('+', '00')):
+            number = format_number(self, number, partner._get_country())
+            if number.startswith('0'):
+                raise ValidationError(
+                    'Add the country code to the phone number, or set the '
+                    'country of the contact or of your company.')
+        number = to_e164(number)
+        if not number:
+            raise ValidationError('Enter a phone number to call.')
+        return number
+
+    @api.model
     def originate_call(self, number, res_model=None, res_id=None, user=None, **kwargs):
         # Dispatch by the user's click-to-call provider; fall through to
         # other installed telephony modules when it is not 8x8.
         if self._get_originate_provider(user) != '8x8':
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user, **kwargs)
-        number = strip_number(number)
-        if len(number) <= MAX_EXTEN_LEN:
+        dialed = re.sub(r'[\s().\-]', '', number) if isinstance(number, str) else ''
+        if not dialed:
+            raise ValidationError('Enter a phone number to call.')
+        short = len(strip_number(dialed)) <= MAX_EXTEN_LEN
+        if short:
+            dialed = dialed.lstrip('+')
+        # Extension 0100 is not extension 100, and extensions can be longer
+        # than MAX_EXTEN_LEN.
+        exten = self.env['connect.8x8.exten'].sudo().search(
+            [('number', '=', dialed)], limit=1) if short or dialed.isdecimal() else None
+        target = exten.dst if exten else None
+        internal = short or bool(target and target._name == 'connect.user')
+        if internal:
             # Internal call: resolve the extension to the user's phone.
-            exten = self.env['connect.8x8.exten'].sudo().search(
-                [('number', '=', number)], limit=1)
-            target = exten.dst if exten else None
             if not target or target._name != 'connect.user' or \
+                    not target.eightx8_phone_enabled or \
                     not target.eightx8_phone_number:
                 raise ValidationError(
                     'Extension {} cannot be dialled from 8x8: only '
-                    'extensions pointing at a user with an 8x8 phone number '
-                    'can be called.'.format(number))
-            number = target.eightx8_phone_number
-        number = to_e164(number)
+                    'extensions pointing at a user with an enabled 8x8 phone '
+                    'can be called.'.format(dialed))
+            number = to_e164(target.eightx8_phone_number)
         if not user:
             user = self.env.user
         connect_user = user.connect_user
@@ -441,6 +504,9 @@ class Settings(models.Model):
             partner_id = obj.partner_id.id
         elif obj and hasattr(obj, 'partner') and obj.partner:
             partner_id = obj.partner.id
+        if not internal:
+            number = self._eightx8_dial_number(
+                dialed, self.env['res.partner'].browse(partner_id or []))
         # Two-leg callback: 8x8 dials the agent first; once answered the
         # second makeCall is bridged to it (max two makeCall per callflow).
         flow = Callflow()
@@ -451,7 +517,7 @@ class Settings(models.Model):
         payload['clientRequestId'] = 'odoo-c2c-{}-{}'.format(
             connect_user.id, fields.Datetime.now().strftime('%Y%m%d%H%M%S'))
         debug(self, 'Originate callflow: {}'.format(pretty_json(payload)))
-        response = self.eightx8_voice_request(
+        response = self._eightx8_voice_request(
             'POST', 'callflows', payload=payload) or {}
         session_id = response.get('sessionId')
         if not session_id or response.get('sessionStatus') != 'CREATED':
@@ -486,13 +552,20 @@ class Settings(models.Model):
     def write(self, vals):
         if self.env.context.get('skip_protected_fields'):
             return super(Settings, self).write(vals)
+        # A placeholder must not replace the secret it stands for.
+        vals = {
+            name: value for name, value in vals.items()
+            if not (name in EIGHTX8_PROTECTED_FIELDS and value
+                    and not value.strip('*'))}
         res = super(Settings, self).write(vals)
         changed_fields = {}
         for field_name in EIGHTX8_PROTECTED_FIELDS:
-            if vals.get(field_name):
+            if field_name in vals:
+                # An emptied field removes the stored secret.
+                value = vals[field_name] or False
                 changed_fields.update({
-                    field_name.replace('display_', ''): vals.get(field_name),
-                    field_name: '*' * len(vals.get(field_name)),
+                    field_name.replace('display_', '', 1): value,
+                    field_name: '*' * len(value) if value else False,
                 })
         if changed_fields:
             self.with_context(

@@ -86,9 +86,9 @@ class Script(models.Model):
     ], help='Type of the script. To call mymodel.render() set mymodel.render as model.method',
         required=True, default='json')
     callflow_json = fields.Text(string='Callflow JSON', default=DEFAULT_JSON)
-    python_code = fields.Text('Python Code')
-    model = fields.Char()
-    method = fields.Char()
+    python_code = fields.Text('Python Code', groups='connect.group_admin')
+    model = fields.Char(groups='connect.group_admin')
+    method = fields.Char(groups='connect.group_admin')
     exten = fields.Many2one('connect.8x8.exten', ondelete='set null', readonly=True)
     exten_number = fields.Char(related='exten.number')
 
@@ -96,7 +96,13 @@ class Script(models.Model):
     def _check_syntax(self):
         for rec in self:
             if rec.code_type == 'python' and rec.python_code:
-                rec.render()
+                # Do not run the script here: it may write records, and it
+                # may need the request of a real call.
+                try:
+                    compile(rec.python_code, '<script>', 'exec')
+                except (SyntaxError, ValueError) as e:
+                    raise ValidationError(
+                        'Invalid Python code: {}'.format(e)) from e
             elif rec.code_type == 'json' and rec.callflow_json:
                 # Templated JSON cannot be validated without a request; only
                 # check plain JSON (no Jinja markers) for syntax.
@@ -107,7 +113,7 @@ class Script(models.Model):
                         raise ValidationError(
                             'Invalid callflow JSON: {}'.format(e)) from e
 
-    def render(self, request=None, params=None):
+    def _render(self, request=None, params=None):
         """Return the callflow of this script as a Callflow."""
         request = dict(request or {})
         params = dict(params or {})
@@ -120,9 +126,9 @@ class Script(models.Model):
             flow.hangup()
             return flow
         if self.code_type == 'json':
-            res = self.render_json(request=request, params=params)
+            res = self._render_json(request=request, params=params)
         elif self.code_type == 'python':
-            res = self.render_python(request=request, params=params)
+            res = self._render_python(request=request, params=params)
         else:
             res = getattr(self.env[self.model], self.method)(
                 request=request, params=params)
@@ -132,7 +138,7 @@ class Script(models.Model):
         debug(self, 'Callflow render result: %s' % pretty_json(flow))
         return flow
 
-    def render_json(self, request=None, params=None):
+    def _render_json(self, request=None, params=None):
         environment = jinja2.Environment()
         template = environment.from_string(self.callflow_json or '[]')
         ctx = dict(request or {})
@@ -144,12 +150,14 @@ class Script(models.Model):
                 'Script {} does not render valid JSON: {}'.format(
                     self.name, e)) from e
 
-    def render_python(self, request=None, params=None):
+    def _render_python(self, request=None, params=None):
         request = dict(request or {})
         params = dict(params or {})
         proxy = _ScriptProxy(self)
         try:
-            exec(self.python_code, {}, {
+            # One namespace, as in a module. With separate locals a function
+            # defined in the script cannot see its imports or the request.
+            exec(self.python_code, {
                 'logger': logger,
                 'request': request,
                 'params': params,

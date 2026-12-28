@@ -32,7 +32,7 @@ class TestEightX8Originate(EightX8TestCommon):
             return {'sessionId': 'session-test', 'sessionStatus': 'CREATED',
                     'statusCode': 1, 'statusMessage': 'Created'}
 
-        with patch.object(Settings, 'eightx8_voice_request', autospec=True,
+        with patch.object(Settings, '_eightx8_voice_request', autospec=True,
                           side_effect=api_response):
             self.env['connect.settings'].originate_call(
                 '+15559998888', user=self.caller.user, **kwargs)
@@ -85,7 +85,7 @@ class TestEightX8Originate(EightX8TestCommon):
     def test_status_webhooks_adopt_the_session_placeholder(self):
         self._originate({})
         Call = self._as_webhook('connect.call')
-        Call.on_eightx8_call_status({
+        Call._on_eightx8_call_status({
             'callId': 'call-A', 'sessionId': 'session-test',
             'callStatus': 'CALL_CONNECTED', 'callDirection': 'OUTBOUND',
             'source': '+15550001234', 'destination': '+15550100001',
@@ -97,7 +97,7 @@ class TestEightX8Originate(EightX8TestCommon):
         self.assertEqual(leg_a.technical_direction, 'outbound-api')
         # The dialled destination is kept on the agent leg.
         self.assertEqual(leg_a.called, '+15559998888')
-        Call.on_eightx8_call_status({
+        Call._on_eightx8_call_status({
             'callId': 'call-B', 'sessionId': 'session-test',
             'callStatus': 'CALL_INITIATED', 'callDirection': 'OUTBOUND',
             'source': '+15550001234', 'destination': '+15559998888',
@@ -106,7 +106,7 @@ class TestEightX8Originate(EightX8TestCommon):
         self.assertEqual(leg_b.parent_channel, leg_a)
         self.assertEqual(leg_b.technical_direction, 'outbound-dial')
         self.assertEqual(leg_b.call, leg_a.call)
-        Call.on_eightx8_session_summary({
+        Call._on_eightx8_session_summary({
             'sessionId': 'session-test', 'sessionStatus': 'COMPLETED',
             'lastAction': 'MAKE_CALL',
             'details': {
@@ -129,7 +129,7 @@ class TestEightX8Originate(EightX8TestCommon):
 
     def test_session_error_marks_the_call(self):
         self._originate({})
-        self._as_webhook('connect.call').on_eightx8_session_summary({
+        self._as_webhook('connect.call')._on_eightx8_session_summary({
             'sessionId': 'session-test', 'sessionStatus': 'ERROR',
             'errorDetails': {'errorCode': -2008, 'errorMsg': 'not whitelisted'},
             'details': {
@@ -145,3 +145,103 @@ class TestEightX8Originate(EightX8TestCommon):
         self.assertEqual(call.error_code, '-2008')
         self.assertIn('whitelisted', call.error_message)
         self.assertEqual(call.status, 'failed')
+
+    def test_session_error_without_legs_closes_the_call(self):
+        self._originate({})
+        self._as_webhook('connect.call')._on_eightx8_session_summary({
+            'sessionId': 'session-test', 'sessionStatus': 'ERROR',
+            'errorDetails': {'errorCode': -2010}})
+        call = self.env['connect.call'].search(
+            [('eightx8_session_id', '=', 'session-test')])
+        self.assertEqual(call.status, 'failed')
+        self.assertEqual(call.error_code, '-2010')
+
+    def test_event_of_the_second_leg_can_arrive_first(self):
+        self._originate({})
+        Call = self._as_webhook('connect.call')
+        for call_id, destination in (('call-B', '+15559998888'),
+                                     ('call-A', '+15550100001')):
+            Call._on_eightx8_call_status({
+                'callId': call_id, 'sessionId': 'session-test',
+                'callStatus': 'CALL_INITIATED', 'callDirection': 'OUTBOUND',
+                'source': '+15550001234', 'destination': destination})
+        legs = self.env['connect.channel'].search(
+            [('eightx8_session_id', '=', 'session-test')])
+        leg_a = legs.filtered(lambda leg: leg.sid == 'call-A')
+        leg_b = legs - leg_a
+        self.assertEqual(leg_a.technical_direction, 'outbound-api')
+        self.assertEqual(leg_b.technical_direction, 'outbound-dial')
+        self.assertEqual(leg_b.parent_channel, leg_a)
+
+    def test_webhook_before_the_placeholder_does_not_duplicate_the_call(self):
+        Call = self._as_webhook('connect.call')
+        event = {
+            'callId': 'call-A', 'sessionId': 'session-test',
+            'callStatus': 'CALL_INITIATED', 'callDirection': 'OUTBOUND',
+            'source': '+15550001234', 'destination': '+15550100001'}
+        Call._on_eightx8_call_status(event)
+        self._originate({})
+        Call._on_eightx8_call_status(dict(event, callStatus='CALL_CONNECTED'))
+        leg = self.env['connect.channel'].search(
+            [('eightx8_session_id', '=', 'session-test')])
+        self.assertEqual(leg.mapped('sid'), ['call-A'])
+        self.assertEqual(leg.status, 'in-progress')
+        self.assertEqual(leg.caller_pbx_user, self.caller)
+        self.assertEqual(self.env['connect.call'].search_count(
+            [('eightx8_session_id', '=', 'session-test')]), 1)
+
+    def test_national_number_needs_a_country(self):
+        Settings = self.env['connect.settings']
+        partner = self.env['res.partner'].create({
+            'name': 'British', 'country_id': self.env.ref('base.uk').id})
+        self.assertEqual(
+            Settings._eightx8_dial_number('02079460000', partner), '+442079460000')
+        with patch.object(type(partner), '_get_country', autospec=True, return_value=None):
+            with self.assertRaises(ValidationError):
+                Settings._eightx8_dial_number('02079460000', partner)
+
+    def test_long_extension_is_dialled(self):
+        colleague = self._create_phone_user('eightx8_long', phone='+15550100009')
+        self.env['connect.8x8.exten'].create({
+            'number': '10001', 'dst': 'connect.user,{}'.format(colleague.id)})
+        captured = {}
+
+        def api(_self, method, path, payload=None, **kw):
+            captured.update(payload)
+            return {'sessionId': 'session-long', 'sessionStatus': 'CREATED'}
+
+        with patch.object(Settings, '_eightx8_voice_request', autospec=True,
+                          side_effect=api):
+            self.env['connect.settings'].originate_call(
+                '10001', user=self.caller.user)
+        self.assertEqual(
+            captured['callflow'][1]['params']['destination'], '+15550100009')
+
+    def test_number_routed_by_an_extension_stays_an_external_call(self):
+        callflow = self.env['connect.8x8.callflow'].create({'name': 'Public line'})
+        self.env['connect.8x8.exten'].create({
+            'number': '15550001239',
+            'dst': 'connect.8x8.callflow,{}'.format(callflow.id)})
+        captured = {}
+
+        def api(_self, method, path, payload=None, **kw):
+            captured.update(payload)
+            return {'sessionId': 'session-public', 'sessionStatus': 'CREATED'}
+
+        with patch.object(Settings, '_eightx8_voice_request', autospec=True,
+                          side_effect=api):
+            self.env['connect.settings'].originate_call(
+                '15550001239', user=self.caller.user)
+        self.assertEqual(
+            captured['callflow'][1]['params']['destination'], '+15550001239')
+
+    def test_disabled_phone_is_not_dialled(self):
+        colleague = self._create_phone_user(
+            'eightx8_off', phone='+15550100008', eightx8_phone_enabled=False)
+        self.env['connect.8x8.exten'].create({
+            'number': '0100', 'dst': 'connect.user,{}'.format(colleague.id)})
+        with patch.object(Settings, '_eightx8_voice_request', autospec=True) as api:
+            with self.assertRaises(ValidationError):
+                self.env['connect.settings'].originate_call(
+                    '0100', user=self.caller.user)
+        api.assert_not_called()

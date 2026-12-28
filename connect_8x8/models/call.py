@@ -3,6 +3,7 @@ import logging
 
 from odoo import fields, models, api
 
+from odoo.addons.connect.models.channel import CALL_END_STATUSES
 from odoo.addons.connect.models.settings import debug
 
 from .callflow_response import Callflow
@@ -39,7 +40,7 @@ class Call(models.Model):
     # -- VCA dispatch ------------------------------------------------------
 
     @api.model
-    def eightx8_on_call_action(self, payload):
+    def _eightx8_on_call_action(self, payload):
         """Answer a Voice Call Action request with the next callflow.
 
         ``CALL_RECEIVED`` is a new inbound call: route it by the dialled
@@ -53,8 +54,10 @@ class Call(models.Model):
             format_eightx8_debug_payload(payload)))
         status = (payload.get('callStatus') or '').upper()
         if status == 'CALL_RECEIVED':
-            self.on_eightx8_call_status(payload)
-            return self.env['connect.8x8.number'].route_call(payload)
+            self._on_eightx8_call_status(payload)
+            # Keep the logged call when its routing fails.
+            with self.env.cr.savepoint():
+                return self.env['connect.8x8.number']._route_call(payload)
         action_id = payload.get('clientActionId') or ''
         parts = action_id.split(':')
         kind = parts[0] if parts else ''
@@ -62,14 +65,14 @@ class Call(models.Model):
         step = parts[2] if len(parts) > 2 else ''
         extra = parts[3] if len(parts) > 3 else ''
         if kind == 'user' and rec_id:
-            return self.env['connect.user'].eightx8_on_call_action(
+            return self.env['connect.user']._eightx8_on_call_action(
                 rec_id, payload)
         if kind == 'callflow' and rec_id:
             callflow = self.env['connect.8x8.callflow']
             if step == 'gather':
-                return callflow.gather_action(rec_id, payload)
+                return callflow._gather_action(rec_id, payload)
             if step == 'ring':
-                return callflow.ring_action(
+                return callflow._ring_action(
                     rec_id, payload, int(extra) if extra.isdigit() else 0)
         # A script or an unknown step: the flow is over.
         flow = Callflow(action_id or None)
@@ -79,10 +82,10 @@ class Call(models.Model):
     # -- VCS ---------------------------------------------------------------
 
     @api.model
-    def on_eightx8_call_status(self, payload):
+    def _on_eightx8_call_status(self, payload):
         """8x8 voice status adapter: map the leg, delegate to core."""
         self = self.sudo()
-        channel = self.env['connect.channel'].on_eightx8_call_status(payload)
+        channel = self.env['connect.channel']._on_eightx8_call_status(payload)
         if not channel:
             return False
         call_id = self.process_call_event(channel)
@@ -93,9 +96,10 @@ class Call(models.Model):
         # Desktop notification when a user's phone starts ringing.
         if (channel.call and channel.called_user
                 and channel.technical_direction == 'outbound-dial'
+                and channel.status == 'initiated'
                 and (payload.get('callStatus') or '').upper()
                 == 'CALL_INITIATED'):
-            channel.eightx8_connect_notify()
+            channel._eightx8_connect_notify()
         return call_id
 
     # -- VSS ---------------------------------------------------------------
@@ -118,7 +122,7 @@ class Call(models.Model):
         return legs
 
     @api.model
-    def on_eightx8_session_summary(self, payload):
+    def _on_eightx8_session_summary(self, payload):
         """Apply the Voice Session Summary: final per-leg statuses and
         durations, session errors, recording follow-up."""
         self = self.sudo()
@@ -140,26 +144,37 @@ class Call(models.Model):
                     code, details.get('errorMsg') or 'Session error'),
             }
         Channel = self.env['connect.channel']
-        first_sid = None
+        first_sid = legs[0].get('callId') if legs else None
         call = self.browse()
-        if legs:
-            first_sid = legs[0].get('callId')
-        else:
-            # No leg details: fall back to the channels already known.
-            first = Channel._eightx8_session_channels(session_id)[:1]
-            first_sid = first.sid if first else None
         for leg in legs:
-            channel = Channel.on_eightx8_session_leg(session_id, leg, first_sid)
+            channel = Channel._on_eightx8_session_leg(session_id, leg, first_sid)
             if not channel:
                 continue
             self.process_call_event(
                 channel, error_data if channel.sid == first_sid else None)
             call = channel.call or call
+        # The session is over. Close the legs the summary does not describe,
+        # such as a click-to-call that failed before 8x8 dialled anyone.
+        for channel in Channel._eightx8_session_channels(session_id):
+            if channel.status in CALL_END_STATUSES:
+                continue
+            if channel.status == 'in-progress':
+                status = 'completed'
+            elif error_data:
+                status = 'failed'
+            else:
+                status = ('canceled' if channel.technical_direction == 'inbound'
+                          else 'no-answer')
+            channel = Channel.process_channel_event(
+                {'sid': channel.sid, 'status': status})
+            self.process_call_event(channel, error_data)
+            call = call or channel.call
         if not call:
             call = self.search(
                 [('eightx8_session_id', '=', session_id)], limit=1)
         if call:
             call.write({
+                **({'has_error': True, **error_data} if error_data else {}),
                 'eightx8_session_id': session_id,
                 'eightx8_session_status': payload.get('sessionStatus') or '',
                 'eightx8_last_action': payload.get('lastAction') or '',
@@ -173,7 +188,7 @@ class Call(models.Model):
         return call.id if call else False
 
     @api.model
-    def eightx8_mark_recording_pending(self, session_id):
+    def _eightx8_mark_recording_pending(self, session_id):
         """Remember that a callflow asked 8x8 to record this session."""
         if not session_id:
             return False

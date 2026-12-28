@@ -22,9 +22,8 @@ class OutgoingCallerID(models.Model):
     _name = 'connect.8x8.outgoing_callerid'
     _description = '8x8 Outgoing CallerId'
     _order = 'number'
-    _rec_names_search = ['number', 'friendly_name']
 
-    name = fields.Char(compute='_get_name')
+    name = fields.Char(compute='_get_name', search='_search_name')
     friendly_name = fields.Char(required=True)
     number = fields.Char(required=True)
     is_default = fields.Boolean(string='Default')
@@ -38,9 +37,17 @@ class OutgoingCallerID(models.Model):
     else:
         _sql_constraints = [('number_uniq', 'UNIQUE(number)', 'This number is already used!')]
 
+    def _search_name(self, operator, value):
+        # Odoo 15 searches the record selector by this computed field.
+        negative = operator.startswith('not') or operator == '!='
+        return ['&' if negative else '|',
+                ('number', operator, value), ('friendly_name', operator, value)]
+
+    @api.depends('number', 'friendly_name')
     def _get_name(self):
         for rec in self:
-            rec.name = '{} "{}"'.format(rec.number, rec.friendly_name)
+            rec.name = '{} "{}"'.format(rec.number, rec.friendly_name) if (
+                rec.number and rec.friendly_name) else (rec.number or rec.friendly_name)
 
     @api.constrains('number')
     def _check_number(self):
@@ -71,7 +78,7 @@ class OutgoingCallerID(models.Model):
         Numbers added by hand (no sid) are left alone: 8x8 can whitelist
         external caller IDs on request and Odoo cannot discover those.
         """
-        numbers = self.env['connect.settings'].eightx8_list_numbers()
+        numbers = self.env['connect.settings']._eightx8_list_numbers()
         seen = []
         for item in numbers:
             number = item.get('number')
@@ -79,19 +86,24 @@ class OutgoingCallerID(models.Model):
                 continue
             seen.append(number)
             existing = self.search([('number', '=', number)], limit=1)
-            data = {
-                'sid': item.get('sid') or number,
-                'number': number,
-                'friendly_name': item.get('friendly_name') or number,
-            }
+            data = {'sid': item.get('sid') or number}
             if not existing:
+                data.update({
+                    'number': number,
+                    'friendly_name': item.get('friendly_name') or number,
+                })
                 if not self.search_count([]):
                     data['is_default'] = True
                 self.create(data)
                 debug(self, 'CallerID {} created in Odoo.'.format(number))
             else:
+                # Keep the name an administrator gave the number.
                 existing.write(data)
         stale = self.search([('sid', '!=', False), ('number', 'not in', seen)])
         if stale:
             debug(self, 'Removing CallerIds: {}'.format(stale.mapped('number')))
+            lost_default = any(stale.mapped('is_default'))
             stale.unlink()
+            if lost_default:
+                # Click-to-call needs a default caller ID.
+                self.search([('sid', '!=', False)], limit=1).write({'is_default': True})
