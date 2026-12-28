@@ -65,6 +65,51 @@ class TestLivekitLedger(LivekitTestCommon):
         self.assertFalse(call.answered_user)
         self.assertIn(self.admin_user, call.called_users)
 
+    def test_unanswered_agent_or_meeting_call_is_not_completed(self):
+        did = self.env['connect.livekit.number'].create({
+            'trunk': self._create_trunk().id, 'phone_number': '+15550000001',
+            'destination': 'agent', 'agent': self._create_agent().id})
+        for room in (did._room_prefix() + 'x', 'meet-alone'):
+            for other, status in ((False, 'no-answer'), (True, 'completed')):
+                name = '{}{}'.format(room, status)
+                sid = 'SIP_' + name
+                self._dispatch(_participant_event('participant_joined', name, sid))
+                call = self.env['connect.call'].search(
+                    [('livekit_room_name', '=', name)])
+                self.assertEqual(call.status, 'ringing')
+                if other:
+                    self._dispatch({
+                        'event': 'participant_joined', 'room': {'name': name},
+                        'participant': {'sid': 'PA_other' + name, 'kind': 'AGENT',
+                                        'identity': 'agent-AJ_x'}})
+                    self.assertEqual(call.status, 'in-progress')
+                leave = _participant_event('participant_left', name, sid)
+                leave['participant']['joinedAt'] = '1700000000'
+                leave['createdAt'] = '1700000030'
+                self._dispatch(leave)
+                self._dispatch({'event': 'room_finished', 'room': {'name': name}})
+                self.assertEqual(
+                    (call.status, call.duration), (status, 30 if other else 0))
+
+    def test_phone_only_meeting_is_completed(self):
+        for first, last in (('SIP_a', 'SIP_b'), ('SIP_b', 'SIP_a')):
+            name = 'meet-phones-' + first
+            sids = {sid: '{}-{}'.format(sid, first) for sid in ('SIP_a', 'SIP_b')}
+            for sid in ('SIP_a', 'SIP_b'):
+                self._dispatch(
+                    _participant_event('participant_joined', name, sids[sid]))
+            call = self.env['connect.call'].search(
+                [('livekit_room_name', '=', name)])
+            self.assertEqual(call.status, 'in-progress')
+            for sid in (first, last):
+                leave = _participant_event('participant_left', name, sids[sid])
+                leave['participant']['joinedAt'] = '1700000000'
+                leave['createdAt'] = '1700000030'
+                self._dispatch(leave)
+            self.assertEqual(
+                set(call.channels.mapped('status')), {'completed'})
+            self.assertEqual((call.status, call.duration), ('completed', 30))
+
     def test_room_finished_without_leave_preserves_no_answer(self):
         room = self._user_room()
         self._dispatch(_participant_event('participant_joined', room, 'SIP_last'))
