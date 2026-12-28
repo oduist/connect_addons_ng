@@ -9,7 +9,7 @@ class MessageConfiguration(models.Model):
     _description = 'Message Handling Configuration'
     _rec_name = 'id'
 
-    number = fields.Many2one('connect.voicetel.number', required=True)
+    number = fields.Many2one('connect.voicetel.number', required=True, ondelete='cascade')
     destination = fields.Selection([
         ('res.partner', 'Partner'),
     ], required=True, default='res.partner', ondelete={'res.partner': 'set default'}, help='Destination model to create records from messages.')
