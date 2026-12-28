@@ -58,6 +58,8 @@ class ElevenlabsFile(models.Model):
         self.invalidate_recordset()
         if self.state not in ('unknown', 'failed'):
             raise ValidationError('Only a failed or reconciled submission can be requeued.')
+        if not self.env['connect.settings'].sudo().get_param('elevenlabs_enabled'):
+            raise ValidationError('Enable ElevenLabs first.')
         self.write({'state': False})
         self._regenerate_file()
 

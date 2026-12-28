@@ -78,6 +78,7 @@ class TestHistory(HttpCase):
         rec = self.sessions.with_context(tz='Asia/Tokyo')._ingest(self.agent, detail, 'history')
         self.assertEqual(rec.started_at, started)
         self.assertEqual(rec.call.create_date, started)
+        self.assertEqual(rec.call.started_at, started)
         self.assertEqual(rec.recording.start_time, started)
         self.assertEqual(self.calls.search([('id', '=', rec.call.id), ('create_date', '=', started)]), rec.call)
         self.sessions._ingest(self.agent, detail, 'history')
@@ -119,6 +120,37 @@ class TestHistory(HttpCase):
             self.assertEqual(rec.call, call)
             self.assertEqual((call.status, call.elevenlabs_conversation_id), (closed, 'conv_' + sid))
             self.assertFalse(self.calls._elevenlabs_tool_call(tool))
+
+    def test_voicemail_detection_keeps_the_call_open(self):
+        call = self.calls.create({'caller': '+15552220000', 'called': '+15553330000', 'direction': 'outgoing',
+                                  'status': 'in-progress', 'elevenlabs_agent': self.agent.id,
+                                  'elevenlabs_native': True, 'elevenlabs_call_sid': 'voicemail-leg'})
+        phone = dict(self.detail['metadata']['phone_call'], call_sid='voicemail-leg')
+        rec = self.sessions._ingest(self.agent, {
+            'agent_id': 'agent_history', 'conversation_id': 'conv_history', 'result': 'machine',
+            'metadata': {'phone_call': phone}}, 'answering_machine_detection')
+        self.assertFalse(rec.call)
+        self.assertEqual(call.status, 'in-progress')
+        detail = dict(self.detail, metadata=dict(self.detail['metadata'], phone_call=phone))
+        with patch.object(type(self.calls), '_match_call_records', autospec=True) as match:
+            self.sessions._ingest(self.agent, detail)
+            self.sessions._ingest(self.agent, detail)
+            match.assert_called_once()
+        self.assertEqual((rec.call, call.status), (call, 'completed'))
+
+    def test_text_that_postgresql_rejects_is_cleaned(self):
+        data = dict(self.detail, transcript=[{'role': 'agent', 'message': 'Bad\x00 text \ud83d \U0001f600'}])
+        self.assertEqual(self._post('post_call_transcription', data).status_code, 200)
+        self.events._cron_process()
+        rec = self.sessions.search([('uid', '=', 'conv_history')])
+        self.assertIn('Bad text ? \U0001f600', rec.transcript)
+
+    def test_deliveries_are_claimed_one_at_a_time(self):
+        for number in range(3):
+            self.events._accept({'data': dict(self.detail, conversation_id='conv_%s' % number)})
+        self.events._cron_process(limit=2)
+        events = self.events.search([('conversation_uid', 'like', 'conv_')], order='id')
+        self.assertEqual(events.mapped('state'), ['done', 'done', 'pending'])
 
     def test_lite_event_retries_without_acknowledging_processing(self):
         event = self.events.browse(self.events._accept({'data': {

@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import httpx
 from elevenlabs import ElevenLabs
+from psycopg2.extensions import TransactionRollbackError
 
 from odoo import Command
 from odoo.exceptions import ValidationError
@@ -90,6 +91,51 @@ class TestSpeech(TransactionCase):
             rec.action_recover_scribe()
             self.assertEqual(rec.transcript, 'Recovered')
             convert.assert_called_once()
+
+    def test_clear_unconfirmed_submission_with_another_transcript(self):
+        rec = self.recording
+        rec.write({'elevenlabs_stt_state': 'unknown', 'transcript': 'Supplied by the provider'})
+        rec.action_clear_scribe()
+        self.assertFalse(rec.elevenlabs_stt_state)
+        self.assertEqual(rec.transcript, 'Supplied by the provider')
+
+    def test_recording_without_media_is_not_queued(self):
+        rec = self.recording.create({'sid': 'no_media'})
+        with self.assertRaises(ValidationError):
+            rec.get_transcript()
+        self.assertFalse(rec.get_transcript(fail_silently=True))
+        self.assertFalse(rec.elevenlabs_stt_state)
+
+    def test_database_conflict_reaches_the_worker(self):
+        rec = self.recording
+        with patch.object(type(self.settings), 'get_elevenlabs_client'), \
+                patch.object(type(rec), '_fetch_media_to', side_effect=TransactionRollbackError()):
+            with self.assertRaises(TransactionRollbackError):
+                rec.transcribe_recording(False, '')
+
+    def test_queued_state_clears_when_transcript_arrives(self):
+        rec = self.recording
+        rec.get_transcript()
+        self.assertEqual(rec.elevenlabs_stt_state, 'queued')
+        rec.transcript = 'Supplied by the provider'
+        # Keep the shared worker from committing the test transaction.
+        rec.transcription_pending = False
+        self.env['connect.recording'].search([('transcription_pending', '=', True)]).transcription_pending = False
+        rec._cron_transcribe_recordings()
+        self.assertFalse(rec.elevenlabs_stt_state)
+
+    def test_plain_summary_is_escaped_in_list(self):
+        self.recording.elevenlabs_summary = 'Wrote to Ann <ann@example.com>\nCall back'
+        self.assertIn('&lt;ann@example.com&gt;', self.recording.list_summary)
+        self.assertIn('<br', self.recording.list_summary)
+
+    def test_retry_requires_enabled_provider(self):
+        prompt = self.prompts.create({'text': 'Welcome'})
+        prompt.state = 'failed'
+        self.settings.elevenlabs_enabled = False
+        with self.assertRaises(ValidationError):
+            prompt.action_retry()
+        self.assertEqual(prompt.state, 'failed')
 
     def test_missing_media_never_sent(self):
         rec = self.recording

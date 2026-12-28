@@ -15,6 +15,17 @@ def pick(source, keys):
     return {name: source[name] for name in keys.split() if name in source}
 
 
+def storable(value):
+    """PostgreSQL rejects NUL characters and unpaired surrogates in JSON."""
+    if isinstance(value, dict):
+        return {key: storable(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [storable(item) for item in value]
+    if isinstance(value, str):
+        return value.replace('\x00', '').encode('utf-8', 'replace').decode('utf-8')
+    return value
+
+
 def history_payload(data, *, audio=False):
     # Provider payloads can include complete HTTP requests, prompts, tool
     # credentials and model traces. These must never enter the delivery table.
@@ -69,7 +80,7 @@ def history_payload(data, *, audio=False):
             if files := [pick(f, 'file_id original_filename') for f in files if isinstance(f, dict)]:
                 turn['file_inputs'] = files
             turns.append(turn)
-    result = redact(result)
+    result = storable(redact(result))
     if data.get('audio_url') or data.get('full_audio'):
         result['has_audio'] = True
     if audio and data.get('full_audio'):

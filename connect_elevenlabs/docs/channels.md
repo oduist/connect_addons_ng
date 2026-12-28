@@ -47,7 +47,9 @@ request. WhatsApp needs an approved template and language. Single messages
 can take a JSON object with a `components` array. Use the same time zone
 for a whole campaign and set it on each recipient. Campaign Manager
 uses the selected agent branch and environment. Single requests use
-the provider's default agent routing.
+the provider's default agent routing. Outbound requests fill the built-in
+prompt variables with the contact's name and time zone. Previous topics,
+extensions and call identifiers stay empty.
 
 ## Launch and follow up
 

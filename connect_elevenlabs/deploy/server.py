@@ -39,7 +39,7 @@ class Completions:
                 event = json.loads(payload)
                 if event.get('error'):
                     raise ValueError('Completion provider error.')
-                for choice in event.get('choices', []):
+                for choice in event.get('choices') or []:
                     if choice.get('index', 0) == 0:
                         text = (choice.get('delta') or {}).get('content')
                         if isinstance(text, str) and text:

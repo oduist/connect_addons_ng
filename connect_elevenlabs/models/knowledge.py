@@ -169,7 +169,8 @@ class ElevenlabsKnowledge(models.Model):
 
     def action_crawl(self):
         client = self._client()
-        if self.crawl_id or self.state == 'unknown':
+        # On a linked document only an unconfirmed crawl leaves an error message.
+        if self.crawl_id or self.state == 'unknown' or (self.knowledge_id and self.error_message):
             raise ValidationError('Check the existing crawl first.')
         try:
             result = client.request('create_crawl_job_route', body={
@@ -179,7 +180,8 @@ class ElevenlabsKnowledge(models.Model):
         except ProviderError as error:
             if not error.uncertain:
                 raise
-            self.write({'state': 'unknown', 'error_message': str(error)})
+            # Agents can still use a document that is already linked.
+            self.write({'state': self.state if self.knowledge_id else 'unknown', 'error_message': str(error)})
             return notice(str(error), 'warning')
         self.write({'crawl_id': result['id'], 'crawl_info': display(result)})
         self.env['connect.settings']._elevenlabs_owned('crawl', self.crawl_id, add=True)
@@ -220,14 +222,22 @@ class ElevenlabsKnowledge(models.Model):
 
     def action_delete_remote(self):
         client = self._client(owned=True)
-        if self.agent_ids or self._dependencies(client):
-            raise ValidationError('Remove local and remote dependencies before deleting this document.')
-        if self.document_type == 'folder':
-            children = client.request('get_knowledge_base_list_route', query={
-                'parent_folder_id': self.knowledge_id, 'page_size': 1})
-            if children['documents']:
-                raise ValidationError('Move the contents before deleting a folder.')
-        client.request('delete_knowledge_base_document', {'documentation_id': self.knowledge_id})
+        in_use = 'Remove local and remote dependencies before deleting this document.'
+        if self.agent_ids:
+            raise ValidationError(in_use)
+        try:
+            if self._dependencies(client):
+                raise ValidationError(in_use)
+            if self.document_type == 'folder':
+                children = client.request('get_knowledge_base_list_route', query={
+                    'parent_folder_id': self.knowledge_id, 'page_size': 1})
+                if children['documents']:
+                    raise ValidationError('Move the contents before deleting a folder.')
+            client.request('delete_knowledge_base_document', {'documentation_id': self.knowledge_id})
+        except ProviderError as error:
+            # Already deleted in ElevenLabs. Release the local link.
+            if error.status_code != 404:
+                raise
         self.env['connect.settings']._elevenlabs_owned('document', self.knowledge_id, remove=True)
         self.write({'state': 'draft', 'knowledge_id': False, 'remote_name': False, 'dependencies': False})
         return notice('Remote document removed. Local draft retained.')
@@ -265,9 +275,18 @@ class ElevenlabsKnowledge(models.Model):
                                               url=item.get('url') or False))
             if 'folder_parent_id' in item:
                 parents[uid] = item['folder_parent_id']
+        moved = []
         for uid, parent in parents.items():
             if not parent or parent in known:
-                known[uid].parent_id = known[parent] if parent else False
+                folder = known[parent] if parent else self.browse()
+                if known[uid].parent_id != folder:
+                    moved.append((known[uid], folder))
+        # Detach first. Folders that swapped places must not look like a cycle.
+        for doc, _folder in moved:
+            doc.parent_id = False
+        for doc, folder in moved:
+            if folder:
+                doc.parent_id = folder
         return {'synced_count': created, 'total_found': total}
 
     def action_view_agents(self):

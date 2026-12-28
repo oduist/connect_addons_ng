@@ -67,6 +67,69 @@ class TestOutbound(TransactionCase):
         with self.assertRaises(ValidationError):
             self.campaign.action_reconcile()
 
+    def test_failed_reconciliation_stays_unknown(self):
+        self.campaign.action_preview()
+        self.campaign.action_queue()
+        self.client.request.side_effect = [self.sender, ProviderError('submit_campaign')]
+        self.campaign._cron_dispatch()
+        # Neither a failed sender check nor a rate limit settles the first submission.
+        for failure in ([ProviderError('get_phone_number_route', 401)],
+                        [dict(self.sender, assigned_agent={'agent_id': 'other'})],
+                        [self.sender, ProviderError('submit_campaign', 429)]):
+            self.campaign.action_reconcile()
+            self.client.request.side_effect = failure
+            self.campaign._cron_dispatch()
+            self.assertEqual(self.campaign.state, 'unknown')
+
+    def test_invalid_request_is_rejected_in_preview(self):
+        self.partner.elevenlabs_consent = 'wa_message'
+        self.campaign.write({'mode': 'single', 'channel': 'wa_message', 'template_name': 'test',
+                             'template_params': '{"components": {}}'})
+        with self.assertRaises(ValidationError):
+            self.campaign.action_preview()
+        self.campaign.template_params = '{"components": []}'
+        self.campaign.action_preview()
+        self.assertEqual(self.campaign.state, 'review')
+
+    def test_outbound_requests_fill_prompt_variables(self):
+        for mode in ('single', 'campaign'):
+            self.campaign.mode = mode
+            operation, body = self.campaign._submission()
+            body = self.campaign._request_body(operation, body)
+            row = body['recipients'][0] if mode == 'campaign' else body
+            variables = row['conversation_initiation_client_data']['dynamic_variables']
+            self.assertGreaterEqual(variables.keys(), self.agent._session_variables().keys())
+            self.assertEqual(variables['partner_name'], self.partner.name)
+            self.assertEqual(variables['existing_partner'], 'Yes')
+            self.assertEqual(variables['previous_topics'], '')
+
+    def test_import_batches_from_list_button(self):
+        self.client.pages.return_value = [
+            {'id': 'legacy', 'name': 'Legacy', 'agent_id': self.agent.agent_uid, 'status': 'completed'}]
+        self.assertNotEqual(getattr(type(self.campaign).action_import_batches, '_api', None), 'model')
+        self.campaign.browse().action_import_batches()
+        batch = self.campaign.search([('remote_uid', '=', 'legacy')])
+        self.assertEqual((batch.mode, batch.state), ('batch', 'done'))
+
+    def test_suppress_archived_recipient_without_contact_rights(self):
+        manager = new_test_user(self.env, login='el_suppress_admin', groups='connect.group_admin')
+        self.campaign.write({'state': 'active', 'remote_uid': 'c2'})
+        self.env['connect.settings'].sudo()._elevenlabs_owned('campaign', 'c2', add=True)
+        self.partner.active = False
+        campaign = self.campaign.with_user(manager)
+        campaign.invalidate_recordset()
+        self.assertEqual(campaign.partner_ids, self.partner)
+        campaign.suppress_partner = self.partner
+        self.client.request.side_effect = [
+            {'campaign_id': 'c2', 'agent_id': self.agent.agent_uid, 'status': 'active'},
+            {'has_calls_in_flight': False},
+        ]
+        self.client.pages.return_value = [{'lead_id': 'lead', 'recipient_id': str(self.partner.id)}]
+        campaign.action_suppress()
+        self.assertEqual(self.partner.elevenlabs_consent, 'blocked')
+        self.assertEqual(self.client.request.call_args.args,
+                         ('suppress_lead', {'campaign_id': 'c2', 'lead_id': 'lead'}))
+
     def test_schedule_and_consent(self):
         self.campaign.write({'weekdays': '0,1,2,3,4', 'start_hour': 9, 'end_hour': 17})
         when = datetime(2026, 12, 21, 12)
