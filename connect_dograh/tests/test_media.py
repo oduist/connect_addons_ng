@@ -49,8 +49,7 @@ class TestDograhProvider(TransactionCase):
         names = (
             'aiohttp', 'fastapi', 'loguru', 'api', 'api.db', 'api.utils',
             'api.utils.common', 'api.services', 'api.services.telephony',
-            'api.services.telephony.base', 'api.services.campaign',
-            'api.services.campaign.campaign_call_dispatcher',
+            'api.services.telephony.base', 'api.services.telephony.status_processor',
             'api.services.pipecat', 'api.services.pipecat.run_pipeline',
             'dograh_fs', 'dograh_fs.media', 'dograh_fs.strategies',
         )
@@ -67,6 +66,9 @@ class TestDograhProvider(TransactionCase):
             'account_id': 'odoo', 'odoo_url': 'https://odoo.example.com',
             'service_token': 'token'})
         self.db = self.modules['api.db'].db_client
+        processor = self.modules['api.services.telephony.status_processor']
+        processor.StatusCallbackRequest = SimpleNamespace
+        self.report = processor._process_status_update = AsyncMock()
 
     def test_originate_stores_the_channel_on_the_run(self):
         self.modules['api.utils.common'].get_backend_endpoints = AsyncMock(
@@ -82,22 +84,29 @@ class TestDograhProvider(TransactionCase):
         self.db.update_workflow_run.assert_awaited_once_with(
             run_id=3, gathered_context={'call_id': 'uuid-1'})
 
-    def test_ended_call_releases_its_campaign_slot(self):
+    def test_ended_call_reports_its_outcome(self):
         self.module.resolve_call_uuid = AsyncMock(return_value='uuid-1')
         control = self.modules['dograh_fs.strategies'].OdooHangupStrategy.return_value
         control.connected = AsyncMock(return_value=True)
         control.execute_hangup = AsyncMock(return_value=True)
-        release = AsyncMock()
-        self.modules[
-            'api.services.campaign.campaign_call_dispatcher'
-        ].campaign_call_dispatcher.release_call_slot = release
         run = self.modules['api.services.pipecat.run_pipeline']
         run.run_pipeline_telephony = AsyncMock(side_effect=[None, RuntimeError('dropped')])
         asyncio.run(self.provider.handle_websocket(MagicMock(), 1, 2, 3))
-        release.assert_awaited_once_with(3)
+        self.report.assert_awaited_once_with(
+            3, SimpleNamespace(call_id='uuid-1', status='completed'))
         with self.assertRaises(RuntimeError):
             asyncio.run(self.provider.handle_websocket(MagicMock(), 1, 2, 4))
-        release.assert_awaited_with(4)
+        self.report.assert_awaited_with(
+            4, SimpleNamespace(call_id='uuid-1', status='completed'))
+        control.connected.return_value = False
+        with self.assertRaises(RuntimeError):
+            asyncio.run(self.provider.handle_websocket(MagicMock(), 1, 2, 5))
+        self.report.assert_awaited_with(
+            5, SimpleNamespace(call_id='uuid-1', status='failed'))
+        self.module.resolve_call_uuid.side_effect = ValueError('no channel')
+        with self.assertRaises(ValueError):
+            asyncio.run(self.provider.handle_websocket(MagicMock(), 1, 2, 6))
+        self.report.assert_awaited_with(6, SimpleNamespace(call_id='', status='failed'))
 
     def test_overlay_build_rejects_missing_abstract_methods(self):
         with tempfile.TemporaryDirectory() as root:

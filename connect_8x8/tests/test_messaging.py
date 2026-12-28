@@ -2,7 +2,7 @@
 from unittest.mock import patch
 
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.tests import tagged
+from odoo.tests import new_test_user, tagged
 from odoo.tools import mute_logger
 
 from odoo.addons.connect_8x8.models.settings import Settings
@@ -310,3 +310,27 @@ class TestEightX8Messaging(EightX8TestCommon):
             self.assertEqual(chatter.author_id, partner)
             # Messages of one transaction share the creation time.
             sent.sudo().unlink()
+
+    def test_only_connect_users_can_send(self):
+        portal = new_test_user(
+            self.env, login='eightx8_portal', groups='base.group_portal')
+        employee = new_test_user(self.env, login='eightx8_no_role')
+        with patch.object(Settings, 'eightx8_sms_request', autospec=True) as api, \
+                patch.object(Settings, '_get_message_provider', autospec=True,
+                             return_value='8x8'):
+            for user in (portal, employee):
+                with self.assertRaises(AccessError):
+                    self.env['connect.message'].with_user(user).send(
+                        '+15550009999', 'Hello', outgoing_callerid='+15550001234')
+        api.assert_not_called()
+
+    def test_undelivered_message_can_be_retried_from_the_form(self):
+        _captured, message = self._send(
+            {'umid': 'umid-retry', 'status': {'code': 'QUEUED'}})
+        message = message.with_user(self.sender.user)
+        self.assertFalse(message.eightx8_can_retry)
+        message.sudo().status = 'undelivered'
+        self.assertTrue(message.eightx8_can_retry)
+        # The core button already serves this status.
+        message.sudo().status = 'failed'
+        self.assertFalse(message.eightx8_can_retry)

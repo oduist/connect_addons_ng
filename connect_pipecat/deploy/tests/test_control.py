@@ -1,9 +1,11 @@
 """Offline call-control and CDR recovery tests for the Pipecat worker."""
 import asyncio
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
+from loguru import logger as pipecat_logger
 from pipecat.frames.frames import (
     FunctionCallFromLLM,
     LLMContextFrame,
@@ -16,9 +18,11 @@ from pipecat.processors.filters.identity_filter import IdentityFilter
 from pipecat.services.llm_service import LLMService
 from pipecat.services.settings import LLMSettings, TTSSettings
 from pipecat.services.tts_service import TTSService
+from starlette.testclient import TestClient
 from starlette.websockets import WebSocketState
 
 from connect_pipecat_service import bot
+from connect_pipecat_service.app import build_app
 from connect_pipecat_service.bot import CallState, run_call
 from connect_pipecat_service.odoo_client import OdooClient
 
@@ -26,7 +30,7 @@ from connect_pipecat_service.odoo_client import OdooClient
 @pytest.mark.asyncio
 async def test_disconnect_waits_for_transfer_reply():
     odoo = AsyncMock()
-    state = CallState('leg', 1, odoo)
+    state = CallState('leg', 1, odoo, transfer_requested=True)
     stopped = asyncio.Event()
     transferred = asyncio.Event()
 
@@ -49,7 +53,7 @@ async def test_disconnect_waits_for_transfer_reply():
 @pytest.mark.asyncio
 async def test_rejected_commands_do_not_mark_call_ended():
     odoo = AsyncMock()
-    state = CallState('leg', 1, odoo)
+    state = CallState('leg', 1, odoo, transfer_requested=True)
     odoo.transfer.return_value = {'ok': False}
     assert not await state.transfer()
     odoo.hangup.side_effect = [{'ok': False}, {'ok': True}]
@@ -142,6 +146,9 @@ async def test_greeting_is_transcribed_once():
 
 
 class GoodbyeLLM(LLMService):
+    tools = ('end_call',)
+    interrupt = False
+
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
         if not isinstance(frame, LLMContextFrame):
@@ -150,8 +157,35 @@ class GoodbyeLLM(LLMService):
         await self.push_frame(LLMFullResponseStartFrame())
         await self.push_frame(LLMTextFrame('Goodbye.'))
         await self.run_function_calls([FunctionCallFromLLM(
-            function_name='end_call', tool_call_id='1', arguments={}, context=frame.context)])
+            function_name=tool, tool_call_id=tool, arguments={}, context=frame.context)
+            for tool in self.tools])
         await self.push_frame(LLMFullResponseEndFrame())
+        if self.interrupt:
+            self.create_task(self._interrupt())
+
+    async def _interrupt(self):
+        await asyncio.sleep(0.3)
+        await self.broadcast_interruption()
+
+
+async def _run_goodbye(websocket, odoo, *tools, interrupt=False):
+    odoo.get_agent.return_value = {
+        'greeting': '', 'max_duration': 20, 'transfer': {'enabled': True},
+        'stt': {'api_key': 'x'}, 'llm': {'api_key': 'x'}, 'tts': {'api_key': 'x'},
+    }
+    llm = GoodbyeLLM(settings=LLMSettings(
+        model=None, system_instruction=None, temperature=None, max_tokens=None, top_p=None,
+        top_k=None, frequency_penalty=None, presence_penalty=None, seed=None,
+        filter_incomplete_user_turns=False, user_turn_completion_config=None))
+    llm.tools = tools
+    llm.interrupt = interrupt
+    tts = FakeTTS(push_start_frame=True, push_stop_frames=True, settings=TTSSettings(
+        model=None, voice=None, language=None))
+    with patch.object(bot, '_build_stt', return_value=IdentityFilter()), \
+            patch.object(bot, '_build_llm', return_value=llm), \
+            patch.object(bot, '_build_tts', return_value=tts), \
+            patch.object(bot, '_summarize', new_callable=AsyncMock, return_value=''):
+        await asyncio.wait_for(run_call(websocket, 'leg', 1, odoo), 30)
 
 
 @pytest.mark.asyncio
@@ -165,25 +199,93 @@ async def test_goodbye_is_played_before_hangup():
 
     odoo = AsyncMock()
     odoo.hangup.side_effect = hangup
-    odoo.get_agent.return_value = {
-        'greeting': '', 'max_duration': 20,
-        'stt': {'api_key': 'x'}, 'llm': {'api_key': 'x'}, 'tts': {'api_key': 'x'},
-    }
-    llm = GoodbyeLLM(settings=LLMSettings(
-        model=None, system_instruction=None, temperature=None, max_tokens=None, top_p=None,
-        top_k=None, frequency_penalty=None, presence_penalty=None, seed=None,
-        filter_incomplete_user_turns=False, user_turn_completion_config=None))
-    tts = FakeTTS(push_start_frame=True, push_stop_frames=True, settings=TTSSettings(
-        model=None, voice=None, language=None))
-    with patch.object(bot, '_build_stt', return_value=IdentityFilter()), \
-            patch.object(bot, '_build_llm', return_value=llm), \
-            patch.object(bot, '_build_tts', return_value=tts), \
-            patch.object(bot, '_summarize', new_callable=AsyncMock, return_value=''):
-        await asyncio.wait_for(run_call(websocket, 'leg', 1, odoo), 30)
+    await _run_goodbye(websocket, odoo, 'end_call')
     assert len(sent_at_hangup) == 1
     # The whole second of speech, not only the part before the output buffers.
     assert sent_at_hangup[0] >= 32000
     assert odoo.post_call_result.await_args.args[1] == 'Agent: Goodbye.'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('stop_closes_socket', [True, False])
+async def test_announcement_is_played_before_transfer(stop_closes_socket):
+    websocket = FakeWebSocket()
+    sent_at_transfer = []
+
+    async def transfer(_uuid, _agent_id):
+        sent_at_transfer.append(websocket.audio_bytes)
+        if stop_closes_socket:
+            # Stopping the fork closes the socket before Odoo replies.
+            await websocket.close()
+            await asyncio.sleep(0.1)
+        return {'ok': True}
+
+    odoo = AsyncMock()
+    odoo.transfer.side_effect = transfer
+    await _run_goodbye(websocket, odoo, 'transfer_to_human')
+    assert len(sent_at_transfer) == 1
+    assert sent_at_transfer[0] >= 32000
+    odoo.hangup.assert_not_awaited()
+    assert odoo.post_call_result.await_args.args[1] == 'Agent: Goodbye.'
+    assert odoo.post_call_result.await_args.kwargs['transferred']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('tools', [
+    ('transfer_to_human', 'end_call'), ('end_call', 'transfer_to_human'),
+])
+async def test_transfer_wins_over_end_call_in_the_same_reply(tools):
+    websocket = FakeWebSocket()
+    sent_at_transfer = []
+
+    async def transfer(_uuid, _agent_id):
+        sent_at_transfer.append(websocket.audio_bytes)
+        return {'ok': True}
+
+    odoo = AsyncMock()
+    odoo.transfer.side_effect = transfer
+    await _run_goodbye(websocket, odoo, *tools)
+    assert len(sent_at_transfer) == 1
+    assert sent_at_transfer[0] >= 32000
+    odoo.hangup.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_caller_who_interrupts_the_announcement_is_transferred():
+    websocket = FakeWebSocket()
+    sent_at_transfer = []
+
+    async def transfer(_uuid, _agent_id):
+        sent_at_transfer.append(websocket.audio_bytes)
+        await websocket.close()
+        return {'ok': True}
+
+    odoo = AsyncMock()
+    odoo.transfer.side_effect = transfer
+    await _run_goodbye(websocket, odoo, 'transfer_to_human', interrupt=True)
+    assert len(sent_at_transfer) == 1
+    # The rest of the announcement is dropped.
+    assert sent_at_transfer[0] < 32000
+    odoo.hangup.assert_not_awaited()
+
+
+def test_health_rejects_a_token_with_other_characters():
+    settings = SimpleNamespace(pipecat_service_token='t' * 24)
+    with TestClient(build_app(settings)) as client:
+        for token, status in (('t' * 24, 200), ('\xe9' * 24, 401)):
+            response = client.get(
+                '/health', headers={'Authorization': 'Bearer {}'.format(token).encode('latin-1')})
+            assert response.status_code == status
+
+
+def test_info_level_keeps_conversations_out_of_the_log(capsys):
+    from connect_pipecat_service.__main__ import configure_logging
+    configure_logging('INFO')
+    pipecat_logger.debug('Generating chat from context')
+    pipecat_logger.info('Sending killAudio')
+    output = capsys.readouterr().err
+    assert 'Sending killAudio' in output
+    assert 'Generating chat' not in output
 
 
 @pytest.mark.parametrize('code, expected', [

@@ -60,11 +60,11 @@ Methods:
 
 - Private `dograh_originate(to_number, websocket_url, from_number=None,
   run_id=None, media_watchdog=False)` accepts positive decimal run IDs
-  and validates inputs against originate-dialstring
+  and validates the destination and URL against originate-dialstring
   metacharacters ([ADR-140](decisions/140-originate-dialstring-injection.md)), resolves the outgoing route
   (`connect.freeswitch.outgoing_route._matching_route`), falls back to the
-  default `outgoing_callerid` when `from_number` is empty or reaches a
-  FreeSWITCH extension without being a configured CallerID, stamps
+  default `outgoing_callerid` when `from_number` is empty, is not a dialable number or
+  reaches a FreeSWITCH extension without being a configured CallerID, stamps
   `odoo_destination_number` and `odoo_caller_id_number` for the CDR, and runs
   `originate {origination_uuid,...,dograh_ws_url=...}<gateway-leg>
   dograh_outbound XML default`. Returns `(dict, http_status|None)`.
@@ -112,9 +112,11 @@ account_id_credential_field="account_id")`. Config credentials:
   `run_pipeline_telephony` (version-adaptive: `organization_id` on
   current Dograh, `user_id` on <= 1.41.0), `initiate_call` → builds the
   media WS URL, POSTs Odoo `/dograh/api/originate` and stores the
-  returned UUID on the run (the public API route does not). When a
-  connected call ends, `handle_websocket` releases its campaign slot and
-  caller number, as there is no status callback to do it.
+  returned UUID on the run (the public API route does not).
+  Odoo sends no status callbacks, so `handle_websocket` passes `completed`,
+  or `failed` when the media could not be connected, to Dograh's
+  `_process_status_update`. This releases the campaign slot and caller
+  number and counts answered calls in the campaign's failure rate.
   `supports_transfers()` → False (v1).
 - `serializers.py` — `FreeswitchFrameSerializer`: binary L16 both ways
   (stream-resampled), `{"type": "killAudio"}` on interruption, hangup
@@ -150,8 +152,8 @@ webhook, recording toggle, failure paths), `test_settings` (URL
 normalization, health check, token validation), `test_controllers`
 (hangup auth/dispatch), `test_originate` (route matching, caller-ID
 fallback, input validation, HTTP endpoint, dialplan hook), `test_media`
-(scope compatibility, delayed UUID persistence, the provider's run and
-campaign bookkeeping, and the overlay's abstract method check).
+(scope compatibility, delayed UUID persistence, the provider's run
+bookkeeping and call outcomes, and the overlay's abstract method check).
 
 ## Limitations (v1)
 

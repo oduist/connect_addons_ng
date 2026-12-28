@@ -51,6 +51,7 @@ class Settings(models.Model):
     def write(self, vals):
         # Older forms write the masked twin. Core only copies nonempty values.
         if not self.env.context.get('skip_protected_fields'):
+            vals = self._drop_masked_secrets(vals)
             for key in ('display_dograh_service_token', 'dograh_service_token'):
                 if key in vals:
                     token = (vals[key] or '').strip()
@@ -102,16 +103,16 @@ class Settings(models.Model):
             return {'error': 'invalid websocket_url'}, 400
         caller_number = re.sub(r'[\s()\-.]', '', from_number or '')
         CallerID = self.env['connect.freeswitch.outgoing_callerid'].sudo()
-        if (caller_number
-                and not CallerID.search_count([('number', '=', caller_number)], limit=1)
-                and self.env['connect.freeswitch.exten'].sudo()._find_by_dialed_number(
-                    caller_number)):
-            # Campaigns draw from every Dograh phone number, including the
-            # agent extensions, which a trunk cannot present as caller ID.
+        Exten = self.env['connect.freeswitch.exten'].sudo()
+        # Campaigns draw from every Dograh phone number, including the agent
+        # extensions, which a trunk cannot present as caller ID. Dograh lowers
+        # their case and adds a + to extensions of eight or more digits.
+        if not re.fullmatch(r'\+?[0-9*#]{1,20}', caller_number) or (
+                not CallerID.search_count([('number', '=', caller_number)], limit=1)
+                and (Exten._find_by_dialed_number(caller_number)
+                     or Exten.search_count(
+                         [('number', '=', caller_number.lstrip('+'))], limit=1))):
             caller_number = ''
-        if caller_number and not re.fullmatch(r'\+?[0-9*#]{1,20}',
-                                              caller_number):
-            return {'error': 'invalid from_number'}, 400
         if not caller_number:
             default_cid = CallerID.search([('is_default', '=', True)], limit=1)
             caller_number = default_cid.number or '' if default_cid else ''
