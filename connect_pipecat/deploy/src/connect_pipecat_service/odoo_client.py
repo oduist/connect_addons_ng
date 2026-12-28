@@ -9,6 +9,9 @@ logger = logging.getLogger(__name__)
 # would treat a completed transfer as failed and hang up on the caller.
 HANGUP_TIMEOUT = 70.0
 TRANSFER_TIMEOUT = 190.0
+# About two hours: Odoo creates the call only when the whole call has ended. The
+# caller can still be with a human, or parked because Odoo could not hang up.
+CALL_RESULT_RETRIES = 246
 
 
 class OdooClient:
@@ -45,15 +48,12 @@ class OdooClient:
     async def get_agent(self, agent_id: int):
         return await self._request('GET', '/pipecat/agent/{}'.format(agent_id))
 
-    async def post_call_result(self, call_uuid: str, transcript: str, summary: str,
-                               *, transferred=False):
-        # The FreeSWITCH CDR can land just after the media WebSocket closes.
-        # A longer retry window lets Odoo create the connect.channel first.
+    async def post_call_result(self, call_uuid: str, transcript: str, summary: str):
         return await self._request('POST', '/pipecat/call-result', json={
             'call_uuid': call_uuid,
             'transcript': transcript,
             'summary': summary,
-        }, retries=246 if transferred else 8)
+        }, retries=CALL_RESULT_RETRIES)
 
     async def hangup(self, call_uuid: str):
         return await self._request('POST', '/pipecat/hangup', json={
