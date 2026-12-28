@@ -145,7 +145,7 @@ class Partner(models.Model):
         return res
 
     def _normalize_phone(self, number):
-        if not number or self.env['connect.settings'].sudo().get_param('disable_phone_format'):
+        if not number:
             return number
         country = self._get_country()
         try:
