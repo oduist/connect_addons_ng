@@ -33,6 +33,50 @@ class TestCallLinks(ConnectAccountTestCommon):
         call._match_call_records()
         self.assertFalse(call.invoice)
 
+    def test_invoice_is_unlinked_without_access_to_it(self):
+        agent = new_test_user(
+            self.env(su=True), login='account_unlink_agent', groups='base.group_user,connect.group_user')
+        call = self._create_call(
+            partner=self.partner.id, invoice=self.invoice.id, answered_user=agent.id)
+        # Run the pending tracking of the fixtures. It would cache the invoice.
+        self.env.cr.flush()
+        self.env.invalidate_all()
+        # The fixture call disables tracking, so take the call without its context.
+        self.Call.with_user(agent).browse(call.id).unlink_invoice()
+        self.env.cr.flush()
+        self.assertFalse(call.invoice)
+        tracking = self.env['mail.tracking.value'].sudo().search([
+            ('mail_message_id.model', '=', 'connect.call'), ('mail_message_id.res_id', '=', call.id)])
+        self.assertEqual(tracking.mapped('old_value_char'), [self.invoice.display_name])
+
+    def test_corrected_contact_drops_the_old_invoice(self):
+        self.Settings.set_param('register_summary', True)
+        agent = new_test_user(
+            self.env(su=True), login='account_contact_agent', groups='base.group_user,connect.group_user')
+        customer = self._create_partner(name='Right Customer', phone='+380672222222')
+        call = self._create_call(
+            partner=self.partner.id, invoice=self.invoice.id, answered_user=agent.id)
+        self.env.invalidate_all()
+        with self.mock_connect_reload_view():
+            call.with_user(agent).write({
+                'partner': customer.id, 'summary': '<p>Discussed another account.</p>'})
+        self.assertEqual(call.partner, customer)
+        self.assertFalse(call.invoice)
+        self.assertFalse(self.env['mail.message'].sudo().search_count([
+            ('model', '=', 'account.move'), ('res_id', '=', self.invoice.id),
+            ('body', 'ilike', 'Discussed another account'),
+        ]))
+        # Nobody removed the link by hand, so the right invoice can be linked.
+        invoice = self._post_invoice(partner=customer)
+        call._match_call_records()
+        self.assertEqual(call.invoice, invoice)
+
+    def test_contact_of_the_invoiced_company_keeps_the_invoice(self):
+        contact = self._create_partner(name='Employee', parent_id=self.partner.id)
+        call = self._create_call(partner=self.partner.id, invoice=self.invoice.id)
+        call.partner = contact
+        self.assertEqual(call.invoice, self.invoice)
+
     def test_routed_call_uses_its_company(self):
         call = self._create_call(
             partner=self.partner.id, routing_company_id=self.other_company.id)
