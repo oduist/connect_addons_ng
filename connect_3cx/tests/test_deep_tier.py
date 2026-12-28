@@ -509,6 +509,25 @@ class TestThreeCXAgentWebhooks(HttpCase):
         self.env.invalidate_all()
         self.assertEqual(recording.sid, '58')
 
+    def test_journal_before_the_final_event_has_a_duration(self):
+        start = int(time.time()) - 60
+        self._post_json('/3cx/webhook/events', [participant_event(
+            status='Connected', callid=53, legid=1, ts=start,
+            answered_at=start + 2)])
+        response = self._post_json('/3cx/webhook/report_call', {
+            'call_type': 'Inbound',
+            'number': '+15551234567',
+            'agent': '101',
+            'start_utc_millis': str(int(start * 1000)),
+            'established_utc_millis': str(int((start + 2) * 1000)),
+            'end_utc_millis': str(int((start + 44) * 1000)),
+            'transcription': 'Synthetic transcript.',
+        })
+        self.assertTrue(response.json().get('merged'))
+        recording = self.env['connect.recording'].search(
+            [('call_sid', '=', '3cxcc-53-1')])
+        self.assertEqual(recording.duration, 42)
+
     def test_journal_merges_after_a_long_queue_wait(self):
         start = time.time() - 3600
         rings = start + 600
