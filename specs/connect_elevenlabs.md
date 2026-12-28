@@ -239,6 +239,10 @@ relative Odoo paths only. Tools support batch creation and typed constants.
 
 Tools with customer data validate `sip_connect_call_ref` together with
 `sip_connect_channel_sid`, the agent, company and active call lifetime.
+The status of the caller's own leg decides whether the call is active. The
+call status applies only when the leg has none, as for a native call. A caller who
+returns to the same agent within one carrier call starts another conversation. It is
+linked to the call, which keeps the summary of the first one.
 Initiation binds a native phone leg when the authenticated callback includes
 both numbers and a provider SID. Terminal calls fail closed even before
 post-call processing. With zero retention, skip personal initiation data,
