@@ -127,6 +127,7 @@ class ProjectCall(models.Model):
             # make a contact created from the form replace the caller.
             context.update({
                 'connect_call_id': self.id,
+                'connect_task_call_id': self.id,
                 'default_partner_id': self.partner.id,
                 'default_name': 'Call {} {}'.format('to' if outgoing else 'from', party),
             })
