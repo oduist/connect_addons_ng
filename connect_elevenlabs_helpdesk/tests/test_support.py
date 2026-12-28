@@ -27,6 +27,17 @@ class TestSupportDraft(TransactionCase):
             self.assertEqual(ticket.name, 'Missing item')
             api.assert_not_called()
 
+    def test_linked_ticket_opens_from_another_selected_company(self):
+        company = self.env['res.company'].create({'name': 'Second support company'})
+        team = self.env['helpdesk.team'].sudo().with_company(company).create({
+            'name': 'Second support', 'company_id': company.id})
+        ticket = self.env['helpdesk.ticket'].sudo().with_company(company).create({
+            'name': 'Linked elsewhere', 'team_id': team.id, 'elevenlabs_support_id': 'support-2'})
+        settings = self.env['connect.settings'].sudo().with_context(
+            allowed_company_ids=[self.env.company.id, company.id])
+        local = settings._catalog_local_action('get_ticket', {'subject': 'Remote', 'id': 'support-2'})
+        self.assertEqual(local.get('res_id'), ticket.id)
+
     def test_provider_content_opens_an_escaped_unsaved_ticket(self):
         tickets = self.env['helpdesk.ticket'].sudo()
         before = tickets.search_count([])
