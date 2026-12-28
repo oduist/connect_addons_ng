@@ -19,6 +19,7 @@ class BirdNumber(models.Model):
     _name = 'connect.bird.number'
     _description = 'Bird Number'
     _order = 'number'
+    _rec_names_search = ['name', 'number']
 
     sid = fields.Char('Number ID', index=True, readonly=True)
     number = fields.Char(
