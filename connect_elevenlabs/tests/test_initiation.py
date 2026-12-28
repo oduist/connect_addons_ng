@@ -87,6 +87,23 @@ class TestInitiationPayload(TransactionCase):
         self.assertEqual(dyn['partner_id'], str(partner.id))
         self.assertEqual(call.partner, partner)
 
+    def test_forwarded_customer_leg_keeps_its_tools_after_the_colleague_hangs_up(self):
+        agent = self.env['connect.elevenlabs_agent'].sudo().create({
+            'name': 'Forward agent', 'agent_uid': 'agent_forwarded_leg'})
+        call = self.env['connect.call'].sudo().create({
+            'caller': '+15559999999', 'called': '+15551110777', 'direction': 'outgoing',
+            'status': 'in-progress', 'elevenlabs_agent': agent.id})
+        channels = self.env['connect.channel'].sudo()
+        colleague = channels.create({'call': call.id, 'sid': 'CAcolleague', 'status': 'in-progress'})
+        channels.create({'call': call.id, 'sid': 'CAcustomer', 'status': 'in-progress',
+                         'parent_sid': colleague.sid, 'parent_channel': colleague.id})
+        for source in ({'call_ref': str(call.id), 'parent_sid': 'CAcustomer'}, {'call_sid': 'CAcustomer'}):
+            colleague.status = call.status = 'in-progress'
+            dyn = self._payload(agent_uid=agent.agent_uid, **source)['dynamic_variables']
+            self.assertEqual(dyn['sip_connect_channel_sid'], 'CAcustomer')
+            colleague.status = call.status = 'completed'
+            self.assertEqual(call._elevenlabs_tool_call(dyn), call)
+
     def test_called_number_never_identifies_a_caller_without_a_number(self):
         owner = self.env['res.partner'].create({'name': 'Number owner', 'phone': '+15551110666'})
         agent = self.env['connect.elevenlabs_agent'].sudo().create({
