@@ -30,7 +30,7 @@ from .config import (
 )
 from .handler import CallControlHandler, EVENT_UPSERT
 from .odoo_client import OdooClient
-from .state import ParticipantRegistry
+from .state import ParticipantRegistry, same_call
 from .tcx_api import ThreeCXClient
 
 logger = logging.getLogger(__name__)
@@ -130,9 +130,11 @@ class Reconciler:
             info = self.registry.get(entity)
             status = participant.get("status")
             # A changed status means its Upsert was missed; without it an
-            # answered call would end as unanswered.
-            if info is not None and (
-                    not status or status == info.state.get("status")):
+            # answered call would end as unanswered. An entry restored from
+            # disk is sent again: its events may not have reached Odoo.
+            if info is not None and info.last_seen is None \
+                    and same_call(info.state, participant) and (
+                        not status or status == info.state.get("status")):
                 continue
             await self.handler.handle_message({
                 "event": {"event_type": EVENT_UPSERT, "entity": entity},
@@ -161,6 +163,7 @@ class Reconciler:
                 await self._reconcile_participants()
             except Exception as exc:
                 logger.warning("Participant reconcile failed: %s", exc)
+            self.registry.save()
 
     async def run(self) -> None:
         # Initial config pull so the agent picks up credentials on boot.
