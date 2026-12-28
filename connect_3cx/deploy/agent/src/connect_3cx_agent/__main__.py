@@ -24,6 +24,7 @@ from .config import (
     AgentSettings,
     apply_cache_to_settings,
     load_runtime_cache,
+    participants_path,
     runtime_cache_path,
 )
 from .handler import CallControlHandler
@@ -111,7 +112,10 @@ async def run(settings: AgentSettings) -> None:
         batch_window=settings.event_batch_window,
     )
     tcx = ThreeCXClient(settings)
-    registry = ParticipantRegistry(ttl=settings.participant_ttl)
+    registry = ParticipantRegistry(
+        ttl=settings.participant_ttl,
+        path=participants_path(settings.state_path))
+    registry.load()
     handler = CallControlHandler(tcx=tcx, odoo=odoo, registry=registry)
     ws = CallControlWS(tcx=tcx, handler=handler, trace=settings.ws_trace)
     recordings = RecordingPoller(
@@ -162,6 +166,7 @@ async def run(settings: AgentSettings) -> None:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        registry.save()
         try:
             await asyncio.wait_for(odoo.flush(), timeout=FLUSH_TIMEOUT)
         except Exception as exc:

@@ -3,7 +3,9 @@
 journaling into the ledger, and contact creation."""
 import json
 from datetime import datetime
+from unittest.mock import patch
 
+from odoo.exceptions import ValidationError
 from odoo.tests import tagged, HttpCase, new_test_user
 
 from .common import API_KEY, setup_threecx_settings
@@ -268,6 +270,16 @@ class TestThreeCXWebhooks(HttpCase):
         self.assertEqual(recording.call, channel.call)
         self.assertIn('Customer asked about pricing.', channel.call.summary)
 
+    def test_failed_journal_leaves_no_partial_call(self):
+        with patch.object(
+                self.env.registry['connect.call'], 'process_call_event',
+                autospec=True, side_effect=ValidationError('rejected')), \
+                self.assertLogs('odoo.addons.connect_3cx', 'ERROR'):
+            response = self._journal(number='+15550007777')
+        self.assertEqual(response.status_code, 500)
+        self.assertFalse(self.Channel.search(
+            [('caller_number', '=', '+15550007777')]))
+
     def test_journal_bad_payload(self):
         self.assertEqual(
             self._post('/3cx/webhook/report_call',
@@ -298,6 +310,23 @@ class TestThreeCXWebhooks(HttpCase):
         self.assertEqual(partner.email, 'john@example.com')
         self.assertEqual(partner.company_name, 'ACME')
         self.assertEqual(contact['entity_type'], 'Person')
+
+    def test_failed_contact_is_not_saved(self):
+        Partner = self.env.registry['res.partner']
+        create = Partner.create
+
+        def rejected(records, vals_list):
+            create(records, vals_list)
+            raise ValidationError('rejected')
+
+        with patch.object(Partner, 'create', autospec=True,
+                          side_effect=rejected), \
+                self.assertLogs('odoo.addons.connect_3cx', 'ERROR'):
+            response = self._post('/3cx/webhook/create_contact', {
+                'last_name': '3CX Rejected'})
+        self.assertEqual(response.status_code, 500)
+        self.assertFalse(self.env['res.partner'].search(
+            [('name', '=', '3CX Rejected')]))
 
     def test_create_contact_requires_data(self):
         self.assertEqual(
