@@ -35,8 +35,8 @@ class HrCall(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         if not self._can_set_employee():
-            vals_list = [{name: value for name, value in vals.items() if name not in LINK_FIELDS}
-                         for vals in vals_list]
+            # Set the values: a missing one would be taken from default_employee in the context.
+            vals_list = [dict(vals, **dict.fromkeys(LINK_FIELDS, False)) for vals in vals_list]
         return super().create(vals_list)
 
     def write(self, vals):
