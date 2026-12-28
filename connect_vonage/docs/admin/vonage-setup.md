@@ -88,6 +88,11 @@ Imported numbers appear under **Connect → Vonage → Numbers**. Set each numbe
 (Connect → Vonage → NCCO — static JSON, jinja2-templated JSON, Python
 or `model.method`).
 
+A call flow waits 1 to 600 seconds for keypad input. Other values are
+adjusted to this range.
+Set a default outgoing caller ID to choose the number shown for withheld
+and internal callers. Without one, Vonage picks a number of the application.
+
 ## Recordings and voicemail
 
 Vonage recording files require JWT authentication, so recordings are
