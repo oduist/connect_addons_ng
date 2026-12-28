@@ -34,8 +34,10 @@ async def test_reconnect_moves_to_new_pbx(settings, monkeypatch):
             await asyncio.wait_for(connected.wait(), timeout=5)
             assert seen["old"].is_set()
             settings.pbx_url = url(new)
+            ws.handler.registry.confirm_all.assert_not_called()
             await ws.reconnect()
             await asyncio.wait_for(seen["new"].wait(), timeout=5)
+            ws.handler.registry.confirm_all.assert_called_once_with()
         finally:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
