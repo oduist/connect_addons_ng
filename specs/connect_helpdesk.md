@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Helpdesk
 - **Technical:** `connect_helpdesk`
-- **Version:** 19.0.1.0.5
+- **Version:** 19.0.1.0.6
 - **Depends:** `connect`, `helpdesk`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -62,7 +62,7 @@ Links calls to helpdesk tickets.
 
 | Method | Description |
 |--------|-------------|
-| `_match_call_records()` | Match tickets only when `_get_contact_number()` supplies a number. The same guard applies to manual matching and `partner_phone` defaults. Auto-created tickets can use a display label as the name. |
+| `_match_call_records()` | Match tickets only when `_get_contact_number()` supplies a number. The same guard applies to manual matching and `partner_phone` defaults, which also skip names such as `anonymous`. Auto-created tickets can use a display label as the name. |
 | `register_call()` | Override: after call fully ends, run `_auto_create_ticket()` if configured |
 | `_auto_create_ticket()` | Private: implements auto-creation logic by direction/status/unknown-caller |
 | `_get_ref()` | Override: returns `helpdesk.ticket,<id>` if ticket is set |
@@ -89,15 +89,15 @@ Adds phone-lookup and a back-reference to calls.
 |-------|------|-------|
 | `connect_calls` | One2many → `connect.call` (field: `ticket`) | All calls linked to this ticket |
 | `connect_calls_count` | Integer | Nonstored count under the viewer’s call record rules |
-| `phone_normalized` | Char, stored indexed | `+` + `strip_number(partner_phone)`; used for lookup |
+| `phone_normalized` | Char, stored indexed | `partner_phone` in E.164 (customer, then company country); only stripped when `disable_phone_format` is on or parsing fails. Used for lookup |
 
 **Additional Methods:**
 
 | Method | Description |
 |--------|-------------|
-| `get_ticket_by_number(number, country=None)` | Public: find an open ticket by phone, tries `+<digits>` then raw digits |
+| `get_ticket_by_number(number, country=None)` | Public: find an open ticket by phone, tries `+<digits>`, raw digits, then E.164 in the current company's country. Skips values that are not numbers |
 | `_search_ticket_by_number(number)` | Private: scoped to active records in non-folded stages |
-| `_get_connect_calls_count()` | Group visible calls by linked record for this user |
+| `_get_connect_calls_count()` | Group visible calls by linked record for this user; 0 without access to calls |
 | `_get_phone_normalized()` | Compute |
 | `create()` | Override: if `connect_call_id` in context, link the new ticket to that call |
 
@@ -154,9 +154,9 @@ None in this first iteration.
 
 ## Tests
 
-The `connect_helpdesk/tests/` package exists but currently ships no tests
-(`tests/__init__.py` is empty). When tests are added, place them there and run
-via oduflow: `run_odoo_tests connect_helpdesk`.
+`tests/test_ticket.py` covers matching, auto-creation, company routing and
+access. `tests/test_contact_documents.py` covers the contact document bridge.
+Run them via oduflow: `run_odoo_tests connect_helpdesk`.
 
 Automatic matching runs in the current company before the call log is posted,
 even if the first event arrives at hangup. The Calls button counts only calls

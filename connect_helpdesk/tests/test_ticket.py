@@ -1,5 +1,7 @@
 from unittest.mock import patch
 
+from psycopg2.errors import SerializationFailure
+
 from odoo.exceptions import ValidationError
 from odoo.tests import TransactionCase, new_test_user, tagged
 
@@ -94,3 +96,62 @@ class TestTicketRouting(TransactionCase):
             call.ticket = wrong
         call._match_call_records()
         self.assertEqual(call.ticket, right)
+
+
+@tagged('post_install', '-at_install')
+class TestTicketFromCall(TransactionCase):
+
+    def setUp(self):
+        super().setUp()
+        self.env.company.country_id = self.env.ref('base.us')
+        self.tickets = self.env['helpdesk.ticket']
+        self.team = self.env['helpdesk.team'].create({
+            'name': 'Phone support', 'company_id': self.env.company.id})
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('disable_phone_format', False)
+        settings.set_param('auto_create_tickets_for_in_calls', True)
+        settings.set_param('auto_create_tickets_for_in_missed_calls', True)
+        settings.set_param('auto_create_tickets_team', self.team.id)
+        settings.set_param('auto_create_tickets_user', False)
+
+    def _call(self, **values):
+        return self.env['connect.call'].sudo().with_context(tracking_disable=True).create({
+            'caller': '+12025550141', 'called': '+12025550142', 'status': 'no-answer',
+            'direction': 'incoming', **values})
+
+    def test_conflicting_updates_reach_odoo_retry(self):
+        call = self._call()
+        channel = self.env['connect.channel'].create({
+            'sid': 'helpdesk-conflict', 'call': call.id, 'caller': call.caller, 'called': call.called,
+            'technical_direction': 'inbound', 'status': 'completed'})
+        with patch.object(type(self.tickets), 'get_ticket_by_number', autospec=True,
+                          side_effect=SerializationFailure):
+            with self.assertRaises(SerializationFailure):
+                call._match_call_records()
+        with patch.object(type(call), '_auto_create_ticket', autospec=True, side_effect=SerializationFailure):
+            with self.assertRaises(SerializationFailure):
+                self.env['connect.call'].register_call(channel, {})
+
+    def test_local_phone_format_matches_international_caller(self):
+        ticket = self.tickets.create({
+            'name': 'Local format', 'partner_phone': '(202) 555-0141', 'team_id': self.team.id})
+        self.assertEqual(ticket.phone_normalized, '+12025550141')
+        for number in ('+12025550141', '2025550141'):
+            self.assertEqual(self.tickets.get_ticket_by_number(number), ticket)
+
+    def test_withheld_callers_get_separate_tickets(self):
+        for caller in ('anonymous', False):
+            first, second = self._call(caller=caller), self._call(caller=caller)
+            self.assertTrue(first._auto_create_ticket())
+            self.assertTrue(first.ticket.name)
+            self.assertFalse(first.ticket.partner_phone)
+            second._match_call_records()
+            self.assertFalse(second.ticket)
+            self.assertNotIn('default_partner_phone', second.create_ticket_button()['context'])
+
+    def test_helpdesk_user_without_connect_role_reads_tickets(self):
+        agent = new_test_user(self.env, login='helpdesk_only', groups='helpdesk.group_helpdesk_user')
+        ticket = self.tickets.create({'name': 'No phone role', 'team_id': self.team.id})
+        self._call(ticket=ticket.id)
+        self.assertEqual(ticket.connect_calls_count, 1)
+        self.assertEqual(ticket.with_user(agent).connect_calls_count, 0)

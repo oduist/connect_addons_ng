@@ -27,7 +27,8 @@
         <field name="inherit_id" ref="helpdesk.helpdesk_tickets_view_tree"/>
         <field name="arch" type="xml">
             <field name="stage_id" position="after">
-                <field name="connect_calls_count" string="Calls" optional="hide"/>
+                <field name="connect_calls_count" string="Calls" optional="hide"
+                       groups="connect.group_user"/>
             </field>
         </field>
     </record>
