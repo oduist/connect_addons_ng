@@ -157,6 +157,41 @@ class TestInfobipMessageSend(InfobipTestCommon):
         whatsapp.assert_called_once_with(
             sender, '+15550002222', 'Test', res_model=None, res_id=None)
 
+    def test_recipient_is_stored_like_an_inbound_number(self):
+        for typed, stored in [
+            ('1 555 000 2222', '+15550002222'),
+            ('0044 20 7946 0018', '+442079460018'),
+            ('+44 (0)20 7946 0018', '+442079460018'),
+        ]:
+            with patch(REQUESTS_PATH, return_value=self._send_response()):
+                message = self.env['connect.message'].send(typed, 'Hello!')
+            self.assertEqual(message.to_number, stored)
+
+    def _failed_sms(self, **values):
+        return self.env['connect.message'].sudo().create({
+            'from_number': '+15550001111', 'to_number': '+15550002222',
+            'status': 'undeliverable', 'message_type': 'sms', 'body': 'Test',
+            'sender_user': self.env.user.id, **values})
+
+    def test_retry_ignores_the_model_of_an_uninstalled_module(self):
+        message = self._failed_sms(res_model='removed.model', res_id=1)
+        with patch(REQUESTS_PATH, return_value=self._send_response()):
+            message.action_retry()
+        self.assertTrue(self.env['connect.message'].search([('message_sid', '=', 'msg-1')]))
+
+    def test_sms_from_the_ledger_continues_on_the_linked_record(self):
+        partner = self.env['res.partner'].create({'name': 'Customer'})
+        source = self.env['connect.message'].sudo().create({
+            'from_number': '+15550002222', 'to_number': '+15550001111',
+            'status': 'received', 'message_type': 'sms', 'partner': partner.id})
+        for link in ({}, {'res_model': 'res.partner', 'res_id': partner.id}):
+            source.write(link)
+            with patch(REQUESTS_PATH, return_value=self._send_response()):
+                message = self.env['connect.message'].send(
+                    '+15550002222', 'Hi', res_id=source.id, res_model='connect.message')
+            self.assertEqual((message.res_model, message.res_id), ('res.partner', partner.id))
+        self.assertTrue(partner.message_ids.filtered(lambda m: 'Hi' in (m.body or '')))
+
     def test_send_needs_access_to_messages_and_the_record(self):
         portal = new_test_user(self.env, login='ib_portal', groups='base.group_portal')
         user = new_test_user(
