@@ -70,12 +70,16 @@ In the Dograh UI open **Settings → Telephony** and add the
 | Account ID | Must equal *Dograh Account ID* in Odoo (default `odoo`) |
 | Odoo URL | Your Odoo base URL, e.g. `https://odoo.example.com` |
 | Service Token | Copy from Odoo (Connect → Dograh → Configuration → Settings) |
-| From Numbers | Optional caller IDs for outbound calls |
 
 Then add your agent extensions on the **Phone Numbers** page and
 assign each one an inbound workflow. The phone number entered in
 Dograh must exactly match the FreeSWITCH extension number created in
-Odoo (e.g. `9001`).
+Odoo (e.g. `9001`). If the extension is a dial pattern, add each number
+that callers can dial.
+
+Campaigns take their caller ID from the same page, so also add your
+outbound numbers there. Odoo replaces an agent extension with the
+default outgoing CallerID.
 
 ## 3. Configure Odoo
 
@@ -123,7 +127,8 @@ its own run history and transcript independently.
 Dograh campaigns and test calls use the same provider: Dograh calls
 `POST /dograh/api/originate`, Odoo dials the destination through the
 matching **outgoing route** (Connect → FreeSWITCH → Outgoing Routes),
-applies the default outgoing CallerID when Dograh does not send one,
+applies the default outgoing CallerID when Dograh does not send one
+or sends an agent extension,
 and attaches the answered leg to the workflow's media WebSocket.
 
 ## Limitations
