@@ -116,3 +116,30 @@ class TestInvoiceCapture(TestSaleCommon):
             self.assertEqual(events[-1]["data"]["amount_total"], move.amount_total)
             self.assertEqual(events[-1]["dedup_key"], "account.move-%s@posted" % move.id)
             move.button_draft()
+
+    def test_repost_for_a_customer_with_the_same_name(self):
+        """Moving an invoice to the right one of two duplicate customers."""
+        twin = self.partner.copy({"name": self.partner.name})
+        due = fields.Date.today()
+        move = self.env["account.move"].create({
+            "move_type": "out_invoice",
+            "partner_id": self.partner.id,
+            "invoice_date": due,
+            "invoice_payment_term_id": False,
+            "invoice_date_due": due,
+            "invoice_line_ids": [Command.create({
+                "product_id": self.product_a.id,
+                "price_unit": 100.0,
+                "quantity": 1.0,
+                "tax_ids": False,
+            })],
+        })
+        move.action_post()
+        # Switching back is a change as well.
+        for partner, count in ((twin, 1), (self.partner, 2)):
+            move.button_draft()
+            move.write({"partner_id": partner.id, "invoice_payment_term_id": False,
+                        "invoice_date_due": due})
+            move.action_post()
+            self.assertEqual(
+                len(self._account_payloads(partner, tag="move_type:out_invoice")), count)
