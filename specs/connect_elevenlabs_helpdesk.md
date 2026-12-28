@@ -9,7 +9,7 @@ An unregistered caller can only access the unassigned
 customer ticket linked directly to their call. Ticket creation retains the calling
 number, leaves the phone empty for withheld callers, and
 accepts priority 0 through 3. Text inputs are plain text, converted to and
-from the HTML description. Team and stage names must resolve uniquely
+from the HTML description without link references. Team and stage names must resolve uniquely
 within the relevant company and team. Requests and ticket contents are
 excluded from logs. Re-sync tool definitions and agents on upgrade.
 
