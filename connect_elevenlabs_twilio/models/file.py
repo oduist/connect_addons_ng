@@ -16,6 +16,10 @@ class ElevenlabsFile(models.Model):
     def _on_hold(self):
         return any(rec.state in ('sending', 'unknown') for rec in self.sudo())
 
+    def _needs_attention(self):
+        """Tell that a regeneration did not queue every prompt."""
+        return self._on_hold() or any(rec.state == 'failed' for rec in self.sudo())
+
     def _remove_unused_prompts(self):
         # The worker still has to store the result of a submission in progress.
         self.sudo().filtered(lambda rec: rec.state != 'sending' and not rec._prompt_owners()).unlink()
