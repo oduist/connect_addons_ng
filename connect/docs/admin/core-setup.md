@@ -31,7 +31,7 @@ Connect uses OpenAI for automatic call transcription and summarization.
 | **Enable Call Transcription** | Automatically transcribe recordings when they are created. |
 | **Delete Recording After Transcription** | Delete the Odoo recording and its attachment after transcript and summary are stored on the linked call. Disabled by default. |
 | **Transcription Provider** | Currently supports OpenAI. |
-| **OpenAI API Key** | Your OpenAI API key. Masked in the UI for non-managers. |
+| **OpenAI API Key** | Your OpenAI API key. The saved key is shown as asterisks. Clear the field to remove it. |
 | **Summary Model** | OpenAI model used for call summaries. Defaults to GPT-5.4 mini; GPT-4o remains available. |
 | **Register Summary** | Post call summaries to the chatter of the record the call was started from, the call's contact, and records linked by installed bridge modules (lead, ticket, order...). |
 | **Summary Prompt** | Custom prompt for call summarization. Default: "Summarise this phone call". |

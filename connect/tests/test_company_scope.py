@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from odoo.exceptions import AccessError
 from odoo.tests import new_test_user, tagged
 from odoo.tools.safe_eval import safe_eval
@@ -58,3 +60,22 @@ class TestCompanyScope(ConnectTestCommon):
         self.assertEqual(calls.filtered_domain(domain), shared | self.call)
         self.assertEqual(calls.search(domain + [('id', 'in', calls.ids)]).sorted('id'),
                          self.call | shared)
+
+    def test_schedule_ignores_company_holiday_of_other_company(self):
+        calendar = self.env['resource.calendar'].create({
+            'name': 'Support', 'company_id': self.env.company.id,
+            'attendance_ids': [(5, 0, 0), (0, 0, {
+                'dayofweek': '0', 'hour_from': 8.0, 'hour_to': 12.0})],
+        })
+        schedule = self.env['connect.schedule'].create({'name': 'Support', 'tz': 'UTC', 'calendar_id': calendar.id})
+        foreign = self.env['res.company'].create({'name': 'Holiday company'})
+        vals = {
+            'name': 'Holiday', 'calendar_id': False,
+            'date_from': datetime(2026, 8, 10, 0, 0), 'date_to': datetime(2026, 8, 10, 23, 59, 59),
+        }
+        Leaves = self.env['resource.calendar.leaves']
+        Leaves.with_company(foreign).create(vals)
+        monday = datetime(2026, 8, 10, 9, 0)
+        self.assertTrue(schedule.sudo().get_status(at_dt=monday)['available'])
+        Leaves.create(dict(vals, name='Own holiday'))
+        self.assertFalse(schedule.sudo().get_status(at_dt=monday)['available'])
