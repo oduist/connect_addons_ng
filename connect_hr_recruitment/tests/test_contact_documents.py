@@ -1,19 +1,55 @@
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import TransactionCase, new_test_user, tagged
 
 
 @tagged('post_install', '-at_install')
 class TestHrRecruitmentPhoneDocuments(TransactionCase):
 
-    def test_exact_contact_documents(self):
-        contact = self.env['res.partner'].create({
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.contact = cls.env['res.partner'].create({
             'name': 'HrRecruitment Contact', 'email': 'hr_recruitment@example.test'})
+        cls.recruiter = new_test_user(
+            cls.env, login='phone_recruiter',
+            groups='connect.group_user,hr_recruitment.group_hr_recruitment_user')
 
-        def doc(key):
-            result, = contact._connect_contact_documents(key)
-            return result
+    def _create_applicant(self, **vals):
+        return self.env['hr.applicant'].create({
+            'name': 'Test application', 'partner_id': self.contact.id,
+            'partner_name': self.contact.name, 'email_from': self.contact.email, **vals})
 
-        candidate = self.env['hr.applicant'].create({
-            'partner_id': contact.id, 'partner_name': contact.name, 'email_from': contact.email})
-        self.assertEqual(self.env['hr.applicant'].search(doc('applicants')['domain']), candidate)
-        self.assertEqual(doc('applicants')['context'], {
-            'default_partner_name': contact.name, 'default_partner_id': contact.id})
+    def _documents(self, user):
+        return self.contact.with_user(user)._connect_contact_documents('applicants')
+
+    def test_exact_contact_documents(self):
+        candidate = self._create_applicant()
+        doc, = self._documents(self.recruiter)
+        applicants = self.env['hr.applicant'].with_user(self.recruiter)
+        self.assertEqual(applicants.search(doc['domain']), candidate)
+        self.assertEqual(doc['count'], 1)
+        self.assertEqual(doc['context'], {
+            'default_partner_name': self.contact.name, 'default_partner_id': self.contact.id})
+
+    def test_recruiter_creates_application_for_contact(self):
+        doc, = self._documents(self.recruiter)
+        self.assertEqual(doc['count'], 0)
+        self.assertTrue(doc['create'])
+        applicant = self.env['hr.applicant'].with_user(self.recruiter).with_context(**doc['context']).create({
+            'name': 'Phone application'})
+        self.assertEqual(applicant.partner_id, self.contact)
+        self.assertEqual(applicant.partner_name, self.contact.name)
+        self.assertEqual(applicant.email_from, self.contact.email)
+
+    def test_recruitment_access_limits_documents(self):
+        interviewer = new_test_user(
+            self.env, login='phone_interviewer',
+            groups='connect.group_user,hr_recruitment.group_hr_recruitment_interviewer')
+        operator = new_test_user(
+            self.env, login='phone_operator', groups='base.group_user,connect.group_user')
+        self._create_applicant()
+        self.assertFalse(self._documents(operator))
+        self.assertFalse(self._documents(interviewer))
+        self._create_applicant(interviewer_ids=[(4, interviewer.id)])
+        doc, = self._documents(interviewer)
+        self.assertEqual(doc['count'], 1)
+        self.assertFalse(doc['create'])
