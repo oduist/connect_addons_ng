@@ -21,7 +21,8 @@
                 <header>
                     <button name="create_extension" type="object"
                             string="Create Extension"
-                            class="btn btn-primary" invisible="exten"/>
+                            class="btn btn-primary" invisible="exten"
+                            groups="connect.group_admin"/>
                 </header>
                 <sheet>
                     <widget name="web_ribbon" title="Archived"

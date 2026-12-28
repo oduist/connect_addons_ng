@@ -89,8 +89,8 @@ Open **Connect → Dograh → Configuration → Settings**:
   `https://dograh-api.example.com`.
 - **Dograh Account ID** — same value as the provider's Account ID in
   Dograh.
-- **Dograh Service Token** — a Connect administrator can use the copy
-  button beside the generated token. Paste it into the provider configuration
+- **Dograh Service Token** — a Connect administrator can use the **Copy**
+  button below the masked token. Paste it into the provider configuration
   in Dograh. Clearing the field and saving revokes the token in both
   directions. To reconnect, enter a new random token of at least 24
   letters, digits, underscores or hyphens and update Dograh to match.
@@ -116,6 +116,8 @@ not acknowledge the media connection within 30 seconds. If calls end
 at that point, check the WSS address and the callback URL. The supplied
 dialplans limit all parked Dograh calls to 30 minutes. If you customized
 the dialplans, compare them with the updated defaults after upgrading.
+Callers hear the agent only if `send_silence_when_idle=-1` is set before
+`park`.
 
 Enable **Record Calls** on the agent to record sessions through the
 standard recording webhook; recordings appear on the call form and can
