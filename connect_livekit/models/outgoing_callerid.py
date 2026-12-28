@@ -21,7 +21,7 @@ class OutgoingCallerID(models.Model):
     _order = 'number'
     _rec_names_search = ['number', 'friendly_name']
 
-    name = fields.Char(compute='_get_name')
+    name = fields.Char(compute='_get_name', search='_search_name')
     friendly_name = fields.Char(required=True)
     number = fields.Char(required=True)
     is_default = fields.Boolean(string='Default')
@@ -36,6 +36,13 @@ class OutgoingCallerID(models.Model):
         _number_uniq = Constraint('UNIQUE(number)', 'This number is already used!')
     else:
         _sql_constraints = [('number_uniq', 'UNIQUE(number)', 'This number is already used!')]
+
+    @api.model
+    def _search_name(self, operator, value):
+        # The search box and, on Odoo 15, the record selector use this field.
+        negative = operator.startswith('not') or operator == '!='
+        return ['&' if negative else '|',
+                ('number', operator, value), ('friendly_name', operator, value)]
 
     def _get_name(self):
         for rec in self:
