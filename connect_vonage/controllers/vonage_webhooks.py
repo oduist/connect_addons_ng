@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import logging
+from contextlib import contextmanager
 
 import jwt as pyjwt
 
@@ -41,7 +42,7 @@ class ConnectVonageController(Controller):
         token = auth_header.split(' ', 1)[1].strip()
         try:
             claims = pyjwt.decode(
-                token, signature_secret, algorithms=['HS256'])
+                token, signature_secret, algorithms=['HS256'], leeway=30)
         except Exception as e:
             logger.error('Vonage webhook JWT validation failed: %s', e)
             return False
@@ -57,10 +58,45 @@ class ConnectVonageController(Controller):
     @staticmethod
     def _json_params():
         try:
-            return json.loads(request.httprequest.get_data() or b'{}')
+            params = json.loads(request.httprequest.get_data() or b'{}')
         except ValueError:
             logger.error('Vonage webhook: invalid JSON body.')
             return {}
+        if not isinstance(params, dict):
+            logger.error('Vonage webhook: the JSON body is not an object.')
+            return {}
+        return params
+
+    @staticmethod
+    @contextmanager
+    def _event_lock(params):
+        """Handle the webhooks of one conversation or message one at a time.
+
+        The answer request and the first events of a leg can arrive together,
+        and each would log its own channel. Nothing is written yet, so commit
+        after waiting: the new snapshot sees what the previous webhook stored.
+        The session lock is released only after our own changes are visible.
+        """
+        key = (params.get('conversation_uuid') or params.get('uuid')
+               or params.get('message_uuid'))
+        if not key:
+            yield
+            return
+        cr = request.env.cr
+        lock = ('connect_vonage.webhook', str(key))
+        cr.execute('SELECT pg_advisory_lock(hashtext(%s), hashtext(%s))', lock)
+        try:
+            cr.commit()
+            request.env.invalidate_all()
+            yield
+            cr.commit()
+        except BaseException:
+            # A failed transaction refuses even the unlock.
+            cr.rollback()
+            raise
+        finally:
+            cr.execute(
+                'SELECT pg_advisory_unlock(hashtext(%s), hashtext(%s))', lock)
 
     @staticmethod
     def _webhook_model(model):
@@ -83,11 +119,12 @@ class ConnectVonageController(Controller):
         if not self.check_signature():
             return self._unauthorized()
         params = self._json_params() or dict(kw)
-        if params.get('from_user'):
-            # Outbound call placed from the Client SDK web phone.
-            ncco = self._webhook_model('connect.user').vonage_on_client_call(params)
-        else:
-            ncco = self._webhook_model('connect.vonage.number').route_call(params)
+        with self._event_lock(params):
+            if params.get('from_user'):
+                # Outbound call placed from the Client SDK web phone.
+                ncco = self._webhook_model('connect.user').vonage_on_client_call(params)
+            else:
+                ncco = self._webhook_model('connect.vonage.number').route_call(params)
         return self._ncco_response(ncco)
 
     @route('/vonage/webhook/event', methods=['POST'], type='http',
@@ -96,7 +133,8 @@ class ConnectVonageController(Controller):
         if not self.check_signature():
             return self._unauthorized()
         params = self._json_params()
-        self._webhook_model('connect.call').vonage_on_voice_event(params)
+        with self._event_lock(params):
+            self._webhook_model('connect.call').vonage_on_voice_event(params)
         return 'OK'
 
     @route('/vonage/webhook/recording', methods=['POST'], type='http',
@@ -105,7 +143,8 @@ class ConnectVonageController(Controller):
         if not self.check_signature():
             return self._unauthorized()
         params = self._json_params()
-        self._webhook_model('connect.recording').vonage_on_recording_event(params)
+        with self._event_lock(params):
+            self._webhook_model('connect.recording').vonage_on_recording_event(params)
         return 'OK'
 
     @route('/vonage/webhook/vm_recording', methods=['POST'], type='http',
@@ -114,7 +153,8 @@ class ConnectVonageController(Controller):
         if not self.check_signature():
             return self._unauthorized()
         params = self._json_params()
-        self._webhook_model('connect.recording').vonage_on_vm_recording_event(params)
+        with self._event_lock(params):
+            self._webhook_model('connect.recording').vonage_on_vm_recording_event(params)
         return 'OK'
 
     @route('/vonage/webhook/ncco/<int:ncco_id>', methods=['GET', 'POST'],
@@ -123,8 +163,9 @@ class ConnectVonageController(Controller):
         if not self.check_signature():
             return self._unauthorized()
         params = self._json_params() or dict(kw)
-        ncco = self._webhook_model('connect.ncco').browse(ncco_id).render(
-            params)
+        with self._event_lock(params):
+            ncco = self._webhook_model('connect.ncco').browse(ncco_id).render(
+                params)
         return self._ncco_response(ncco)
 
     @route('/vonage/webhook/<string:model_name>/call_action/<int:record_id>',
@@ -138,10 +179,11 @@ class ConnectVonageController(Controller):
             return Response('Not found', status=404)
         params = self._json_params()
         model = self._webhook_model(model_name)
-        if model_name == 'connect.user':
-            res = model.on_vonage_call_action(record_id, params)
-        else:
-            res = model.on_call_action(record_id, params)
+        with self._event_lock(params):
+            if model_name == 'connect.user':
+                res = model.on_vonage_call_action(record_id, params)
+            else:
+                res = model.on_call_action(record_id, params)
         if res is None:
             # An empty body tells Vonage to continue the current NCCO.
             return Response('', status=204)
@@ -153,8 +195,9 @@ class ConnectVonageController(Controller):
         if not self.check_signature():
             return self._unauthorized()
         params = self._json_params()
-        ncco = self._webhook_model('connect.vonage.callflow').gather_action(
-            flow_id, params)
+        with self._event_lock(params):
+            ncco = self._webhook_model('connect.vonage.callflow').gather_action(
+                flow_id, params)
         return self._ncco_response(ncco)
 
     @route('/vonage/webhook/message', methods=['POST'], type='http',
@@ -163,7 +206,8 @@ class ConnectVonageController(Controller):
         if not self.check_signature():
             return self._unauthorized()
         params = self._json_params()
-        self._webhook_model('connect.message').receive_vonage(params)
+        with self._event_lock(params):
+            self._webhook_model('connect.message').receive_vonage(params)
         return 'OK'
 
     @route('/vonage/webhook/message_status', methods=['POST'], type='http',
@@ -172,7 +216,8 @@ class ConnectVonageController(Controller):
         if not self.check_signature():
             return self._unauthorized()
         params = self._json_params()
-        self._webhook_model('connect.message').vonage_update_message_status(params)
+        with self._event_lock(params):
+            self._webhook_model('connect.message').vonage_update_message_status(params)
         return 'OK'
 
     @route('/vonage/webhook/rtc', methods=['POST'], type='http',

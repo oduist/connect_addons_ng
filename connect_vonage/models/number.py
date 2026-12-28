@@ -33,11 +33,13 @@ class Number(models.Model):
 
     def write(self, vals):
         if 'destination' in vals:
+            vals = dict(vals)
             for field in ['user', 'callflow', 'ncco']:
                 if field != vals['destination']:
                     vals.update({field: None})
         return super().write(vals)
 
+    @api.private
     def link_to_application(self, client, number_data):
         """Point the number's voice and messages traffic to our Application."""
         self.ensure_one()
@@ -60,6 +62,7 @@ class Number(models.Model):
                 'Cannot link number %s to the application: %s',
                 self.phone_number, e)
 
+    @api.private
     @api.model
     def sync(self):
         client = self.env['connect.settings'].vonage_get_client()
@@ -111,6 +114,7 @@ class Number(models.Model):
                 message=user_message,
             )
 
+    @api.private
     def render(self, request={}, params={}):
         self.ensure_one()
         if self.destination == 'ncco' and self.ncco:
@@ -123,6 +127,7 @@ class Number(models.Model):
             return [{'action': 'talk',
                      'text': 'Number not configured. Goodbye!'}]
 
+    @api.private
     @api.model
     def route_call(self, request, params={}):
         debug(self, 'Route number call: %s' % json.dumps(request, indent=2))
