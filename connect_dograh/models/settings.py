@@ -136,12 +136,11 @@ class Settings(models.Model):
             'odoo_destination_number={}'.format(to_number),
             'absolute_codec_string=PCMU,PCMA',
             'dograh_ws_url={}'.format(websocket_url),
+            # Without a number FreeSWITCH would present 0000000000.
+            'origination_caller_id_number={}'.format(caller_number or 'anonymous'),
         ]
         if caller_number:
-            variables += [
-                'origination_caller_id_number={}'.format(caller_number),
-                'odoo_caller_id_number={}'.format(caller_number),
-            ]
+            variables.append('odoo_caller_id_number={}'.format(caller_number))
         if run_id:
             variables.append('odoo_dograh_run_id={}'.format(run_id))
         if media_watchdog is True:

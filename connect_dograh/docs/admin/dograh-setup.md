@@ -121,8 +121,10 @@ Callers hear the agent only if `send_silence_when_idle=-1` is set before
 
 Enable **Record Calls** on the agent to record sessions through the
 standard recording webhook; recordings appear on the call form and can
-be transcribed/summarized by the core OpenAI integration. Dograh keeps
-its own run history and transcript independently.
+be transcribed/summarized by the core OpenAI integration. If a call flow
+or queue is already recording the call, the conversation with the agent
+is saved as a second recording, even with **Record Calls** off. Dograh
+keeps its own run history and transcript independently.
 
 ## Outbound calls
 
@@ -130,7 +132,7 @@ Dograh campaigns and test calls use the same provider: Dograh calls
 `POST /dograh/api/originate`, Odoo dials the destination through the
 matching **outgoing route** (Connect → FreeSWITCH → Outgoing Routes),
 applies the default outgoing CallerID when Dograh does not send one
-or sends an agent extension,
+or sends an agent extension (the call is anonymous without a default),
 and attaches the answered leg to the workflow's media WebSocket.
 
 ## Limitations
