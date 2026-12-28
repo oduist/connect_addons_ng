@@ -444,6 +444,32 @@ class TestThreeCXAgentWebhooks(HttpCase):
         self.assertEqual(upload(151, '').channel.sid, '3cxcc-46-1')
         self.assertFalse(upload(152, '15559990000').channel)
 
+    def test_recording_of_a_journaled_call_is_linked(self):
+        """The agent was down during the call: only the journal logged it."""
+        start_ms = int(T0 * 1000)
+        sid = self._post_json('/3cx/webhook/report_call', {
+            'call_type': 'Inbound',
+            'number': '+15551234567',
+            'agent': '101',
+            'start_utc_millis': str(start_ms),
+            'established_utc_millis': str(start_ms + 5000),
+            'end_utc_millis': str(start_ms + 47000),
+            'recording_url': 'https://pbx.example.com/rec/153',
+        }).json()['sid']
+        self.assertTrue(sid.startswith('3cx-'))
+        self.url_open(
+            '/3cx/webhook/recording/153.wav?to_dn=101&caller=15551234567'
+            '&start_time=2025-07-07T14:53:25Z',
+            data=b'RIFF-fake-audio',
+            headers={'X-Connect-Api-Key': API_KEY})
+        recording = self.env['connect.recording'].search(
+            [('sid', '=', '153'), ('source', '=', '3cx')])
+        self.assertEqual(recording.channel.sid, sid)
+        self.assertEqual(recording.partner, self.partner)
+        # The audio joins the reference that the journal created.
+        self.assertEqual(self.env['connect.recording'].search_count(
+            [('channel', '=', recording.channel.id)]), 1)
+
     def test_heartbeat_updates_status(self):
         response = self._post_json('/3cx/webhook/heartbeat', {
             'version': '1.0.0', 'ws_connected': True})
