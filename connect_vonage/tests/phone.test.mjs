@@ -73,6 +73,7 @@ test("only numbers are dialled", () => {
     assert.equal(dialNumber("1 (202) 555-0144"), "+12025550144")
     assert.equal(dialNumber("0012025550144"), "+12025550144")
     assert.equal(dialNumber("101"), "101")
+    assert.equal(dialNumber("020 7946 0958"), "02079460958")
     assert.equal(dialNumber("+49 30/123\u2011456"), "+4930123456")
     assert.equal(dialNumber("\u202a+1 202 555 0144\u202c"), "+12025550144")
     assert.equal(dialNumber("*98"), "*98")
