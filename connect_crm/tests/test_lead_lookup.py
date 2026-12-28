@@ -72,6 +72,8 @@ class TestLeadLookup(ConnectCrmTestCommon):
         for label in ('Unknown', 'Restricted'):
             self._create_lead(name=label, phone=label)
             self.assertFalse(self.Lead.get_lead_by_number(label))
+        self._create_lead(name='Twilio anonymous', phone='+266696687')
+        self.assertFalse(self.Lead.get_lead_by_number('+266696687'))
 
     def test_local_number_is_found_without_a_country(self):
         self.env.company.country_id = False
