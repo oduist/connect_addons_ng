@@ -19,6 +19,9 @@ class AccountPartialReconcile(models.Model):
         self.ensure_one()
         mixin = self.env["connect.hindsight.sale.mixin"]
         lines = self.debit_move_id | self.credit_move_id
+        # Drafts can be matched too. Posting them emits the event.
+        if any(line.parent_state != "posted" for line in lines):
+            return False
         invoice_line = lines.filtered(
             lambda line: mixin._memory_sale_document_label(line.move_id))
         # A credit note offset is not a payment.
@@ -69,16 +72,19 @@ class AccountPartialReconcile(models.Model):
                    "res:account.partial.reconcile-%s" % partial.id]
             if days_late:
                 tags.append("signal:late_payment")
+            dedup_key = "account.partial.reconcile-%s" % partial.id
             envelope = mixin._memory_sale_build(
                 domain="account", kind="lifecycle",
                 scope=mixin._memory_sale_scope(invoice, partner),
                 source=mixin._memory_sale_source(partial),
                 text=text, tags=tags, sensitivity="financial",
-                dedup_key="account.partial.reconcile-%s" % partial.id,
+                dedup_key=dedup_key,
                 data={"amount": partial.amount,
                       "company_currency": partial.company_currency_id.name,
                       "payment_date": pay_date.isoformat() if pay_date else None,
                       "days_late": days_late,
                       "invoice_ref": invoice.name,
                       "invoice_id": invoice.id})
+            # A corrected invoice is posted again with the same payment.
+            envelope["content_hash"] = mixin._memory_sale_repost_hash(dedup_key, text)
             self.env["connect.hindsight.mixin"]._memory_emit(envelope)

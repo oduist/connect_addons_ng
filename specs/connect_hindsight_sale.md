@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Hindsight — Sale & Payment Behavior
 - **Technical:** `connect_hindsight_sale`
-- **Version:** 19.0.1.0.2
+- **Version:** 19.0.1.0.3
 - **Depends:** `connect_hindsight`, `sale`, `account`
 - **Python deps:** none
 - **Application:** False
@@ -75,7 +75,8 @@ repost is dropped, while a return to an earlier text gets a new `content_hash`.
 
 `create` → a payment event per reconcile touching a customer/vendor invoice.
 The counterpart must be in a bank, cash or credit card journal or belong to a Point of Sale
-payment, so exchange differences, cash basis taxes and write-offs are skipped. Computes `days_late` of invoices
+payment, so exchange differences, cash basis taxes and write-offs are skipped. Entries matched as
+drafts emit their event from `account.move._post`, once both sides are posted. Computes `days_late` of invoices
 and bills from the payment entry date vs `invoice_date_due`, adds `signal:late_payment` when late
 (`kind=lifecycle`, `dedup_key=account.partial.reconcile-<id>`), `data` with
 amount, currency, payment date, days late, invoice ref.
@@ -87,8 +88,9 @@ amount, currency, payment date, days late, invoice ref.
   with paid invoices in the period whose digest is stale (> 7 days / never) and
   who are external: emit one `observation` (`domain=account`) with avg/max days
   late and late ratio over the last N months, then advance the cursor. Partners
-  with fewer than `digest_min_invoices` just get their cursor advanced. Refunds and
-  reversed invoices count only toward the total. A failing partner is logged and skipped.
+  with fewer than `digest_min_invoices` just get their cursor advanced. Refunds,
+  reversed invoices and invoices settled without a payment count only toward the total.
+  Payments are recognized by the same rule as in the payment events. A failing partner is logged and skipped.
 
 ## Security
 
