@@ -162,7 +162,8 @@ that 3CX sends.
   defensive (unknown fields ignored, missing ids → fallbacks). Verify
   call directions, durations and recording matches on a live PBX.
 - The agent is stateless apart from small JSON files next to its state file
-  (runtime config, last recording id, participant registry); safe to
+  (runtime config, last recording id, participant registry, undelivered
+  events); safe to
   restart at any time; reconcile heals both directions.
 - Odoo→agent reachability has the same asymmetry as [ADR-026](026-asterisk-sidecar-agent.md) §6 (cloud
   Odoo + NATed PBX): originate falls back to the dial URL, events are

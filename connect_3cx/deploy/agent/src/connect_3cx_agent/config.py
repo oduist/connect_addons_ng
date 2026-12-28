@@ -78,6 +78,10 @@ def participants_path(state_path: str) -> str:
     return str(Path(state_path).with_name("participants.json"))
 
 
+def outbox_path(state_path: str) -> str:
+    return str(Path(state_path).with_name("outbox.json"))
+
+
 def write_private_json(path: str, data: dict) -> None:
     """Replace a JSON file atomically, readable by its owner only."""
     p = Path(path)
