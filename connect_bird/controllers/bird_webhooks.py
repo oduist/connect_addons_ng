@@ -21,6 +21,9 @@ import hmac
 import json
 import logging
 import time
+from contextlib import contextmanager
+
+from psycopg2.extensions import TransactionRollbackError
 
 from odoo import http
 from odoo.http import Response, request
@@ -40,7 +43,7 @@ class BirdWebhooksController(http.Controller):
         webhook_id = headers.get('webhook-id', '')
         timestamp = headers.get('webhook-timestamp', '')
         signature_header = headers.get('webhook-signature', '')
-        if not (secret and webhook_id and timestamp and timestamp.isdigit()
+        if not (secret and webhook_id and timestamp and timestamp.isdecimal()
                 and signature_header):
             logger.error('Bird webhook without signature headers or secret.')
             return False
@@ -53,20 +56,67 @@ class BirdWebhooksController(http.Controller):
                 secret.split('_', 1)[1] if secret.startswith('whsec_')
                 else secret)
         except Exception:
+            key = b''
+        if not key:
+            # An empty HMAC key would let anyone sign a request.
             logger.error('Bird webhook signing secret is malformed.')
             return False
         signed = '{}.{}.'.format(webhook_id, timestamp).encode() + raw
         expected = base64.b64encode(
-            hmac.new(key, signed, hashlib.sha256).digest()).decode()
+            hmac.new(key, signed, hashlib.sha256).digest())
         # The header may carry several space-separated versioned
         # signatures (e.g. during secret rotation).
         for candidate in signature_header.split(' '):
             version, _, value = candidate.partition(',')
             if version == 'v1' and value \
-                    and hmac.compare_digest(expected, value):
+                    and hmac.compare_digest(expected, value.encode()):
                 return True
         logger.error('Bird webhook signature mismatch.')
         return False
+
+    @staticmethod
+    @contextmanager
+    def _event_lock(key):
+        """Handle the events of one call or message one at a time.
+
+        Two events of a new call can arrive together, and each would log its
+        own call. Nothing is written yet, so commit after waiting: the new
+        snapshot sees what the previous event stored. The session lock is
+        released only after our own changes are visible.
+        """
+        if not key:
+            yield
+            return
+        cr = request.env.cr
+        params = ('connect_bird.webhook', str(key))
+        cr.execute('SELECT pg_advisory_lock(hashtext(%s), hashtext(%s))', params)
+        try:
+            cr.commit()
+            request.env.invalidate_all()
+            yield
+            cr.commit()
+        except BaseException:
+            # A failed transaction refuses even the unlock.
+            cr.rollback()
+            raise
+        finally:
+            cr.execute('SELECT pg_advisory_unlock(hashtext(%s), hashtext(%s))', params)
+
+    @staticmethod
+    def _dispatch_event(env, event_type, data):
+        product = event_type.split('.')[0]
+        action = event_type.split('.')[-1]
+        if product in ('sms', 'whatsapp'):
+            if action in ('received', 'inbound'):
+                env['connect.message']._receive_bird(data, event_type)
+            else:
+                env['connect.message']._update_bird_status(data, event_type)
+        elif event_type in ('voice_call.initiated', 'voice_call.answered',
+                            'voice_call.ended'):
+            # Other voice events carry the call id instead of a leg id.
+            env['connect.call']._on_bird_call_event(data, event_type)
+        else:
+            logger.info('Unhandled Bird webhook event: %s', event_type)
 
     @http.route('/bird/webhook', type='http', auth='public',
                 methods=['POST'], csrf=False, readonly=False)
@@ -78,26 +128,29 @@ class BirdWebhooksController(http.Controller):
             envelope = json.loads(raw)
         except ValueError:
             return Response('bad json', status=400)
-        event_type = envelope.get('type') or ''
+        if not isinstance(envelope, dict):
+            return Response('bad payload', status=400)
+        event_type = str(envelope.get('type') or '')
         data = envelope.get('data') or {}
+        if not isinstance(data, dict):
+            return Response('bad payload', status=400)
         webhook_user = request.env.ref('connect.user_connect_webhook')
         env = request.env(user=webhook_user.id)
-        try:
-            product = event_type.split('.')[0]
-            action = event_type.split('.')[-1]
-            if product in ('sms', 'whatsapp'):
-                if action in ('received', 'inbound'):
-                    env['connect.message']._receive_bird(data, event_type)
-                else:
-                    env['connect.message']._update_bird_status(
-                        data, event_type)
-            elif product == 'voice':
-                env['connect.call']._on_bird_call_event(data, event_type)
-            else:
-                logger.info('Unhandled Bird webhook event: %s', event_type)
-        except Exception:
-            logger.exception('Error processing Bird webhook event %s:',
-                             event_type)
+        # The legs of one call share a session and update the same record.
+        key = (data.get('session_id') or data.get('call_id') or data.get('sms_id')
+               or data.get('whatsapp_id') or data.get('message_id')
+               or data.get('id'))
+        with self._event_lock(key):
+            try:
+                # A failed event must not leave half of its changes behind.
+                with env.cr.savepoint():
+                    self._dispatch_event(env, event_type, data)
+            except TransactionRollbackError:
+                # Odoo replays the request in a fresh transaction.
+                raise
+            except Exception:
+                logger.exception('Error processing Bird webhook event %s:',
+                                 event_type)
         return Response(
             json.dumps({'ok': True}), status=200,
             content_type='application/json')

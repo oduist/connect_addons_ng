@@ -1,9 +1,23 @@
 # -*- coding: utf-8 -*-
 import logging
+import re
 
 from odoo import fields, models, api
 
 logger = logging.getLogger(__name__)
+
+
+def bird_e164(number):
+    """Drop formatting from an international number.
+
+    A national number stays national: its country is unknown here.
+    """
+    number = re.sub(r'[^\d+]', '', str(number or ''))
+    if number.startswith('00'):
+        number = '+' + number[2:]
+    if number and not number.startswith(('+', '0')):
+        number = '+' + number
+    return number
 
 
 class User(models.Model):
@@ -38,7 +52,10 @@ class User(models.Model):
     @api.model
     def get_user_by_bird_number(self, number):
         """connect.user whose agent phone matches a Bird call leg number."""
+        number = bird_e164(number)
         if not number:
             return self.env['connect.user']
-        return self.sudo().search(
-            [('bird_phone_number', '=', number)], limit=1)
+        # The field accepts formatted numbers, Bird reports plain E.164.
+        return self.sudo().search([
+            ('bird_phone_number', '!=', False),
+        ]).filtered(lambda user: bird_e164(user.bird_phone_number) == number)[:1]
