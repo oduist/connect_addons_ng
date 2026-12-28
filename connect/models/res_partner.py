@@ -155,9 +155,11 @@ class Partner(models.Model):
         except phonenumbers.phonenumberutil.NumberParseException:
             stripped = strip_number(number)
             # A single leading zero marks a national number. Without a country
-            # its international form is unknown, so do not invent one.
-            if re.match(r'0(?!0)', re.sub(r'[\s\(\)\-]', '', number)):
-                return number
+            # its international form is unknown, so do not invent one. Drop the
+            # separators: leads and employees are matched by the exact value.
+            compact = re.sub(r'[\s\(\)\-]', '', number)
+            if re.match(r'0(?!0)', compact):
+                return compact
             # Keep empty values and text such as "anonymous" or "n/a" as they are.
             if stripped and re.search(r'\d', stripped) and not re.search(r'[^\W\d_]', stripped):
                 number = '+{}'.format(stripped)
