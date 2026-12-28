@@ -15,7 +15,8 @@ module's argument parser splits on whitespace (ADR-041, ADR-147).
 A parked channel sends no audio by itself, and mod_audio_fork only replaces
 frames that are sent. send_silence_when_idle provides them.
 A recording captures the agent only if it starts after mod_audio_fork, so one
-that is already running continues in a new segment.
+that is already running continues in a new segment. The __dograh suffix keeps
+the upload apart from an earlier recording of the same channel.
 
 Variables:
   agent_id      - connect.dograh.agent record ID
@@ -46,7 +47,7 @@ Variables:
     {% elif record_calls and recording_url %}
     <action application="set" data="RECORD_STEREO=true"/>
     <action application="set" data="media_bug_answer_req=true"/>
-    <action application="set" data="odoo_recording_path={{ recording_url }}/${uuid}.wav"/>
+    <action application="set" data="odoo_recording_path={{ recording_url }}/${uuid}__dograh.wav"/>
     <action application="record_session" data="${odoo_recording_path}"/>
     <action application="set" data="odoo_recording_state=on"/>
     {% endif %}
@@ -75,7 +76,7 @@ Variables:
     {% elif record_calls and recording_url %}
     <action application="set" data="RECORD_STEREO=true"/>
     <action application="set" data="media_bug_answer_req=true"/>
-    <action application="set" data="odoo_recording_path={{ recording_url }}/${uuid}.wav"/>
+    <action application="set" data="odoo_recording_path={{ recording_url }}/${uuid}__dograh.wav"/>
     <action application="record_session" data="${odoo_recording_path}"/>
     <action application="set" data="odoo_recording_state=on"/>
     {% endif %}
