@@ -14,7 +14,9 @@ from vonage_messages import Sms
 from odoo.addons.connect.compat import check_access
 from odoo.addons.connect.models.settings import debug
 from .settings import (
+    MAX_EXTEN_LEN,
     format_connect_response,
+    lock_vonage_event,
     lock_vonage_webhook,
     to_e164,
     to_vonage_number,
@@ -109,9 +111,6 @@ class ConnectMessage(models.Model):
         values = self.get_vonage_message_values(params)
         from_number = values['from_number']
         to_number = values['to_number']
-        partner = self.env['res.partner'].get_partner_by_number(from_number)
-        if partner:
-            values['partner'] = partner.id
         # Determine parent and target for threading
         original_uuid = (params.get('context') or {}).get('message_uuid')
         parent_msg = self.env['connect.message']
@@ -122,6 +121,13 @@ class ConnectMessage(models.Model):
             [('from_number', '=', to_number),
              ('to_number', '=', from_number)],
             order='create_date desc', limit=1)
+        # Several contacts can share the number. The one written to replies.
+        Partner = self.env['res.partner']
+        found = Partner._find_partners_by_number(from_number)
+        partner = ((found & target_msg.sudo().partner)
+                   or Partner._select_partner_by_number(found, from_number))
+        if partner:
+            values['partner'] = partner.id
         if target_msg.res_id and target_msg.res_model in self.env:
             target_rec = self.env[target_msg.res_model].sudo().browse(
                 target_msg.res_id)
@@ -183,17 +189,11 @@ class ConnectMessage(models.Model):
             SUPERUSER_ID).browse(message.res_id)
         if not hasattr(obj, 'message_post'):
             return
-        if message.media_url:
-            body = Markup(
-                "<div class='d-flex flex-row'>"
-                "<span class='px-1'>{}</span>"
-                "<br/>{}</div>").format(
-                    message.body or '', message.media_widget)
-        else:
-            body = Markup(
-                "<div class='d-flex flex-row px-1'>"
-                "<span class='px-1'>{}</span></div>").format(
-                    message.body or '')
+        # Odoo makes links of all URLs in an SMS body, up to the next space.
+        # Keep the markup away from them and add the media after the post.
+        body = Markup(
+            "<div class='d-flex flex-row px-1'>"
+            "<span class='px-1'>{} </span></div>").format(message.body or '')
         link = Markup(
             '<small><a href="/web#id={}&model=connect.message'
             '&view_type=form">Message</a></small>').format(message.id)
@@ -209,6 +209,9 @@ class ConnectMessage(models.Model):
         chatter = obj.with_context(
             mail_create_nosubscribe=True).message_post(**kwargs)
         chatter.connect_message = message
+        if message.media_url:
+            chatter.body += Markup('<div>{}</div>').format(
+                Markup(message.media_widget or ''))
         self.env['connect.settings'].connect_reload_view(message.res_model)
 
     @api.private
@@ -260,6 +263,10 @@ class ConnectMessage(models.Model):
         if digits.startswith('0'):
             recipient = self.env['connect.settings']._vonage_dial_number(
                 digits, self.env['res.partner'])
+        elif len(digits) > MAX_EXTEN_LEN:
+            # This also drops the zero of +44 (0)20.
+            recipient = self.env['connect.settings']._vonage_dial_number(
+                '+' + digits, self.env['res.partner'])
         else:
             recipient = to_e164(digits)
         if outgoing_callerid:
@@ -280,6 +287,7 @@ class ConnectMessage(models.Model):
         except Exception as e:
             logger.exception('Vonage message send error:')
             raise ValidationError(format_connect_response(e))
+        lock_vonage_event(self.env.cr, response.message_uuid)
         partner = self.env['res.partner'].get_partner_by_number(recipient)
         message_data = {
             'message_type': 'sms',
@@ -314,7 +322,8 @@ class ConnectMessage(models.Model):
             '<small><a href="/web#id={}&model=connect.message'
             '&view_type=form">Message</a></small>').format(message.id)
         chatter = obj.with_context(mail_create_nosubscribe=True).message_post(
-            body=Markup('{}<br/>{}').format(message.body or '', link),
+            # The space ends a URL, which Odoo turns into a link.
+            body=Markup('{} <br/>{}').format(message.body or '', link),
             subtype_id=self.env.ref('mail.mt_note').id,
             message_type=message.message_type,
             author_id=message.sender_user.partner_id.id)
