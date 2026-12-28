@@ -38,8 +38,13 @@ class SaleOrder(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         recs = super().create(vals_list)
-        if self.env.context.get('connect_call_id') and recs:
-            call = self.env['connect.call'].browse(self.env.context['connect_call_id']).exists()
-            if call and not call.sale_order:
+        # connect_call_id is not enough: contacts opened from a call carry it too,
+        # and a quotation created from those is not about the call.
+        call_id = self.env.context.get('connect_sale_order_call_id')
+        if call_id and recs:
+            # The context comes from the client. A deleted or hidden call must
+            # not block the new order.
+            call = self.env['connect.call'].browse(call_id).exists()
+            if call and compat.has_access(call, 'read') and not call.sale_order:
                 call.sale_order = recs[0]
         return recs
