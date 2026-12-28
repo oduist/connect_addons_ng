@@ -69,6 +69,10 @@ template uses the `connect.api_url` system parameter).
 3CX loads templates at service start and caches them; after replacing
 an already-uploaded template a 3CX service restart may be required.
 
+If your template says `Version="1"`, download it again and replace it in 3CX.
+Version 2 sends complete phone numbers whatever the 3CX contact matching
+option is, and asks 3CX for transcriptions.
+
 ## 4. Map the agents
 
 For every Odoo user handling calls, set the **3CX Extension** on the
@@ -137,6 +141,8 @@ instead of creating a duplicate.
   *3CX Enabled* is off.
 - The key is embedded in the downloaded template file — treat the file
   as a secret and rotate the key if it leaks.
+- After rotating the key, upload a new template to 3CX. If you run the 3CX
+  agent, also restart it with the new key as `AGENT_TOKEN`.
 
 Agent bootstrap requires both integration switches. Reconnects recover active
 participants. Oversized recordings are logged and skipped so later uploads

@@ -2,8 +2,10 @@
 """/3cx/webhook/* controller tests: API-key auth, contact lookup, call
 journaling into the ledger, and contact creation."""
 import json
+from datetime import datetime
 
 from odoo.tests import tagged, HttpCase, new_test_user
+from odoo.addons.connect.system_parameters import set_system_param
 
 from .common import API_KEY, setup_threecx_settings
 
@@ -86,6 +88,11 @@ class TestThreeCXWebhooks(HttpCase):
             self._post('/3cx/webhook/create_contact', {},
                        token=None).status_code, 401)
 
+    def test_non_ascii_token_rejected(self):
+        response = self._get('/3cx/webhook/lookup?number=123',
+                             token='cl\u00e9'.encode('latin-1'))
+        self.assertEqual(response.status_code, 401)
+
     def test_bearer_token_accepted(self):
         response = self.url_open(
             '/3cx/webhook/lookup?number=%2B15551234567',
@@ -115,6 +122,40 @@ class TestThreeCXWebhooks(HttpCase):
         self.assertIn(
             'id=%s&model=res.partner' % self.partner.id, contact['url'])
         self.assertTrue(self.Settings.get_param('threecx_last_lookup'))
+
+    def test_lookup_national_number(self):
+        """The webhook user's company supplies the country."""
+        self.env.ref('connect.user_connect_webhook').company_id.country_id = \
+            self.env.ref('base.us')
+        self.partner.phone = '+12025550123'
+        response = self._get('/3cx/webhook/lookup?number=2025550123')
+        self.assertEqual(response.json()['contact']['id'], self.partner.id)
+
+    def test_lookup_returns_searched_number(self):
+        """3CX discards a contact whose phones lack the searched number."""
+        self.partner.phone = '+1 555-123-4567'
+        response = self._get('/3cx/webhook/lookup?number=%2B15551234567')
+        self.assertEqual(
+            response.json()['contact']['phone_business'], '+15551234567')
+
+        # Two employees share a number: the match is their company.
+        company = self.env['res.partner'].create({
+            'name': '3CX Company', 'is_company': True,
+            'phone': '+15550001111',
+            'child_ids': [(0, 0, {'name': name, 'phone': '+15557770000'})
+                          for name in ('3CX First', '3CX Second')],
+        })
+        response = self._get('/3cx/webhook/lookup?number=%2B15557770000')
+        contact = response.json()['contact']
+        self.assertEqual(contact['id'], company.id)
+        self.assertEqual(contact['phone_business'], '+15557770000')
+
+    def test_contact_link_uses_browser_url(self):
+        set_system_param(
+            self.env, 'web.base.url', 'https://crm.example.com')
+        response = self._get('/3cx/webhook/lookup?number=%2B15551234567')
+        self.assertTrue(response.json()['contact']['url'].startswith(
+            'https://crm.example.com/web#'))
 
     def test_lookup_no_match(self):
         response = self._get('/3cx/webhook/lookup?number=%2B19998887766')
@@ -146,6 +187,7 @@ class TestThreeCXWebhooks(HttpCase):
         self.assertEqual(call.status, 'completed')
         self.assertEqual(call.duration, 42)
         self.assertEqual(call.partner, self.partner)
+        self.assertEqual(call.started_at, datetime(2025, 7, 7, 14, 53, 20))
         self.assertTrue(self.Settings.get_param('threecx_last_journal'))
 
     def test_journal_replay_is_idempotent(self):

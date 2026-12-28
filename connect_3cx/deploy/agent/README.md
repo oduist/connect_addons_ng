@@ -48,7 +48,8 @@ docker run -d --name connect-3cx-agent \
 ```
 
 On a normal container stop the agent gives active HTTP requests up to
-five seconds to finish before closing its connections.
+five seconds to finish, then sends queued call events to Odoo for up to
+three seconds before closing its connections.
 
 ## Tests
 
