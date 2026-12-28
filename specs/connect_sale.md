@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Sale
 - **Technical:** `connect_sale`
-- **Version:** 19.0.1.0.6
+- **Version:** 19.0.1.0.7
 - **Depends:** `connect`, `sale`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -57,7 +57,7 @@ Links calls to sale orders.
 | `create_sale_order_button()` | UI action: if not already linked, links (or creates via the target form) a sale order for the call's partner; opens the order form (existing or blank `New Sale Order` with `default_partner_id`/`connect_call_id` in context) |
 | `unlink_sale_order()` | UI action: clear `sale_order` on this call |
 | `get_widget_fields()` | Override: adds `'sale_order'` to the active-calls widget field list |
-| `_get_registration_targets()` | Adds the linked order to the core registration targets, so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
+| `_get_registration_targets()` | Adds the linked order to the core registration targets, so the call log and, with **Register Summary**, the summary reach it and its contact once, even when the user saving the summary cannot read the order — no separate `summary` constrains (ADR-065) |
 
 **`_match_call_records()` behavior:**
 
@@ -161,7 +161,7 @@ unlink `sale.order` directly — read access is the full requirement.
 | `connect.call.get_widget_fields()` | Override — exposes `sale_order` in the active-calls widget |
 | `connect.call.register_summary_to_rec()` | Called by core `register_call_summary()` for each registration record, including this module's to post the summary to the order |
 | `connect.settings.get_param('register_summary')` | Gate for posting call summaries |
-| `connect.debug` | Not used directly by this bridge (no number-matching to log) |
+| `connect.debug` | With debug mode on, records each order linked automatically |
 | `connect.group_webhook` | Security group granted read-only access to `sale.order` |
 
 ---
