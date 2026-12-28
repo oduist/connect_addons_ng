@@ -40,7 +40,7 @@ Navigate to **Connect > LiveKit > Configuration > Settings**.
 |-------|-------------|
 | **WS URL** | `wss://livekit.example.com` — what browsers and the worker connect to. |
 | **API URL** | Optional HTTP(S) server API URL; derived from the WS URL when empty. |
-| **API Key / API Secret** | Match a key from `livekit.yaml`. The secret is masked for non-managers. |
+| **API Key / API Secret** | Match a key from `livekit.yaml`. The secret is masked after saving. |
 | **SIP URI** | Address of the livekit-sip service; configure it as your trunk destination at the carrier. |
 | **Agent Token** | Bearer secret shared with the agent/uploader sidecar. Use **GENERATE AGENT TOKEN**, then copy it into the stack `.env`. |
 
@@ -54,6 +54,10 @@ When upgrading to 1.0.1, update both Python packages and run **SYNC
 LIVEKIT SERVER** to replace existing rules with ones that match the dialed
 number. Update the agent and uploader together to the 1.0.1 sidecar image.
 
+When upgrading to 1.0.4 or later, copy the updated `docker-compose.yml`, pull
+the current sidecar image and run `docker compose up -d`. The new one-shot
+`egress-init` service makes the recording volume writable for Egress.
+
 ## Level 1 — Meetings
 
 **Connect > LiveKit > Rooms** → create a room. **Join Meeting** opens the
@@ -66,7 +70,8 @@ by the core OpenAI pipeline when transcription is enabled.
 
 1. **Configuration > Trunks** — create a trunk. Fill **Outbound Address**
    (carrier SIP host) and, for inbound, the carrier signaling IPs in
-   **Inbound Addresses**. Odoo pushes the trunk to LiveKit on save.
+   **Inbound Addresses**. Odoo pushes the inbound side when you add the first
+   DID and the outbound side with the first caller ID.
 2. **Numbers** — add each DID, pick the trunk, and route it to a **User**,
    an **AI Agent** or a **Room**. Odoo creates the matching LiveKit
    dispatch rule.
@@ -83,16 +88,14 @@ phone; click-to-call dials out through the outbound trunk.
 Adding, moving or removing a DID refreshes all rules on the affected
 trunks. Removing the last caller ID or clearing **Outbound Address** removes
 the outbound trunk from LiveKit. A disabled web phone cannot start a call.
+If the LiveKit server no longer exists, turn off its auto sync
+setting (shown in developer mode) before you delete
+its trunks and numbers. Otherwise Odoo refuses the deletion.
 
 ## Level 3 — AI voice agents
 
-1. Build the sidecar image and run it (see `deploy/agent/README.md`):
-   ```
-   docker buildx build --platform linux/amd64,linux/arm64 \
-     --provenance=false --sbom=false \
-     -t oduist/livekit-agent:<short-version> --push \
-     connect_livekit/deploy/agent/
-   ```
+1. Start the stack. `docker compose up -d` pulls the published
+   `oduist/livekit-agent` image and runs the `agent` service.
 2. **Connect > LiveKit > AI Agents** — create an agent. Choose the **Mode**
    (STT→LLM→TTS pipeline or OpenAI Realtime), the STT/LLM/TTS providers and
    models, the instructions and greeting, the time limit, and which Odoo
@@ -103,7 +106,11 @@ the outbound trunk from LiveKit. A disabled web phone cannot start a call.
 Install **Connect CRM** or **Connect Helpdesk** to enable the respective
 agent tools. Enable **Record Calls** to capture an additional audio recording
 with Egress. The time limit ends the SIP call for both parties after a
-brief goodbye. OpenAI Realtime uses the plugin's default realtime model
+brief goodbye. On an outbound call the agent greets the callee after they
+answer. If the agent cannot start, the call ends instead of staying silent.
+When you switch an agent to Deepgram or ElevenLabs, replace the prefilled
+OpenAI model and voice names. If you leave them, the worker uses the
+vendor's defaults. OpenAI Realtime uses the plugin's default realtime model
 if you leave the pipeline model at its default.
 
 The worker pulls the agent config from Odoo at dispatch time, so edits
