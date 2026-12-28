@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Bird
 - **Technical:** `connect_bird`
-- **Version:** 20.0.1.0.6
+- **Version:** 20.0.1.0.7
 - **Depends:** `connect`
 - **Python deps:** none (raw HTTP via `httpx`, already required by core)
 - **Application:** False
@@ -129,7 +129,7 @@ Methods:
 | `_bird_request(method, path, payload, params, timeout, raise_exc)` | Single HTTP helper: Bearer auth, `/v1` prefix, `connect.debug` logging, normalizes `{code,message}` / `{errors:[...]}` into `ValidationError` (or `False` with `raise_exc=False`) |
 | `_bird_paginate(path, params)` | Cursor pagination iterator (`data` / `next_cursor` / `starting_after`) |
 | `sync_bird()` | Admin-only sync of numbers and both template collections with an incomplete-sync warning |
-| `setup_bird_webhooks()` | Registers ONE endpoint (`POST /v1/webhooks {url, events}`) for `<api_url>/bird/webhook` and stores the one-time `whsec_` secret; unknown event names fall back to the SMS subset (`_register_webhook_endpoint()`). For a registered endpoint it adds missing events and resumes a paused one with `PATCH /v1/webhooks/{id}`; without a stored secret it rotates the secret instead of registering a second endpoint. A failed rotation stops the setup |
+| `setup_bird_webhooks()` | Registers ONE endpoint (`POST /v1/webhooks {url, events}`) for `<api_url>/bird/webhook` and stores the one-time `whsec_` secret; unknown event names fall back to the SMS subset (`_register_webhook_endpoint()`). For a registered endpoint it adds missing events and resumes a paused one with `PATCH /v1/webhooks/{id}`; without a stored secret it rotates the secret instead of registering a second endpoint. A failed rotation stops the setup. Only one secret is stored: registering or rotating an endpoint marks the others `replaced`, and the setup rotates such an endpoint before using it again |
 | `_build_bird_originate_payload(agent, from, destination)` | Isolated payload builder for the two-leg originate (`POST /v1/voice/calls`): an inline voice sequence that dials the destination after the agent answers. The API has no recording option for it. The agent ring timeout is limited to 5-120 seconds |
 | `_bird_dial_number(number, partner)` | E.164 for a dialed number, using the country of the contact or company |
 | `originate_call()` | Dispatcher override: handles the call when `_get_originate_provider(user) == 'bird'`; POSTs the callback originate, then pre-creates the agent leg (`technical_direction='outbound-api'`, `called=<destination>`, sid = `initial_leg_id`) so voice events update it. The contact the call was started from stays on it, also when several share the number |
@@ -146,7 +146,7 @@ have posting access on the selected chatter target before sending.
 | Method | Description |
 |--------|-------------|
 | `send()` | Dispatch guard (`_get_message_provider() != 'bird'` → `super()`), then `send_bird()` |
-| `send_bird()` | Free-form SMS: `POST /v1/sms/messages {to, text, category [, from]}` — `from` is optional (the platform assigns a shared sender when omitted; the ledger stores the actual sender and rendered text from the response). API errors (e.g. the free-form-SMS GA gate) surface verbatim. Sender resolution: `outgoing_callerid` → user's `bird_message_number` → default number (both only with the channel's capability) → none. The recipient is stored as E.164. A failed chatter note keeps the ledger record |
+| `send_bird()` | Free-form SMS: `POST /v1/sms/messages {to, text, category [, from]}` — Bird requires `from`; the ledger stores the actual sender and rendered text from the response. API errors (e.g. the free-form-SMS GA gate) surface verbatim. Sender resolution: `outgoing_callerid` → user's `bird_message_number` → default number → the only number (all only with the channel's capability) → none. The recipient is stored as E.164; a national number uses the country of the contact, then of the company. A failed chatter note keeps the ledger record |
 | `send_bird_template(recipient, template, params, ...)` | Template send (the primary path — the platform is template-first): SMS `{to, from?, template: {id|name, language?, parameters: {key: value}}}`; WhatsApp `{to, from?, template: {slug, language?, parameters: {key: value}}}`. Built-in templates (`scope = system`) are sent without `from` |
 | `_receive_bird(data, event_type)` | Inbound event: dedupe by `bird_message_id`, extraction via `_extract_bird_message_data()` (sms_id/wam ids, plain from/to or WhatsApp contact/business objects, text/media), partner match or creation, threading by Bird product and number pair (also past a receipt placeholder that is not merged yet), preference for the contact of the last sent message when several share the number, `connect.bird.message_configuration` routing, chatter post |
 | `_update_bird_status(data, event_type)` | Lifecycle events — the status is the event-name suffix (`sms.delivered` → delivered, `undelivered/failed/rejected/expired` → failed with `data.error`/`last_error`); unknown ids upserted. A status never moves back (`BIRD_STATUS_RANK`), a later delivery clears the error, and other events such as reactions or receipts for inbound messages are ignored |
