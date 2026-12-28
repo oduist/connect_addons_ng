@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+from unittest.mock import patch
+
 from odoo.tests import tagged
 
 from odoo.addons.connect_bird.models.settings import (
@@ -71,3 +73,33 @@ class TestBirdWebhookSetup(BirdTestCommon):
         endpoint = self.env['connect.bird.webhook'].search(
             [('sid', '=', 'we-2')])
         self.assertEqual(len(endpoint), 1)
+        self.assertIn('voice_call.ended', self._notification(mock))
+
+    def test_setup_adds_missing_events(self):
+        # An endpoint registered with the SMS fallback, or before an upgrade.
+        endpoint = self.env['connect.bird.webhook'].create({
+            'sid': 'we-old', 'url': 'https://odoo.example.com/bird/webhook',
+            'events': 'sms.sent, email.delivered'})
+        self.env['connect.bird.webhook'].search([
+            ('url', '=', endpoint.url), ('id', '!=', endpoint.id)]).unlink()
+        mock = BirdApiMock({('PATCH', '/webhooks/we-old'): lambda payload, params: {
+            'status': 'active', 'events': payload['events']}})
+        with patch_bird_request(mock):
+            self.settings.setup_bird_webhooks()
+            self.settings.setup_bird_webhooks()
+        self.assertEqual(len(mock.calls), 1)
+        self.assertEqual(set(endpoint.events.split(', ')),
+                         set(BIRD_WEBHOOK_EVENTS) | {'email.delivered'})
+
+    def _notification(self, mock):
+        self.env['connect.bird.webhook'].search([]).unlink()
+        self.env['connect.settings'].sudo().set_param('bird_webhook_signing_key', False)
+        with patch_bird_request(mock), patch.object(
+                type(self.settings), 'connect_notify', autospec=True) as notify:
+            self.settings.setup_bird_webhooks()
+        self.assertTrue(notify.call_args.kwargs['warning'])
+        return notify.call_args.args[1]
+
+    def test_setup_warns_without_secret(self):
+        mock = BirdApiMock(default={'id': 'we-3', 'events': BIRD_WEBHOOK_EVENTS})
+        self.assertIn('no signing secret', self._notification(mock))

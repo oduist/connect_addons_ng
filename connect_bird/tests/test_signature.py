@@ -1,8 +1,12 @@
 # -*- coding: utf-8 -*-
 import json
 import time
+from unittest.mock import patch
+
+from psycopg2.errors import SerializationFailure
 
 from odoo.tests import HttpCase, tagged
+from odoo.tools import mute_logger
 
 from .common import bird_sign, TEST_SIGNING_SECRET
 
@@ -115,3 +119,60 @@ class TestBirdWebhookSignature(HttpCase):
         finally:
             self.env['connect.settings'].sudo().set_param(
                 'bird_verify_requests', True)
+
+    def test_empty_secret_rejected(self):
+        self.env['connect.settings'].sudo().set_param(
+            'bird_webhook_signing_key', 'whsec_')
+        res = self._post(self._event('sig-empty'), sign_with='whsec_')
+        self.assertEqual(res.status_code, 401)
+
+    def test_unexpected_payload_rejected(self):
+        for body in ([], {'type': 'sms.received', 'data': ['x']}):
+            self.assertEqual(self._post(body).status_code, 400)
+
+    def test_voice_event_is_dispatched(self):
+        res = self._post({'type': 'voice_call.initiated', 'data': {
+            'call_id': 'vcl_sig', 'session_id': 'vcs_sig', 'direction': 'inbound',
+            'from': '+31612345678', 'to': '+15550001'}})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(self.env['connect.channel'].search(
+            [('sid', '=', 'vcl_sig')]).call.bird_call_id, 'vcs_sig')
+
+    def test_failed_event_is_rolled_back(self):
+        def broken(records, data, event_type):
+            records.env['connect.channel'].sudo().create({'sid': 'half-done'})
+            raise ValueError('poison')
+
+        event = {'type': 'voice_call.initiated', 'data': {'call_id': 'vcl_bad'}}
+        with patch.object(self.env.registry['connect.call'], '_on_bird_call_event',
+                          autospec=True, side_effect=broken), \
+                mute_logger('odoo.addons.connect_bird.controllers.bird_webhooks'):
+            self.assertEqual(self._post(event).status_code, 200)
+        self.assertFalse(self.env['connect.channel'].search(
+            [('sid', '=', 'half-done')]))
+
+    def test_serialization_conflict_is_replayed(self):
+        calls = []
+
+        class Conflict(SerializationFailure):
+            pgcode = '40001'
+
+        def conflict_once(records, data, event_type):
+            calls.append(data['call_id'])
+            if len(calls) == 1:
+                raise Conflict('conflict')
+
+        event = {'type': 'voice_call.initiated', 'data': {'call_id': 'vcl_retry'}}
+        with patch.object(self.env.registry['connect.call'], '_on_bird_call_event',
+                          autospec=True, side_effect=conflict_once), \
+                patch('odoo.http.retrying.time.sleep'):
+            self.assertEqual(self._post(event).status_code, 200)
+        self.assertEqual(calls, ['vcl_retry', 'vcl_retry'])
+
+    def test_other_voice_events_do_not_create_calls(self):
+        # This event carries the session of the call instead of a leg.
+        res = self._post({'type': 'voice_call.transcript_completed',
+                          'data': {'call_id': 'not-a-call'}})
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(self.env['connect.channel'].search(
+            [('sid', '=', 'not-a-call')]))

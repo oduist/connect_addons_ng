@@ -109,3 +109,31 @@ class TestBirdVoiceEvents(BirdTestCommon):
         self.assertEqual(first, again)
         self.assertEqual(Call.browse(first).status, 'completed')
         self.assertEqual(Call.browse(first).duration, 42)
+
+    def test_published_outcomes(self):
+        Call = self.env['connect.call']
+        for outcome, status in (
+                ('answered', 'completed'), ('no_answer', 'no-answer'),
+                ('failed', 'failed'), ('rejected', 'failed'), ('unknown', 'failed')):
+            sid = 'vcl_%s' % outcome
+            call = Call.browse(Call._on_bird_call_event({
+                'call_id': sid, 'session_id': 'vcs_%s' % outcome,
+                'direction': 'inbound', 'from': '+31612345678', 'to': '+15550100',
+                'status': outcome, 'sip_response_code': 603, 'duration_ms': 9000,
+                'billable_ms': 5000 if outcome == 'answered' else 0,
+            }, 'voice_call.ended'))
+            self.assertEqual(call.status, status)
+            self.assertEqual(call.duration, 5 if outcome == 'answered' else 0)
+            self.assertEqual(call.error_code or '', '603' if status == 'failed' else '')
+
+    def test_sparse_update_keeps_status_and_duration(self):
+        Call = self.env['connect.call']
+        Call._on_bird_call_event(
+            voice_data(call_id='call-sparse', status='ongoing', duration=7),
+            'voice.call.updated')
+        Call._on_bird_call_event({'id': 'call-sparse'}, 'voice.call.updated')
+        channel = self.env['connect.channel'].search([('sid', '=', 'call-sparse')])
+        self.assertEqual(channel.status, 'in-progress')
+        Call._on_bird_call_event({'id': 'call-sparse'}, 'voice.call.completed')
+        self.assertEqual(channel.status, 'completed')
+        self.assertEqual(channel.duration, 7)
