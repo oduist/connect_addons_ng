@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Helpdesk
 - **Technical:** `connect_helpdesk`
-- **Version:** 18.0.1.0.9
+- **Version:** 18.0.1.0.10
 - **Depends:** `connect`, `helpdesk`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -63,7 +63,9 @@ Links calls to helpdesk tickets.
 
 | Method | Description |
 |--------|-------------|
-| `_match_call_records()` | Match tickets only when `_get_contact_number()` supplies a number. The same guard applies to manual matching and `partner_phone` defaults, which also skip names such as `anonymous`. Auto-created tickets can use a display label as the name. |
+| `_get_origin_ticket()` | Ticket a click-to-call started from, when the routing company allows it |
+| `_find_ticket()` | Ticket for automatic matching and the **Ticket** button: the origin ticket first, whatever its stage, then the number match. Empty after an unlink |
+| `_match_call_records()` | Link the ticket from `_find_ticket()`. Match by number only when `_get_contact_number()` supplies a number. The same guard applies to manual matching and `partner_phone` defaults, which also skip names such as `anonymous`. Auto-created tickets can use a display label as the name. |
 | `register_call()` | Override: after call fully ends, run `_auto_create_ticket()` if configured |
 | `_auto_create_ticket()` | Private: implements auto-creation logic by direction/status/unknown-caller. Skips outgoing calls to local users, and to extensions and service codes of up to four digits without a contact. Assigns incoming calls to `answered_user` first |
 | `_get_ref()` | Override: returns `helpdesk.ticket,<id>` if ticket is set |
@@ -73,7 +75,7 @@ Links calls to helpdesk tickets.
 | `_get_registration_targets()` | Adds the linked ticket to the core registration targets, so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
 
 **Semantic note on auto-create timing:**
-Phone→ticket *matching* (attaching an existing ticket to an active call) runs
+Ticket *matching* (attaching an existing ticket to an active call) runs
 in `_match_call_records()` at call start. Auto-create of a new ticket runs in
 `register_call()` when the call fully ends, so answered/missed/unknown
 classification is reliable.
