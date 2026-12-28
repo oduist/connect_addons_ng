@@ -1,4 +1,6 @@
 from odoo import models
+from odoo.addons.connect_elevenlabs.models.settings import notice
+from odoo.exceptions import ValidationError
 
 
 class ElevenLabsSettings(models.Model):
@@ -6,5 +8,16 @@ class ElevenLabsSettings(models.Model):
 
     def elevenlabs_regenerate_prompts(self):
         self._check_elevenlabs_admin()
-        self.env['connect.twilio.callflow'].elevenlabs_regenerate_prompts()
-        self.env['connect.user'].sudo().search([('voicemail_enabled', '=', True)])._generate_elevenlabs_voicemail_prompt()
+        skipped = self.env['connect.twilio.callflow'].elevenlabs_regenerate_prompts()
+        for user in self.env['connect.user'].sudo().search([('voicemail_enabled', '=', True)]):
+            try:
+                with self.env.cr.savepoint():
+                    user._generate_elevenlabs_voicemail_prompt()
+            except ValidationError:
+                skipped.append(user.name)
+                continue
+            if user.voicemail_prompt_file._on_hold():
+                skipped.append(user.name)
+        if skipped:
+            return notice('Check the IVR prompts on hold, then try again. Skipped: %s.' % ', '.join(skipped), 'warning')
+        return notice('Changed prompts queued.')
