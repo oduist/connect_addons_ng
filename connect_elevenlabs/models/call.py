@@ -3,6 +3,7 @@ from datetime import timedelta
 from markupsafe import escape
 
 from odoo import models, fields, release, api
+from odoo.addons.connect.models.res_partner import format_number
 from odoo.exceptions import AccessError, ValidationError
 
 from ..api.history import utc
@@ -152,9 +153,14 @@ class Call(models.Model):
         contacts = self.env['res.partner'].sudo()
         if not number or not company:
             return contacts
-        matches = contacts.search([
-            ('company_id', 'in', [False, company.id]), ('phone_mobile_search', '=', number),
-        ], limit=2)
+        scope = [('company_id', 'in', [False, company.id])]
+        matches = contacts.search(scope + [('phone_mobile_search', '=', number)], limit=2)
+        # Contacts stored in a national format only match the normalized number.
+        normalized = format_number(contacts, number, company.country_id.code)
+        if normalized and normalized != number:
+            matches |= contacts.search(scope + [('phone_mobile_search', '=', normalized)], limit=2)
+        if normalized and 'phone_sanitized' in contacts._fields:
+            matches |= contacts.search(scope + [('phone_sanitized', '=', normalized)], limit=2)
         return matches if len(matches) == 1 else contacts
 
     @api.model
