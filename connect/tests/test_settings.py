@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
+from odoo.service.model import get_public_method
 from odoo.tests import tagged
 
 from .common import ConnectTestCommon
@@ -146,6 +147,11 @@ class TestSettings(ConnectTestCommon):
         with patch.object(type(self.env['bus.bus']), '_sendone') as send:
             self.env['connect.settings'].connect_notify('A &lt;b&gt; failed')
         self.assertEqual(send.call_args.args[-1]['message'], 'A &lt;b&gt; failed')
+
+    def test_media_credentials_are_not_available_over_rpc(self):
+        """The core marker also protects the overrides of the providers."""
+        with self.assertRaises(AccessError):
+            get_public_method(self.settings, 'get_media_auth')
 
     def test_invalid_call_duration_limit_uses_default(self):
         self.env['ir.config_parameter'].sudo().set_param('connect.call_duration_limit', '2h')
