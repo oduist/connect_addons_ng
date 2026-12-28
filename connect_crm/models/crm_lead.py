@@ -3,6 +3,7 @@ import logging
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
+from odoo.addons.connect.compat import has_access
 from odoo.addons.connect.models.settings import debug, MAX_EXTEN_LEN
 from odoo.addons.connect.models.res_partner import strip_number, format_number
 
@@ -63,16 +64,18 @@ class Lead(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        call = None
-        if self.env.context.get('connect_call_id'):
-            call = self.env['connect.call'].browse(
-                self.env.context['connect_call_id'],
-            ).exists()
-            if call.source:
-                for vals in vals_list:
-                    vals.setdefault('source_id', call.source.id)
+        # connect_call_id is not enough: contacts and quotations opened from a
+        # call carry it too, and a lead created from those is not about the call.
+        call = self.env['connect.call'].browse(self.env.context.get('connect_lead_call_id') or []).exists()
+        # The context comes from the client. A deleted or hidden call must not
+        # block the new lead.
+        if not call or not has_access(call, 'read') or call.lead:
+            return super().create(vals_list)
+        if call.source:
+            for vals in vals_list:
+                vals.setdefault('source_id', call.source.id)
         recs = super().create(vals_list)
-        if call and recs and not call.lead:
+        if recs:
             call.lead = recs[0]
         return recs
 

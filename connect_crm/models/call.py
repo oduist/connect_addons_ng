@@ -204,7 +204,8 @@ class CrmCall(models.Model):
         if not self.lead:
             # Only a new lead links back. On an existing lead the call ID and
             # defaults would reach contacts and leads created from its form.
-            context.update(connect_call_id=self.id, default_partner_id=self.partner.id)
+            context.update(
+                connect_call_id=self.id, connect_lead_call_id=self.id, default_partner_id=self.partner.id)
             phone_field = number and self._get_lead_phone_field(number)
             if phone_field:
                 context['default_%s' % phone_field] = number
