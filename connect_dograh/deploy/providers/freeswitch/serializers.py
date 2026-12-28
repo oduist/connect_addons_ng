@@ -14,6 +14,7 @@ direction. On EndFrame/CancelFrame the serializer delegates the channel
 hangup to a strategy (Odoo owns FreeSWITCH call control).
 """
 
+import asyncio
 import json
 
 from loguru import logger
@@ -30,6 +31,10 @@ from pipecat.frames.frames import (
 )
 from pipecat.serializers.base_serializer import FrameSerializer
 from pipecat.serializers.call_strategies import HangupStrategy
+
+# mod_audio_fork plays audio in blocks of up to 240 ms, so it is still playing
+# the last words when Pipecat has sent everything and ends the pipeline.
+PLAYOUT_SECS = 0.5
 
 
 class FreeswitchFrameSerializer(FrameSerializer):
@@ -90,6 +95,8 @@ class FreeswitchFrameSerializer(FrameSerializer):
         if isinstance(frame, (EndFrame, CancelFrame)):
             if self._params.auto_hang_up and not self._hangup_attempted:
                 self._hangup_attempted = True
+                if isinstance(frame, EndFrame):
+                    await asyncio.sleep(PLAYOUT_SECS)
                 if self._hangup_strategy:
                     context = {
                         "call_uuid": self._call_uuid,
