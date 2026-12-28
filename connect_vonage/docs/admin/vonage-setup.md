@@ -68,7 +68,8 @@ Vonage user.
 
 The web phone reconnects after a network outage. It needs microphone
 access to place or answer calls. Enter external numbers with the country
-code. Forwarding and transfer are not available in the Vonage web phone.
+code. A number that starts with 0 uses the country of your company.
+Forwarding and transfer are not available in the Vonage web phone.
 
 For click-to-call, a number without a country code uses the country of the
 contact, then of your company. If neither has a country, enter the number
@@ -86,7 +87,8 @@ in the same field.
 Imported numbers appear under **Connect → Vonage → Numbers**. Set each number's
 **Destination**: a user, a call flow (IVR) or an **NCCO** application
 (Connect → Vonage → NCCO — static JSON, jinja2-templated JSON, Python
-or `model.method`).
+or `model.method`). Enter a number added by hand with a plus and the country
+code, such as `+15551234567`.
 
 On Odoo 15, Python apps that call another extension, call flow or NCCO app use
 its `_render()` method. The former `render()` name is no longer available.

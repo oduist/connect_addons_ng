@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import json
 import logging
 import re
 from urllib.parse import urljoin
@@ -54,6 +55,16 @@ def format_connect_response(text):
     color_pattern = re.compile(r"\x1b\[[\d;]+m")
     text = color_pattern.sub("", text)
     return text
+
+
+def debug_json(data):
+    """JSON for the debug log. Anyone can open a media link, so hide it."""
+    def redact(value):
+        if isinstance(value, dict):
+            return {key: '[redacted]' if key in ('url', 'streamUrl') else redact(item)
+                    for key, item in value.items()}
+        return [redact(item) for item in value] if isinstance(value, list) else value
+    return json.dumps(redact(data), indent=2)
 
 
 def strip_number(number):
@@ -321,6 +332,12 @@ class Settings(models.Model):
         return http_client.post(http_client.api_host, '/v1/calls', payload)
 
     @api.model
+    def _vonage_call_limit(self):
+        # Vonage accepts up to 7200 seconds.
+        limit = self.sudo().get_param('call_duration_limit') or 0
+        return min(limit, 7200) if limit > 0 else 7200
+
+    @api.model
     def _vonage_dial_number(self, number, partner):
         """E.164 for a phone number. A national number needs the country of
         the contact or of the company."""
@@ -371,9 +388,15 @@ class Settings(models.Model):
         else:
             number = self._vonage_dial_number(
                 dialed, self.env['res.partner'].browse(partner_id or []))
-        if not exten and (dialed[:1] in ('*', '#') or re.search(r'[*#]', number)):
-            # Without its * and # a service code is somebody's phone number.
-            raise ValidationError('Enter a phone number to call.')
+        if not exten:
+            digits = to_vonage_number(number)
+            if (dialed[:1] in ('*', '#') or re.search(r'[*#]|.\+', number)
+                    or not 0 < len(digits) <= 15):
+                # Without its * and # a service code is somebody's phone
+                # number, and so are the joined digits of two numbers.
+                raise ValidationError('Enter a phone number to call.')
+            # Drop a label, as in "+44 20 7946 0958 (mobile)".
+            number = ('+' if number.startswith('+') else '') + digits
         if not user:
             user = self.env.user
         if not user.connect_user:
@@ -393,8 +416,6 @@ class Settings(models.Model):
         if exten:
             ncco = exten.sudo()._render()
         else:
-            call_duration_limit = int(
-                self.sudo().get_param('call_duration_limit'))
             ncco = []
             if user.connect_user.record_calls:
                 ncco.append({
@@ -411,7 +432,7 @@ class Settings(models.Model):
                     'number': to_vonage_number(number),
                 }],
                 'from': to_vonage_number(callerId),
-                'limit': call_duration_limit,
+                'limit': self._vonage_call_limit(),
                 'eventUrl': [event_url],
                 'eventMethod': 'POST',
             })
@@ -425,7 +446,7 @@ class Settings(models.Model):
             'event_url': [event_url],
             'event_method': 'POST',
         }
-        debug(self, 'Originate NCCO: {}'.format(ncco))
+        debug(self, 'Originate NCCO: {}'.format(debug_json(ncco)))
         try:
             response = self._vonage_create_call(payload)
         except ValidationError:
