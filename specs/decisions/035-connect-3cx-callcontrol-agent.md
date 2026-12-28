@@ -117,7 +117,7 @@ With the agent enabled, live events own channel creation, and the
 `ReportCall` webhook would duplicate every call (it carries no
 call-id). `report_call` therefore first looks for a recent
 agent-created channel — same agent extension, same external number,
-start time within ±3 minutes — and **merges** into it: 3CX AI
+start or answer time within ±3 minutes — and **merges** into it: 3CX AI
 transcript/summary/recording-URL attach to the existing call (this
 data only exists in the CRM-template payload). Only when nothing
 matches does it fall back to creating the phase-1 post-factum record.
@@ -153,8 +153,8 @@ uploads reuse the core `connect.recording` webhook-group ACLs.
   mapping and the recordings-poller field handling are deliberately
   defensive (unknown fields ignored, missing ids → fallbacks) and must
   be revalidated against a live PBX before GA.
-- The agent is stateless apart from the participant registry and a
-  small JSON state file (runtime config + last recording id); safe to
+- The agent is stateless apart from small JSON files next to its state file
+  (runtime config, last recording id, participant registry); safe to
   restart at any time; reconcile heals both directions.
 - Odoo→agent reachability has the same asymmetry as [ADR-026](026-asterisk-sidecar-agent.md) §6 (cloud
   Odoo + NATed PBX): originate falls back to the dial URL, events are

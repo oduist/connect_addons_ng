@@ -73,7 +73,9 @@ class Channel(models.Model):
         state = event.get('state') or {}
         dn = str(event.get('dn') or '')
         sid = self._threecx_sid(event)
-        existing = self.sudo().search([('sid', '=', sid)], limit=1)
+        # The same row process_channel_event() updates.
+        existing = self.sudo().search(
+            [('sid', '=', sid)], limit=1, order='id asc')
         if kind == 'remove' and not existing and not state:
             # The agent never saw this participant: nothing tells whose call
             # it was, and a missed call from nobody would notify the user.
@@ -84,7 +86,8 @@ class Channel(models.Model):
             connect_user = connect_user.search(
                 [('threecx_exten', '=', dn)], limit=1)
         party = str(state.get('party_caller_id') or '')
-        params = {'sid': sid}
+        # Extensions belong to 3CX: another provider can use the same number.
+        params = {'sid': sid, 'resolve_pbx_users': False}
         if existing and existing.status in FINAL_STATUSES:
             return existing
         outbound = (existing.technical_direction == 'outbound-api' if existing
@@ -172,7 +175,8 @@ class Channel(models.Model):
             updates['threecx_answered'] = answered_dt
         if updates:
             channel.write(updates)
-        self.env['connect.call'].process_call_event(channel)
+        self.env['connect.call'].process_call_event(
+            channel, started_at=answered_dt or end_dt)
         return channel
 
     @api.model
