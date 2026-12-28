@@ -24,7 +24,7 @@ class Exten(models.Model):
     _description = 'Infobip Extension'
     _order = 'number'
 
-    name = fields.Char(compute='_get_name', copy=False)
+    name = fields.Char(compute='_get_name', search='_search_name', copy=False)
     number = fields.Char('Extension Number', required=True, copy=False)
     model = fields.Char('AppModel')
     model_friendly = fields.Char('Model', compute='_get_model_friendly', store=True, copy=False)
@@ -60,9 +60,17 @@ class Exten(models.Model):
         if field_name:
             dst[field_name] = exten
 
+    @api.model
+    def _search_name(self, operator, value):
+        # The search box uses this field.
+        return [('number', operator, value)]
+
     @api.depends('number', 'dst')
     def _get_name(self):
         for rec in self:
+            if not rec.number:
+                rec.name = False
+                continue
             try:
                 rec.name = "{} <{}>".format(rec.number, rec.dst.name if rec.dst else '')
             except Exception:
@@ -207,16 +215,25 @@ class Exten(models.Model):
     def copy_data(self, default=None):
         default = dict(default or {})
         data_list = super().copy_data(default)
-        extensions = self.search([('model', '=', data_list[0]['model'])])
-        last_number = extensions[-1].number
-        new_number = int(last_number) + 1
-        data_list[0]['number'] = str(new_number)
+        taken = set(self.search([]).mapped('number'))
         # The copy is a spare number, not a second way to reach the same
         # place: a destination has exactly one extension
         # (_check_destination_available), so carrying the original's over
         # would make every duplicate fail.
-        data_list[0]['model'] = False
-        data_list[0]['res_id'] = False
+        for source, vals in zip(self, data_list):
+            vals.update(model=False, res_id=False)
+            if default.get('number'):
+                continue
+            if not source.number.isdecimal():
+                raise ValidationError(
+                    'Create a new extension to assign a different number.')
+            # Keep leading zeros: 0100 is followed by 0101, not 101.
+            width = len(source.number)
+            number = int(source.number) + 1
+            while str(number).zfill(width) in taken:
+                number += 1
+            vals['number'] = str(number).zfill(width)
+            taken.add(vals['number'])
         return data_list
 
     @api.depends('model', 'res_id')

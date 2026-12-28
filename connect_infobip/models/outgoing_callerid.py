@@ -22,7 +22,7 @@ class OutgoingCallerID(models.Model):
     _order = 'number'
     _rec_names_search = ['number', 'friendly_name']
 
-    name = fields.Char(compute='_get_name')
+    name = fields.Char(compute='_get_name', search='_search_name')
     friendly_name = fields.Char(required=True)
     number = fields.Char(required=True)
     is_default = fields.Boolean(string='Default')
@@ -36,9 +36,18 @@ class OutgoingCallerID(models.Model):
     else:
         _sql_constraints = [('number_uniq', 'UNIQUE(number)', 'This number is already used!')]
 
+    @api.model
+    def _search_name(self, operator, value):
+        # The search box and, on Odoo 15, the record selector use this field.
+        negative = operator.startswith('not') or operator == '!='
+        return ['&' if negative else '|',
+                ('number', operator, value), ('friendly_name', operator, value)]
+
+    @api.depends('number', 'friendly_name')
     def _get_name(self):
         for rec in self:
-            rec.name = '{} "{}"'.format(rec.number, rec.friendly_name)
+            rec.name = '{} "{}"'.format(rec.number, rec.friendly_name) if (
+                rec.number and rec.friendly_name) else (rec.number or rec.friendly_name)
 
     @api.constrains('number')
     def _check_number(self):
@@ -73,6 +82,8 @@ class OutgoingCallerID(models.Model):
             phone = number.get('number') or number.get('phoneNumber') or ''
             if phone and not phone.startswith('+'):
                 phone = '+{}'.format(phone)
+            if not number_key or not phone:
+                continue
             seen_keys.append(number_key)
             existing_number = self.env[self._name].search([
                 ('number_key', '=', number_key)])
@@ -82,20 +93,27 @@ class OutgoingCallerID(models.Model):
             data = {
                 'number_key': number_key,
                 'number': phone,
-                'friendly_name': number.get('friendlyName') or phone,
             }
-            callerid_count = self.search_count([])
-            if callerid_count == 0:
-                data['is_default'] = True
             if not existing_number:
+                data['friendly_name'] = number.get('friendlyName') or phone
+                if not self.search_count([]):
+                    data['is_default'] = True
                 self.create(data)
                 debug(self, 'CallerID {} ({}) created in Odoo.'.format(
                     phone, data['friendly_name']))
             else:
+                # Keep the name an administrator gave the number.
                 existing_number.write(data)
+        if len(seen_keys) != len(numbers):
+            # An incomplete list cannot establish which numbers were released.
+            return
         recs_to_remove = self.env[self._name].search(
             [('number_key', 'not in', seen_keys)])
         if recs_to_remove:
             debug(self, 'Removing CallerIds: {}'.format(
                 [k.number for k in recs_to_remove]))
+            lost_default = any(recs_to_remove.mapped('is_default'))
             recs_to_remove.unlink()
+            if lost_default:
+                # Click-to-call needs a default caller ID.
+                self.search([], limit=1).write({'is_default': True})
