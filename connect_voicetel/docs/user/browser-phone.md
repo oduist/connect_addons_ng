@@ -6,7 +6,7 @@ your administrator has enabled the browser phone on your Connect user.
 ## Calls
 
 - **Dial** a number or an extension on the keypad, or type a name there to
-  search contacts and colleagues. **Favorites** and **Calls** have their own tabs.
+  search contacts and colleagues. **Favorites** and **History** have their own tabs.
 - **Click-to-call** from any phone field: the call starts in the browser
   phone when it is registered and VoiceTel is your click-to-call provider.
   Otherwise the call is placed to your desk phone or VoiceML Phone app and
@@ -21,8 +21,8 @@ screen until the other side takes it. If the forward fails, you keep the call.
 
 ## Settings
 
-Your administrator sets your SIP account. Preferences on your Connect user
-(**VoiceTel Phone** tab): ring volume, masking of phone numbers, call popup.
+Your administrator sets your SIP account and the preferences on your Connect
+user (**VoiceTel Phone** tab): ring volume, masking of phone numbers, call popup.
 
 ## Tips
 
