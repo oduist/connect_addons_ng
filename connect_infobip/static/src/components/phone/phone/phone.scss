@@ -47,10 +47,6 @@
       cursor: default;
     }
 
-    .fa {
-      margin-top: 2px;
-    }
-
     .o_header_title {
       margin-left: 5px;
     }
@@ -152,7 +148,7 @@
             border: none;
             background: transparent;
 
-            .fa {
+            i {
               font-size: 25px;
             }
           }
@@ -274,7 +270,7 @@
       border: none;
       background: transparent;
 
-      .fa {
+      i {
         font-size: 30px;
       }
     }

@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 import logging
 
+from psycopg2.extensions import TransactionRollbackError
+
 from odoo import fields, models, api
 
 from odoo.addons.connect.models.call import CALL_END_STATUSES
@@ -52,10 +54,10 @@ class Channel(models.Model):
 
     @api.model
     def _infobip_event_call(self, event):
-        """Extract the call object from an event envelope, defensively:
-        the exact nesting must be confirmed live (ADR-036)."""
+        """Extract the call object from an event envelope. The final events
+        (CALL_FINISHED, CALL_FAILED) carry a callLog instead of a call."""
         properties = event.get('properties') or {}
-        call = properties.get('call') or {}
+        call = properties.get('call') or properties.get('callLog') or {}
         if not call and isinstance(event.get('call'), dict):
             call = event['call']
         return call
@@ -97,10 +99,13 @@ class Channel(models.Model):
                 caller = endpoint_address(endpoint)
             else:
                 caller = call.get('from')
-            called = call.get('to')
+            # A web phone calls the application, the dialed number is in
+            # customData.
+            called = custom.get('dialed_number') or call.get('to')
             tech_dir = 'inbound'
         params = {
-            'sid': event.get('callId') or call.get('id'),
+            'sid': (event.get('callId') or call.get('id')
+                    or call.get('callId')),
             'caller': caller,
             'called': called,
             'to': call.get('to'),
@@ -169,8 +174,27 @@ class Channel(models.Model):
             vals['infobip_originate_dest'] = dest
         if ts:
             vals['infobip_last_event_ts'] = ts
+        if (params['technical_direction'] == 'outbound-api'
+                and not channel.partner and custom.get('Partner')):
+            # Click-to-call started from this contact's record.
+            try:
+                vals['partner'] = self.env['res.partner'].sudo().browse(
+                    int(custom['Partner'])).exists().id
+            except (TypeError, ValueError):
+                pass
         channel.write(vals)
         return channel
+
+    def _infobip_lock(self):
+        """Lock this leg before a REST action that must run once.
+
+        If another event changed the leg meanwhile, PostgreSQL refuses the
+        lock and Odoo replays the event before anything is dialed.
+        """
+        self.ensure_one()
+        self.flush_recordset()
+        self.env.cr.execute(
+            'SELECT id FROM connect_channel WHERE id = %s FOR UPDATE', [self.id])
 
     # --- REST leg actions -------------------------------------------------
 
@@ -228,6 +252,7 @@ class Channel(models.Model):
         channel (may be empty when the response carries no child id yet).
         """
         self.ensure_one()
+        self._infobip_lock()
         Settings = self.env['connect.settings']
         cfg = Settings.sudo().get_param('infobip_calls_configuration_id')
         custom_data = dict(custom_data or {})
@@ -242,12 +267,13 @@ class Channel(models.Model):
         }
         call_duration_limit = int(
             Settings.sudo().get_param('call_duration_limit') or 0)
-        if call_duration_limit:
-            child_request['maxDuration'] = call_duration_limit
         payload = {
             'parentCallId': self.sid,
             'childCallRequest': child_request,
         }
+        if call_duration_limit:
+            # The limit belongs to the dialog, not to the child call.
+            payload['maxDuration'] = call_duration_limit
         if record:
             payload['recording'] = {'recordingType': 'AUDIO'}
         resp = Settings._infobip_api_request('POST', '/calls/1/dialogs', payload)
@@ -284,6 +310,13 @@ class Channel(models.Model):
         self.write({'infobip_route_user': user.id, 'infobip_route_step': 0})
         self._infobip_ring_step()
 
+    def _infobip_has_next_step(self):
+        """Whether the routed user has a step after the current one."""
+        user = self.infobip_route_user
+        return bool(user) and self.infobip_route_step + 1 < self.env[
+            'connect.infobip.user_callflow'].sudo().search_count(
+                [('user', '=', user.id)])
+
     def _infobip_ring_step(self):
         """Dial the current user_callflow step; called again by
         _infobip_advance_ring when the step's dialog fails."""
@@ -292,7 +325,7 @@ class Channel(models.Model):
             return
         user = self.infobip_route_user
         steps = self.env['connect.infobip.user_callflow'].sudo().search(
-            [('user', '=', user.id)], order='prio')
+            [('user', '=', user.id)], order='prio, id')
         index = self.infobip_route_step
         if index >= len(steps):
             self._infobip_ring_exhausted()
@@ -336,6 +369,8 @@ class Channel(models.Model):
                 called=called,
                 called_pbx_user_id=user.id,
             )
+        except TransactionRollbackError:
+            raise
         except Exception as e:
             logger.warning(
                 'Ring step %s failed for %s: %s', index, self.sid, e)
@@ -348,6 +383,7 @@ class Channel(models.Model):
     def _infobip_advance_ring(self, step_index=None, dialog_id=None):
         """Advance to the next ring step, exactly once per failed step."""
         self.ensure_one()
+        self._infobip_lock()
         if self.status in CALL_END_STATUSES:
             return
         if not self.infobip_route_user:
@@ -376,11 +412,25 @@ class Channel(models.Model):
         language = 'en'
         if user and user.voicemail_enabled and user.voicemail_prompt:
             try:
-                text = user.infobip_render_voicemail_prompt()
-                language = user.infobip_say_language()
+                prompt = user.infobip_render_voicemail_prompt().strip()
+                if prompt:
+                    # An empty text would leave the caller on a silent line.
+                    text = prompt
+                    language = user.infobip_say_language()
             except Exception:
                 logger.exception('Voicemail prompt render error:')
         self._infobip_answer_say_hangup(text, language=language)
+
+    def _infobip_bridge_failed(self):
+        """The only destination of this leg did not answer. Tell the waiting
+        party and hang up, exactly once."""
+        self.ensure_one()
+        self._infobip_lock()
+        if (self.status in CALL_END_STATUSES or self.infobip_route_user
+                or self.infobip_hangup_after_say):
+            return
+        self._infobip_answer_say_hangup(
+            'The call cannot be completed. Goodbye!')
 
     def _infobip_bridge_external(self, number):
         """Forward the inbound leg to the number's external destination."""
@@ -401,6 +451,8 @@ class Channel(models.Model):
                 connect_timeout=45,
                 called=number.external_number,
             )
+        except TransactionRollbackError:
+            raise
         except Exception as e:
             logger.warning(
                 'External bridge failed for %s: %s', self.sid, e)
@@ -416,7 +468,10 @@ class Channel(models.Model):
         if self.infobip_pending_say:
             self._infobip_flush_pending_say()
             return
-        if self.infobip_originate_dest and not self.infobip_dialog_id:
+        # A repeated event must not dial again after a failed bridge.
+        if (self.infobip_originate_dest and not self.infobip_dialog_id
+                and not self.infobip_route_user
+                and not self.infobip_hangup_after_say):
             self._infobip_bridge_originate_dest()
 
     def _infobip_bridge_originate_dest(self):
@@ -438,6 +493,8 @@ class Channel(models.Model):
                         if self.caller_pbx_user else False),
                 called=dest,
             )
+        except TransactionRollbackError:
+            raise
         except Exception as e:
             logger.warning(
                 'Click-to-call bridge failed for %s: %s', self.sid, e)
@@ -451,6 +508,7 @@ class Channel(models.Model):
 
     # --- Webhook-loss safety net -------------------------------------------
 
+    @api.private
     @api.model
     def infobip_close_stale(self):
         """Cron: reconcile long-non-terminal Infobip legs against the API
@@ -477,11 +535,15 @@ class Channel(models.Model):
                     status = 'completed'
                 elif state == 'FAILED':
                     status = 'failed'
+                elif state in INFOBIP_FAIL_MAP:
+                    status = INFOBIP_FAIL_MAP[state]
                 else:
                     continue
             except Exception as e:
-                if '404' in str(e):
-                    status = 'completed'
+                # Other errors can contain the call id, which can include 404.
+                if 'returned HTTP 404' in str(e):
+                    status = ('completed' if channel.status == 'in-progress'
+                              else 'no-answer')
                 else:
                     logger.warning(
                         'Stale check failed for %s: %s', channel.sid, e)
