@@ -66,8 +66,10 @@ Methods:
   default `outgoing_callerid` when `from_number` is empty, is not a dialable number or
   reaches a FreeSWITCH extension without being a configured CallerID, stamps
   `odoo_destination_number` and `odoo_caller_id_number` for the CDR, and runs
-  `originate {origination_uuid,...,dograh_ws_url=...}<gateway-leg>
-  dograh_outbound XML default`. Returns `(dict, http_status|None)`.
+  `originate {^^;origination_uuid=...;dograh_ws_url=...}<gateway-leg>
+  dograh_outbound XML default`. The `;` delimiter keeps both codecs of
+  `absolute_codec_string=PCMU,PCMA`, because the originate API strips
+  quotes. Returns `(dict, http_status|None)`.
 
 ## Controllers
 
@@ -96,6 +98,10 @@ routes. Without it Odoo 15 treats them as JSON-RPC and rejects them.
 - `dialplan_dograh_agent` — inbound agent extension.
 - `dialplan_dograh_outbound` — landing extension for Dograh-originated
   outbound legs.
+
+Both templates set `send_silence_when_idle=-1`, because `park` sends no
+frames by default and `mod_audio_fork` can only replace frames that are sent.
+Without it the caller hears nothing from Dograh.
 
 Both templates set `park_timeout=1800`. When the inbound reply or
 outbound request advertises `media_watchdog: true`, they also schedule

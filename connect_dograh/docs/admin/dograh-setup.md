@@ -116,6 +116,8 @@ not acknowledge the media connection within 30 seconds. If calls end
 at that point, check the WSS address and the callback URL. The supplied
 dialplans limit all parked Dograh calls to 30 minutes. If you customized
 the dialplans, compare them with the updated defaults after upgrading.
+Callers hear the agent only if `send_silence_when_idle=-1` is set before
+`park`.
 
 Enable **Record Calls** on the agent to record sessions through the
 standard recording webhook; recordings appear on the call form and can

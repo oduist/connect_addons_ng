@@ -19,10 +19,10 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="create_extension" type="object" string="Create Extension" class="btn btn-primary" attrs="{'invisible': [('exten', '!=', False)]}"/>
+                    <button name="create_extension" type="object" string="Create Extension" class="btn btn-primary" attrs="{'invisible': [('exten', '!=', False)]}" groups="connect.group_admin"/>
                 </header>
                 <sheet>
-                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" attrs="{'invisible': [('active', '!=', False)]}"/>
+                    <widget name="web_ribbon" title="Archived" bg_color="bg-danger" attrs="{'invisible': [('active', '!=', False)]}"/>
                     <div class="oe_title">
                         <label for="name"/>
                         <h1>
