@@ -118,7 +118,12 @@ class Settings(models.Model):
         check is not cosmetic: once a tenant's own bucket took the recording
         the API answers with a redirect to a presigned S3 URL, and the API
         key must not be sent there.
+
+        Odoo 15 has no api.private, so a public method is reachable over RPC:
+        only system code running with sudo() may read the key.
         """
+        if not self.env.su:
+            return None
         host = (urlparse(media_url or '').hostname or '').lower()
         if host != self._voicetel_api_host():
             return super().get_media_auth(media_url)

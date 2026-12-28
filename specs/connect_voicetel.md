@@ -64,8 +64,9 @@ Fields: `voicetel_account_sid`, `voicetel_api_key` (groups
 `voicetel_fetch_call_prices`.
 
 Methods: `_voicetel_api_host()`, `get_media_auth(media_url)` (account
-credentials for the configured host only), `get_voicetel_client()` (returns a
-`voiceml.Client`),
+credentials for the configured host only, and only to `sudo()` callers: Odoo 15
+has no `api.private`, so users could read them over RPC),
+`get_voicetel_client()` (returns a `voiceml.Client`),
 `voicetel_sync()` (apps → domains → numbers → caller IDs),
 `voicetel_get_phone_settings()` (RPC for the phone service: `phone_enabled`,
 `user_agent.phone_sip_protocol/phone_stun_server`),
