@@ -77,3 +77,7 @@ class TestInfobipAcl(InfobipTestCommon):
                       'whatsapp_template'):
             with self.assertRaises(AccessError):
                 self.env['connect.infobip.' + model].with_user(self.plain_user).sync()
+
+    def test_notes_cannot_be_posted_for_others_over_rpc(self):
+        # Odoo refuses remote calls of methods that start with an underscore.
+        self.assertFalse(hasattr(self.sender, 'chatter_post'))

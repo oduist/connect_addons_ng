@@ -2,34 +2,53 @@
 import {registry} from "@web/core/registry"
 import {PhoneSysTray} from "@connect_infobip/components/phone/tray/tray"
 import {Phone} from "@connect_infobip/components/phone/phone/phone"
-import {user} from "@connect/utils/client"
+import { ConnectEventBus as EventBus } from "@connect/utils/event_bus";
 
-const uid = user.userId
+const { Component } = owl;
+const { onMounted } = owl.hooks;
+const { xml } = owl.tags;
 const serviceRegistry = registry.category("services")
 const sysTrayRegistry = registry.category("systray")
 const mainComponents = registry.category("main_components")
-import { ConnectEventBus as EventBus } from "@connect/utils/event_bus";
+
+// Odoo 15 reads the main components once, when the web client starts.
+// This empty host is there in time and shows the phone when the token arrives.
+export class PhoneHost extends Component {
+    static template = xml`<div><Phone t-if="phone" bus="phone.bus" token_data="phone.token_data"/></div>`
+    static components = {Phone}
+    static props = {ready: Promise}
+
+    setup() {
+        this.phone = null
+        onMounted(() => this.props.ready.then((phone) => {
+            this.phone = phone
+            if (phone) this.render()
+        }))
+    }
+}
 
 export const phoneService = {
     dependencies: ["orm"],
-    async start(env, {orm}) {
+    start(env, {orm}) {
         const pathname = document.location.pathname
-        if (pathname.startsWith("/web")) {
-            const token_data = await orm.call('connect.user', 'get_infobip_client_token')
+        if (!pathname.startsWith("/web")) {
+            console.log(`[Phone] Doesn't work on path: ${pathname}`)
+            return
+        }
+        // Odoo waits for start() before showing the web client, and the token
+        // comes from the Infobip API. Do not return the promise.
+        const ready = orm.call('connect.user', 'get_infobip_client_token').then((token_data) => {
             if (token_data.token) {
-                let bus = new EventBus()
+                const bus = new EventBus()
                 sysTrayRegistry.add('connectInfobipPhoneSysTray', {Component: PhoneSysTray, props: {bus}})
-                mainComponents.add('connectInfobipPhone', {Component: Phone, props: {bus, token_data}})
-            }
-            else if (token_data.error) {
+                return {bus, token_data}
+            } else if (token_data.error) {
                 console.warn(token_data.error)
-            }
-            else {
+            } else {
                 console.log('Infobip Web Phone is not enabled for user.')
             }
-        } else {
-            console.log(`[Phone] Doesn't work on path: ${pathname}`)
-        }
+        }).catch((error) => console.warn('Infobip Web Phone could not start:', error))
+        mainComponents.add('connectInfobipPhone', {Component: PhoneHost, props: {ready}})
     }
 }
 serviceRegistry.add("ConnectInfobipPhoneService", phoneService)

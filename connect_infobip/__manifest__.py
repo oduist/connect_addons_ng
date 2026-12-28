@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Infobip',
-    'version': '15.0.1.2.7',
+    'version': '15.0.1.2.8',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
@@ -42,8 +42,10 @@
             'connect_infobip/static/src/components/phone/*/*.js',
             'connect_infobip/static/src/js/main.js',
             'connect_infobip/static/src/js/utils.js',
+            'connect_infobip/static/src/widgets/phone_field/*.js',
         ],
     },
+    'post_load': 'post_load',
     'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
