@@ -1,14 +1,12 @@
 # -*- coding: utf-8 -*-
 import json
 import logging
-import uuid
 from datetime import timedelta
-
-from voiceml.models import UpdateCallRequest
 
 from odoo import fields, models, api
 
-from .voiceml_response import VoiceResponse, Dial
+from .settings import system_only
+from .voiceml_response import VoiceResponse
 
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.call import CALL_END_STATUSES
@@ -44,6 +42,7 @@ class Call(models.Model):
         help='Indicates if the call price has been fetched from the VoiceML API'
     )
 
+    @system_only
     @api.model
     def on_voicetel_call_status(self, params):
         """VoiceML webhook adapter: map params, delegate to core."""
@@ -87,18 +86,23 @@ class Call(models.Model):
                 self.env['connect.settings'].connect_notify(
                     notify_uid=user.id,
                     title="Call Error",
-                    message=params.get('ErrorMessage', ''),
+                    message=params.get('ErrorMessage')
+                    or 'VoiceTel error {}'.format(params.get('ErrorCode')),
                     warning=True,
                 )
 
         return call_id
 
+    @system_only
     @api.model
     def on_voicetel_vm_recording_status(self, params):
         debug(
             self.sudo(),
             'On voicemail recording status: %s' % json.dumps(params, indent=2),
         )
+        if params.get('RecordingStatus') not in (None, 'completed'):
+            # in-progress / absent carry no audio to store.
+            return True
         channel = self.sudo().env['connect.channel'].search(
             [('sid', '=', params['CallSid'])]
         )
@@ -188,46 +192,3 @@ class Call(models.Model):
                 logger.error(
                     'Error fetching price for call %s: %s', call.id, e
                 )
-
-    def voicetel_transfer(self, user=None):
-        """Attended transfer through a conference room on VoiceML."""
-        self.ensure_one()
-        if not user:
-            user = (
-                self.channels[0].caller_pbx_user
-                or self.channels[0].called_pbx_user
-            )
-        user_channel = self.channels.filtered(
-            lambda x: (
-                x.caller_pbx_user == user or x.called_pbx_user == user
-            )
-        )
-        if not user_channel:
-            logger.warning(
-                'Cannot get user channel for call %s for user %s',
-                self.id, user.name,
-            )
-            return
-        other_channel = self.channels - user_channel
-        if len(other_channel) != 1:
-            logger.warning(
-                'Cannot transfer call, number of other channels: %s',
-                len(other_channel),
-            )
-            return
-        client = self.env['connect.settings'].get_voicetel_client()
-        room = 'user-{}-{}'.format(user.id, uuid.uuid4().hex)
-
-        response = VoiceResponse()
-        response.say('Transfer')
-        dial = Dial()
-        dial.sip('sip:{}'.format(user.voicetel_uri))
-        response.append(dial)
-        client.calls.update(user_channel.sid, UpdateCallRequest(Twiml=str(response)))
-
-        response = VoiceResponse()
-        response.say('Transfer')
-        dial = Dial()
-        dial.conference(room)
-        response.append(dial)
-        client.calls.update(other_channel.sid, UpdateCallRequest(Twiml=str(response)))

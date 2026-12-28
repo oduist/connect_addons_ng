@@ -3,6 +3,7 @@
 from voiceml import Client
 
 from odoo.tests import tagged
+from odoo.addons.connect.system_parameters import set_system_param
 
 from .common import VoiceTelTestCommon
 
@@ -17,9 +18,9 @@ class TestVoiceMLClient(VoiceTelTestCommon):
         cls.settings.set_param('voicetel_account_sid', 'AC' + '1' * 32)
         cls.settings.set_param('voicetel_api_key', 'k' * 64)
         cls.settings.set_param('voicetel_api_host', 'voiceml.voicetel.com')
-        cls.env['ir.config_parameter'].sudo().set_param(
+        set_system_param(cls.env,
             'connect.api_url', 'https://odoo.test/')
-        cls.env['ir.config_parameter'].sudo().set_param(
+        set_system_param(cls.env,
             'web.base.url', 'https://odoo.test/')
 
     def test_the_client_targets_the_configured_host_with_the_account(self):

@@ -10,7 +10,9 @@ from voiceml.models import CreateApplicationRequest, UpdateApplicationRequest
 
 from odoo import fields, models, api
 from odoo.exceptions import ValidationError
+from odoo.addons.connect import compat
 from odoo.addons.connect.models.settings import debug
+from .settings import system_only
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +37,7 @@ class VoiceML(models.Model):
     _description = 'VoiceML app'
     _order = 'name'
 
-    sid = fields.Char('SID', readonly=True)
+    sid = fields.Char('SID', readonly=True, copy=False)
     name = fields.Char(required=True)
     description = fields.Text()
     code_type = fields.Selection([
@@ -52,16 +54,19 @@ class VoiceML(models.Model):
     voice_url = fields.Char(compute='_get_voicetel_urls', compute_sudo=True)
     voice_fallback_url = fields.Char(compute='_get_voicetel_urls', compute_sudo=True)
     voice_status_url = fields.Char(compute='_get_voicetel_urls', compute_sudo=True)
-    exten = fields.Many2one('connect.voicetel.exten', ondelete='set null', readonly=True)
+    exten = fields.Many2one('connect.voicetel.exten', ondelete='set null', readonly=True, copy=False)
     exten_number = fields.Char(related='exten.number')
 
     def create_voicetel_app(self, client):
         self.ensure_one()
         application = client.applications.create(CreateApplicationRequest(
             VoiceUrl=self.voice_url,
+            VoiceMethod='POST',
             VoiceFallbackUrl=self.voice_fallback_url,
+            VoiceFallbackMethod='POST',
             FriendlyName=self.name,
             StatusCallback=self.voice_status_url,
+            StatusCallbackMethod='POST',
         ))
         self.write({'sid': application.sid})
         debug(self, 'Created VoiceML app {}.'.format(self.name))
@@ -107,9 +112,12 @@ class VoiceML(models.Model):
             application = client.applications.update(
                 self.sid, UpdateApplicationRequest(
                     VoiceUrl=self.voice_url,
+                    VoiceMethod='POST',
                     VoiceFallbackUrl=self.voice_fallback_url,
+                    VoiceFallbackMethod='POST',
                     FriendlyName=self.name,
                     StatusCallback=self.voice_status_url,
+                    StatusCallbackMethod='POST',
                 ))
             debug(self, 'VoiceML app {} updated.'.format(self.name))
             return application
@@ -121,17 +129,23 @@ class VoiceML(models.Model):
     def unlink(self):
         if not self.env["connect.settings"].get_param("voicetel_auto_sync"):
             return super().unlink()
-        client = self.env['connect.settings'].get_voicetel_client()
-        for rec in self:
-            if rec.sid:
+        sids = [rec.sid for rec in self if rec.sid]
+        # Only once Odoo accepted the removal: an app used by a SIP domain is
+        # refused here, and a rollback cannot restore a deleted Application.
+        res = super().unlink()
+        if sids:
+            client = self.env['connect.settings'].get_voicetel_client()
+            for sid in sids:
                 try:
-                    client.applications.delete(rec.sid)
+                    client.applications.delete(sid)
                 except NotFoundError:
-                    logger.warning('Cannot delete app %s in VoiceML, not found', rec.name)
-        return super().unlink()
+                    logger.warning('Cannot delete app %s in VoiceML, not found', sid)
+        return res
 
     @api.model
     def sync(self):
+        # Reachable over RPC, while the API key is read with sudo.
+        compat.check_access(self, 'write')
         client = self.env['connect.settings'].get_voicetel_client()
         for rec in self.search([]):
             rec.update_voicetel_app(client)
@@ -149,12 +163,23 @@ class VoiceML(models.Model):
             else:
                 rec.voice_fallback_url = ''
 
-    @api.constrains('python_code')
+    @api.constrains('code_type', 'python_code', 'model', 'method')
     def _check_syntax(self):
         for rec in self:
             if rec.code_type == 'python' and rec.python_code:
-                rec.render()
+                # Only compile: running the script here would execute its
+                # side effects, and fail when it reads the call request.
+                try:
+                    compile(rec.python_code, '<VoiceML>', 'exec')
+                except (SyntaxError, ValueError) as e:
+                    raise ValidationError('Check the Python code: {}'.format(e))
+            elif rec.code_type == 'model_method' and not (
+                    rec.model in self.env
+                    and callable(getattr(self.env[rec.model], rec.method or '', None))):
+                raise ValidationError(
+                    'Enter an existing model and method for the VoiceML app!')
 
+    @system_only
     def render(self, request=None, params=None):
         # Copy into fresh dicts so that nothing mutates the caller's state.
         request = dict(request or {})
@@ -180,19 +205,25 @@ class VoiceML(models.Model):
         debug(self, 'VoiceML render result: %s' % pretty_xml(res))
         return res
 
+    @system_only
     def render_voiceml(self, request=None, params=None):
-        environment = jinja2.Environment()
+        # Caller names, SIP headers and recognized speech are untrusted. Escape
+        # them so they cannot break the XML or add VoiceML verbs.
+        environment = jinja2.Environment(autoescape=True)
         template = environment.from_string(self.voiceml)
         ctx = dict(request or {})
         ctx.update(params or {})
         return template.render(**ctx)
 
+    @system_only
     def render_python(self, request=None, params=None):
         from . import voiceml_response
         request = dict(request or {})
         params = dict(params or {})
         try:
-            exec(self.python_code, {}, {
+            # One namespace, as in a module. With separate locals a function
+            # defined in the script cannot see its imports or the request.
+            exec(self.python_code or '', {
                 'logger': logger,
                 'request': request,
                 'params': params,

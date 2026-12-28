@@ -1,41 +1,36 @@
-.connect-tray {
-  .hang-up-popup {
-    $color-gray: #90a0af;
-    $color-red: #d92929;
+.o_voicetel_tray {
+  position: relative;
 
-    height: 36px !important;
-    position: absolute !important;
-    top: 48px;
-    border: none;
+  > .hang-up-popup {
+    position: absolute;
+    top: calc(100% + 4px);
+    // Equal negative offsets centre the button under the phone icon in both text directions.
+    left: -20px;
+    right: -20px;
+    // The phone panel uses the same layer, above dialogs and notifications.
+    z-index: 1100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    margin: 0 auto;
+    padding: 0;
+    border: 0;
     border-radius: 50%;
-    background: transparent;
+    color: #ffffff;
+    background: #d92929;
+    font-size: 20px;
+    line-height: 1;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .3);
 
     &:hover {
-      cursor: pointer;
+      background: #b51c1c;
     }
 
-    i {
-      color: white;
-      background: #d92929 !important;
-      font-size: x-large;
-      border-radius: 50%;
-      padding: 5px;
-    }
-  }
-
-  .toggle-phone {
-    padding: 0 5px !important;
-
-    i {
-      height: 30px;
-      width: 30px;
-      font-size: large;
-      border-radius: 30%;
-
-      &::before {
-        margin-top: 5px;
-        display: block;
-      }
+    &:focus-visible {
+      outline: 2px solid #337dc5;
+      outline-offset: 2px;
     }
   }
 }

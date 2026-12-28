@@ -5,17 +5,18 @@ your administrator has enabled the browser phone on your Connect user.
 
 ## Calls
 
-- **Dial** a number or an extension on the keypad, or use the **Contacts**
-  and **Favorites** tabs.
+- **Dial** a number or an extension on the keypad, or type a name there to
+  search contacts and colleagues. **Favorites** and **Calls** have their own tabs.
 - **Click-to-call** from any phone field: the call starts in the browser
-  phone when it is registered. Otherwise the call is placed to your desk
-  phone or VoiceML Phone app and the destination is connected when you
-  answer.
+  phone when it is registered and VoiceTel is your click-to-call provider.
+  Otherwise the call is placed to your desk phone or VoiceML Phone app and
+  the destination is connected when you answer.
 - Incoming calls ring on every device registered with your SIP account at
   once: desk phone, VoiceML Phone app and this browser phone.
 
-During a call: **mute**, **hold**, **DTMF** keypad, **transfer** (the other
-party is handed over to the number you enter) and **hang up**.
+During a call: **mute**, **DTMF** keypad, **forward** (the other party is
+handed over to the number you enter) and **hang up**. The call stays on your
+screen until the other side takes it. If the forward fails, you keep the call.
 
 ## Settings
 

@@ -50,11 +50,6 @@ class ResUsers(models.Model):
                 'call_popup_is_sticky': connect_user.voicetel_call_popup_is_sticky,
                 'record_calls': bool(connect_user.record_calls),
                 'exten': connect_user.voicetel_exten_number or '',
-                'outgoing_callerid': (
-                    connect_user.voicetel_outgoing_callerid.number
-                    or self.env['connect.voicetel.outgoing_callerid'].sudo()
-                    .search([('is_default', '=', True)], limit=1).number
-                    or ''
-                ),
+                'outgoing_callerid': connect_user._voicetel_outgoing_number(),
             },
         }

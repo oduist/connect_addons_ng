@@ -41,7 +41,7 @@ class TestWebhookSignature(HttpCase):
         # is the scheme VoiceTel signed.
         signature = RequestValidator(API_KEY).compute_signature(
             (self.base_url() + (signed_path or path)).replace(
-                'http:', 'https:'),
+                'http:', 'https:', 1),
             PAYLOAD,
         )
         return self.url_open(
@@ -61,6 +61,21 @@ class TestWebhookSignature(HttpCase):
                 self.pbx_user.id))
 
         self.assertEqual(response.status_code, 200)
+        self.assertNotIn('Invalid VoiceTel request', response.text)
+
+    def test_a_forged_status_callback_is_forbidden(self):
+        for name in ('callstatus', 'recordingstatus', 'vm_recordingstatus', 'outgoing_callerid'):
+            response = self.url_open(
+                self.base_url() + '/voicetel/webhook/' + name, data=PAYLOAD,
+                headers={'X-Twilio-Signature': 'forged'})
+            self.assertEqual(response.status_code, 403, name)
+
+    def test_encoded_query_is_signed_as_transmitted(self):
+        response = self._post(
+            '/voicetel/webhook/connect.user/call_action/{}'
+            '?forward_to=%2B15550001111&next=http://x'.format(self.pbx_user.id),
+            signed_path='/voicetel/webhook/connect.user/call_action/{}'
+                        '?forward_to=%2B15550001111&next=http://x'.format(self.pbx_user.id))
         self.assertNotIn('Invalid VoiceTel request', response.text)
 
     def test_a_forged_signature_is_still_rejected(self):

@@ -5,9 +5,12 @@ import logging
 
 import requests
 
-from odoo import models, api
+from odoo import models, api, release
+if release.version_info[0] >= 20:
+    from odoo.tools.binary import BinaryBytes
 
 from odoo.addons.connect.models.settings import debug
+from .settings import system_only
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +60,7 @@ class Recording(models.Model):
                 self.env['connect.settings']._voicetel_api_host(), url.lstrip('/'))
         return url
 
+    @system_only
     def voicetel_download(self):
         """Pull the audio into the record while VoiceML still serves it.
 
@@ -81,18 +85,28 @@ class Recording(models.Model):
                     raise ValueError('empty recording body')
                 content_type = (response.headers.get('Content-Type') or '').lower()
                 extension = '.mp3' if 'mpeg' in content_type else '.wav'
+                filename = '{}{}'.format(rec.sid or 'recording', extension)
+                audio = content
+                if release.version_info[0] >= 20:
+                    audio = BinaryBytes(audio, filename)
+                else:
+                    audio = base64.b64encode(audio)
                 rec.with_context(tracking_disable=True).write({
-                    'recording_attachment': base64.b64encode(content),
-                    'recording_filename': '{}{}'.format(rec.sid or 'recording', extension),
+                    'recording_attachment': audio,
+                    'recording_filename': filename,
                 })
                 debug(self, 'Downloaded VoiceML recording {} ({} bytes)'.format(
                     rec.sid, len(content)))
             except Exception as e:
+                # An HTTP error quotes the final address, which can be a
+                # signed bucket URL. Log only the status.
                 logger.warning(
-                    'Could not download VoiceML recording %s from %s: %s',
-                    rec.sid, rec.media_url, e)
+                    'Could not download VoiceML recording %s: %s %s',
+                    rec.sid, type(e).__name__,
+                    getattr(getattr(e, 'response', None), 'status_code', ''))
         return True
 
+    @system_only
     @api.model
     def on_voicetel_recording_status(self, params):
         self = self.sudo()
@@ -114,6 +128,12 @@ class Recording(models.Model):
         channel = self.env['connect.channel'].search(
             [('sid', '=', params['CallSid'])], limit=1
         )
+        # VoiceML can report a completed recording for a leg that never
+        # connected. Its media URL returns 404. Short answered calls can
+        # also round down to zero seconds, so check the leg status too.
+        if (not data['duration'] and channel
+                and channel.status in ('busy', 'failed', 'no-answer', 'canceled')):
+            return True
         called_user = (
             channel.search(
                 [
