@@ -14,8 +14,21 @@ patch(PhoneField.prototype, "connect_3cx.phone", {
 
     async _onClickCallButton(e) {
         e.preventDefault()
-        const {resModel, resId} = this.props.record
-        const args = [this.props.record.data[this.props.name], resModel, resId]
+        // Every originate request rings the user's devices again.
+        if (this.threecxCalling) return
+        this.threecxCalling = true
+        try {
+            return await this._threecxOriginateCall()
+        } finally {
+            this.threecxCalling = false
+        }
+    },
+
+    async _threecxOriginateCall() {
+        const {record, name} = this.props
+        // An edited number reaches record.data only after its onchange.
+        await record.askChanges()
+        const args = [record.data[name], record.resModel, record.resId]
         // The core dispatcher routes by the user's click-to-call provider.
         // The 3CX provider returns an ir.actions.act_url opening the 3CX
         // Web Client dial URL; other providers originate server-side and

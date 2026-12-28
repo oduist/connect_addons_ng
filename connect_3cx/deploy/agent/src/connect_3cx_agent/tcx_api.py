@@ -13,6 +13,7 @@ import asyncio
 import logging
 import time
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -76,7 +77,12 @@ class ThreeCXClient:
         return bool(self.base_url and self.settings.client_id
                     and self.settings.client_secret)
 
-    def invalidate_token(self) -> None:
+    def invalidate_token(self, rejected: str | None = None) -> None:
+        """Forget the token. With ``rejected``, keep a newer token that
+        another request has already obtained: replacing it would make
+        the PBX drop the one that request is using."""
+        if rejected is not None and rejected != self._token:
+            return
         self._token = ""
         self._token_expires_at = 0.0
 
@@ -133,7 +139,7 @@ class ThreeCXClient:
                 **kwargs)
             if resp.status_code == 401 and attempt == 1:
                 logger.info("3CX replied 401 on %s; refreshing token", path)
-                self.invalidate_token()
+                self.invalidate_token(token)
                 continue
             resp.raise_for_status()
             return resp
@@ -167,9 +173,10 @@ class ThreeCXClient:
                        timeout: int = 30, device_id: str = "") -> Any:
         """Originate a call from a DN (optionally from a specific
         device)."""
+        dn = quote(dn, safe="")
         if device_id:
             path = "/callcontrol/{}/devices/{}/makecall".format(
-                dn, device_id)
+                dn, quote(device_id, safe=""))
         else:
             path = "/callcontrol/{}/makecall".format(dn)
         return await self.post_json(
