@@ -140,6 +140,7 @@ test('a reloaded assistant chat page keeps its profile and restores the operator
     assert.deepEqual(again.calls, [['connect.telnyx.ai.messaging', 'action_open_chats', 13],
         ['connect.telnyx.ai.messaging', 'list_assistant_chats', 13]])
     assert.equal(again.view.name, 'Service')
+    assert.equal(AssistantChats.displayName, 'Assistant chats')
     assert.equal(again.view.operatorDomain, domain)
 })
 

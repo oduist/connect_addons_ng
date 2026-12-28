@@ -95,7 +95,7 @@
                 </div>
             </xpath>
             <button name="action_send_rcs" position="attributes">
-                <attribute name="attrs">{'invisible': ['&amp;', ('telnyx_offer', '!=', False), '|', '|', ('offer_consent', '=', False), ('capability', 'not in', ['card', 'carousel', 'text', 'sms']), '&amp;', ('capability', '=', 'sms'), ('sms_fallback', '=', False)]}</attribute>
+                <attribute name="attrs">{'invisible': ['|', ('document_issue', '!=', False), '&amp;', ('telnyx_offer', '!=', False), '|', '|', ('offer_consent', '=', False), ('capability', 'not in', ['card', 'carousel', 'text', 'sms']), '&amp;', ('capability', '=', 'sms'), ('sms_fallback', '=', False)]}</attribute>
             </button>
         </field>
     </record>

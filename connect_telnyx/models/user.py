@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 from odoo import _ as translate
 from odoo.addons.connect.compat import has_access
-from jinja2.exceptions import TemplateError
+from jinja2 import nodes
+from jinja2.exceptions import SecurityError, TemplateError
 from jinja2.sandbox import SandboxedEnvironment
 import logging
 import re
@@ -32,6 +33,8 @@ class PromptEnvironment(SandboxedEnvironment):
         return super().is_safe_attribute(obj, attr, value)
 
 
+PROMPT_FIELDS = ('The voicemail prompt can only read fields, such as {{ user.name }}. '
+                 'Remove the record methods and Python internals.')
 FALLBACK_ACTIONS = [
     ('default', 'Use default'),
     ('voicemail', 'Voicemail'),
@@ -610,6 +613,7 @@ class User(models.Model):
 
     def _telnyx_client_uri(self, request, params):
         caller_name = self._get_telnyx_caller_name(request, params)
+        source = self._telnyx_from_header(self._telnyx_caller(request), self._telnyx_caller_extension(request))
         # Inline click-to-call has no CallSid yet. Never match a leg without one.
         sid = request.get('CallSid')
         channel = self.env['connect.channel']
@@ -619,12 +623,12 @@ class User(models.Model):
         if partner:
             partner = partner.with_user(self.user).with_context(allowed_company_ids=[self.user.company_id.id])
             if not has_access(partner, 'read'):
-                return self._telnyx_credential_uri(self.telnyx_client_username)
+                return self._telnyx_credential_uri(self.telnyx_client_username, source)
         # An address contact can have no name of its own.
         return self._telnyx_credential_uri(
             self.telnyx_client_username,
             [('X-CallerName', caller_name or partner.name or partner.display_name or ''),
-             ('X-Partner', partner.id or '')])
+             ('X-Partner', partner.id or '')] + source)
 
     def _telnyx_dial_phones(self, response, request, params, devices, timeout):
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
@@ -645,6 +649,7 @@ class User(models.Model):
                 request.get('CallSid'), uris, sequential=params.get('sequential', False)))
         dial = Dial(
             callerId=self._get_telnyx_caller_id(request, params), timeout=timeout,
+            fromDisplayName=self._telnyx_display_name(self._telnyx_caller_extension(request)),
             action=params.get('dial_action_url') or callback_url(
                 api_url, f'telnyx/webhook/connect.user/call_action/{self.id}'), **attrs)
         for uri in uris:
@@ -690,6 +695,51 @@ class User(models.Model):
         environment = PromptEnvironment()
         template = environment.from_string(self.voicemail_prompt or '')
         return template.render({'user': self})
+
+    @api.constrains('voicemail_prompt')
+    def _check_telnyx_voicemail_prompt(self):
+        # The field is shared. Other providers render the prompts of their own employees.
+        users = self.filtered('voicemail_prompt')
+        if not self._telnyx_is_only_provider():
+            users = users.filtered(lambda user: (
+                user.telnyx_sip_enabled or user.telnyx_client_enabled or user.telnyx_exten))
+        environment = PromptEnvironment()
+        for user in users:
+            try:
+                tree = environment.parse(user.voicemail_prompt)
+                # Unknown filters and tests fail during compilation only.
+                environment.from_string(user.voicemail_prompt)
+            except TemplateError as exc:
+                raise ValidationError('Check the voicemail prompt, line {}: {}'.format(
+                    getattr(exc, 'lineno', None) or 1, exc.message)) from None
+            for node in tree.find_all(nodes.Getattr):
+                user._check_prompt_attribute(node)
+            try:
+                user.telnyx_render_voicemail_prompt()
+            except SecurityError:
+                raise ValidationError(PROMPT_FIELDS) from None
+            except Exception:  # pylint: disable=broad-except
+                # Other failures can depend on current field values. A call survives them.
+                continue
+
+    def _check_prompt_attribute(self, node):
+        """Refuse a record method also in a branch that the current values skip."""
+        path = []
+        while isinstance(node, nodes.Getattr):
+            path.insert(0, node.attr)
+            node = node.node
+        if not isinstance(node, nodes.Name) or node.name != 'user':
+            return
+        record = self.browse()
+        for name in path:
+            field = record._fields.get(name)
+            if not field:
+                if hasattr(record, name):
+                    raise ValidationError(PROMPT_FIELDS)
+                return
+            if not field.relational:
+                return
+            record = self.env[field.comodel_name]
 
     def get_telnyx_greeting_message(self, response):
         self.ensure_one()
@@ -908,6 +958,7 @@ class User(models.Model):
             return {}
         return {
             'practice': employee.telnyx_practice,
+            **({'createContacts': True} if has_access(self.env['res.partner'], 'create') else {}),
             **({'hostConference': True} if not employee.telnyx_practice
                and employee.sudo().telnyx_host_conference else {}),
             **({'micFilter': employee.sudo().telnyx_mic_filter} if not employee.telnyx_practice
@@ -1084,6 +1135,40 @@ class User(models.Model):
         """
         return (request.get('Caller') or request.get('From')
                 or request.get('CallerId') or '')
+
+    @api.model
+    def _telnyx_from_header(self, caller, extension=''):
+        """The number a web phone shows and dials back.
+
+        Telnyx replaces an extension in the SIP caller ID with 10000000000,
+        and the WebRTC SDK may strip the leading '+'.
+        """
+        if not extension and not re.fullmatch(r'\+[1-9][0-9]{1,14}', caller or ''):
+            return []
+        return [('X-From', extension or caller)]
+
+    @api.model
+    def _telnyx_display_name(self, extension):
+        # For SIP phones. Telnyx also replaces a name that contains digits only.
+        return 'Ext ' + extension if extension else None
+
+    @api.model
+    def _telnyx_caller_extension(self, request):
+        """The extension of a colleague who calls from their own phone or by click-to-call.
+
+        A caller ID from the public network can be a short number too. Only a
+        registered phone identifies a colleague.
+        """
+        caller = self._telnyx_caller(request)
+        if not self.env.context.get('telnyx_inline_dial'):
+            employee = self.get_user_by_telnyx_uri(caller)
+            if not employee and request.get('CallSid'):
+                # A later step of click-to-call reports the replaced caller ID.
+                employee = self.env['connect.channel'].sudo().search([
+                    ('sid', '=', request['CallSid']), ('technical_direction', '=', 'outbound-api')], limit=1
+                ).caller_pbx_user
+            caller = employee.telnyx_exten.number or ''
+        return caller if re.fullmatch(r'[0-9]{1,18}', caller) else ''
 
     def _get_telnyx_caller_id(self, request, params):
         caller = self._telnyx_caller(request)

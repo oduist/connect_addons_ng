@@ -18,6 +18,8 @@ export class AssistantChats extends Component {
     static template = "connect_telnyx.AssistantChats"
     static components = { Layout }
     static props = {"*": true}
+    // A reloaded client action has no name of its own.
+    static displayName = _t("Assistant chats")
 
     setup() {
         // The layout of Odoo 16 takes its control panel from the configuration of a view.
@@ -63,8 +65,14 @@ export class AssistantChats extends Component {
         onMounted(() => {
             // Odoo restores a reloaded client action from the URL hash only.
             if (this.profile) this.router.pushState({profile: this.profile})
+            this.showName()
             this.refresh()
         })
+    }
+
+    showName() {
+        // Before Odoo 18 a page opened by its tag has no name and shows as Unnamed.
+        this.env?.config?.setDisplayName?.(this.name || _t("Assistant chats"))
     }
 
     get ready() {
@@ -153,6 +161,7 @@ export class AssistantChats extends Component {
                 // The URL keeps the profile ID, but not its name or operators.
                 const {params} = await this.rpc("action_open_chats")
                 this.name = params.name
+                this.showName()
                 this.operatorDomain = params.operatorDomain
             }
             s.rows = await this.rpc("list_assistant_chats")

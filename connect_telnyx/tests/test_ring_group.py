@@ -220,3 +220,12 @@ class TestRingGroup(TelnyxTestCommon):
                      {'members': [(0, 0, {'employee': self.first.id})]}]:
             with self.assertRaises(ValidationError), self.env.cr.savepoint():
                 self.group.write(vals)
+
+    def test_members_see_the_extension_of_a_colleague(self):
+        self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+12025550158', 'friendly_name': 'Office', 'is_default': True})
+        self.env['connect.telnyx.exten'].create({'number': '8766', 'dst': f'connect.user,{self.other.id}'})
+        request = dict(self.request, Caller=self.other._telnyx_credential_uri(self.other.telnyx_client_username))
+        dial = ElementTree.fromstring(str(self.ext.render(request))).find('Dial')
+        self.assertEqual((dial.get('callerId'), dial.get('fromDisplayName')), ('+12025550158', 'Ext 8766'))
+        self.assertTrue(dial.findtext('Sip').endswith('?X-From=8766'))
