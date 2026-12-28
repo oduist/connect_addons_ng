@@ -59,6 +59,19 @@ def test_growing_file_is_retried_after_poll_limit(tmp_path, monkeypatch):
     assert client.uploaded == [(path.name, path.read_bytes())]
 
 
+def test_empty_file_does_not_hold_up_the_scan(tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "EG_1.ogg").touch()
+    (out / "EG_2.ogg").write_bytes(b"audio")
+    client = _FakeOdoo()
+    naps = []
+    monkeypatch.setattr("connect_livekit_agent.uploader.time.sleep", naps.append)
+    Uploader(_settings(tmp_path), client).scan_once()
+    assert client.uploaded == [("EG_2.ogg", b"audio")]
+    assert len(naps) == 1
+
+
 def test_redirect_is_not_an_upload_receipt():
     client = OdooClient("https://odoo.example.com", "test-token")
     with patch.object(httpx, "put", return_value=httpx.Response(302)):
