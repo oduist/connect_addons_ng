@@ -49,6 +49,11 @@ class TestDograhSettings(DograhTestCommon):
                 self.assertFalse(record.dograh_service_token)
                 self.assertFalse(record.display_dograh_service_token)
 
+    def test_mask_does_not_replace_the_token(self):
+        record = self._record()
+        record.write({'display_dograh_service_token': '*' * 34})
+        self.assertEqual(record.dograh_service_token, TEST_TOKEN)
+
     def test_weak_display_token_rejected(self):
         record = self._record()
         with self.assertRaises(ValidationError):
