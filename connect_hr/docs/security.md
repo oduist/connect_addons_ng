@@ -30,9 +30,9 @@ The module grants the webhook identity **read-only** access to `hr.employee`:
 | `hr.employee` | ✓ | — | — | — |
 
 !!! info "Why read-only is enough"
-    `process_call_event()` only sets `call.employee`, a field on `connect.call`
-    that the webhook user can already write through core security. The lookup is a
-    plain search and never creates or writes an employee. Summary posting runs with
-    elevated rights, and the **Unlink** action runs as the Connect administrator,
+    `process_call_event()` looks up the employee and sets `call.employee` with
+    elevated rights. The webhook user itself cannot change the employee link. The
+    lookup is a plain search and never creates or writes an employee. Summary
+    posting runs with elevated rights, and the **Unlink** action runs as the Connect administrator,
     not the webhook user. So the webhook identity never needs more than read access
     to `hr.employee`.
