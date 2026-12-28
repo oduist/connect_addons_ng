@@ -107,6 +107,28 @@ class TestLivekitAgent(LivekitTestCommon):
         self.assertEqual(lead.mobile, '+15551230009')
         self.assertFalse(lead.user_id)
 
+    def test_new_lead_stores_the_number_of_the_call(self):
+        agent = self._create_agent(enable_crm_tools=True)
+        if 'upsert_crm_lead' not in agent._enabled_tools():
+            self.skipTest('Connect CRM is not installed')
+        main_phone = self.partner.phone
+        self.partner.mobile = '+15551230009'
+        self.env['connect.channel'].create({
+            'sid': 'SIP_mobile', 'technical_direction': 'inbound',
+            'caller': self.partner.mobile, 'called': '+15550000001'})
+        payload = {'phone': '', 'title': 'Demo'}
+        result = agent._execute_tool('upsert_crm_lead', payload, 'SIP_mobile')
+        lead = self.env['crm.lead'].browse(result['lead_id'])
+        self.assertEqual(lead.partner_id, self.partner)
+        self.assertEqual(lead.mobile, '+15551230009')
+        self.assertEqual(self.partner.phone, main_phone)
+        # Connect CRM looks for the lead by the number of the call.
+        self.assertEqual(
+            self.env['crm.lead'].get_lead_by_number('+15551230009'), lead)
+        self.assertEqual(
+            agent._execute_tool('upsert_crm_lead', payload, 'SIP_mobile'),
+            result)
+
     def test_wizard_accepts_formatted_number(self):
         trunk = self._create_trunk(outbound_trunk_sid='ST_out')
         callerid = self.env['connect.livekit.outgoing_callerid'].create({
