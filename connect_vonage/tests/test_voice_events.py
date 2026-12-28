@@ -108,3 +108,30 @@ class TestVonageVoiceEvents(VonageTestCommon):
         channel = self.env['connect.channel'].search([('sid', '=', 'leg-1')])
         self.assertTrue(channel.call.has_error)
         self.assertEqual(channel.call.error_message, 'Carrier error')
+
+    def test_late_and_repeated_events(self):
+        Call = self.env['connect.call']
+        Call.vonage_on_voice_event(make_channel_event())
+        Call.vonage_on_voice_event(make_channel_event(status='completed', duration='42'))
+        for status in ('ringing', 'answered', 'completed'):
+            Call.vonage_on_voice_event(make_channel_event(status=status))
+        channel = self.env['connect.channel'].search([('sid', '=', 'leg-1')])
+        self.assertEqual(channel.status, 'completed')
+        self.assertEqual(channel.duration, 42)
+        self.assertEqual(channel.call.duration, 42)
+
+    def test_reconnecting_leg_stays_in_progress(self):
+        Call = self.env['connect.call']
+        Call.vonage_on_voice_event(make_channel_event(status='answered'))
+        for status in ('disconnected', 'reconnecting', 'transfer'):
+            Call.vonage_on_voice_event(make_channel_event(status=status))
+        channel = self.env['connect.channel'].search([('sid', '=', 'leg-1')])
+        self.assertEqual(channel.status, 'in-progress')
+
+    def test_numeric_user_name_is_a_client_leg(self):
+        user = self._create_connect_user('20155')
+        self.assertEqual(
+            self.env['connect.channel']._map_vonage_params(
+                make_channel_event(to='20155'))['called'], 'client:20155@vonage')
+        self.assertEqual(
+            self.env['connect.user'].get_user_by_uri('client:20155@vonage'), user)

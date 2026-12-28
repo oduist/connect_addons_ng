@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import json
 import logging
+import re
 
 from odoo import fields, models, api
 
@@ -16,7 +17,7 @@ class CallFlow(models.Model):
     _order = 'name asc'
 
     name = fields.Char(required=True)
-    exten = fields.Many2one('connect.vonage.exten', ondelete='set null', readonly=True)
+    exten = fields.Many2one('connect.vonage.exten', ondelete='set null', readonly=True, copy=False)
     exten_number = fields.Char(related='exten.number', store=True)
     language = fields.Selection(
         selection=lambda self: self._get_language_selection(),
@@ -92,18 +93,21 @@ class CallFlow(models.Model):
                 'connect.settings'].get_vonage_webhook_url(
                     'callflow/{}/input'.format(rec.id))
 
+    @api.private
     @api.model
     def gather_action(self, flow_id, request):
         """Input action event handler (the Twilio Gather analog)."""
         callflow = self.browse(flow_id)
         digits = (request.get('dtmf') or {}).get('digits') or ''
         speech_results = (request.get('speech') or {}).get('results') or []
-        speech_text = speech_results[0].get('text') if speech_results else ''
+        speech_text = (speech_results[0].get('text') or '') if speech_results else ''
         if not digits and not speech_text:
             return callflow.render(request=request, params={'timed_out': True})
+        # Recognized speech is often in lower case.
         choice = callflow.choices.filtered(
             lambda x: (digits and x.choice_digits == digits) or
-                (x.speech and speech_text and x.speech in speech_text))
+                ((x.speech or '').strip() and x.speech.strip().casefold()
+                    in speech_text.casefold()))
         if not choice:
             logger.warning(
                 'Gather choice digits: %s, speech: %s not found in '
@@ -112,17 +116,16 @@ class CallFlow(models.Model):
                 request=request, params={'invalid_input': True})
         return choice[0].exten.render(request=request)
 
+    @api.private
     def render(self, request={}, params={}):
         self.ensure_one()
         request = dict(request or {})
         params = dict(params or {})
         settings = self.env['connect.settings']
         vm_recording_url = settings.get_vonage_webhook_url('vm_recording')
-        action_url = settings.get_vonage_webhook_url(
-            'connect.vonage.callflow/call_action/{}'.format(self.id))
         invalid_input = params.get('invalid_input')
         ncco = []
-        if invalid_input:
+        if invalid_input and self.invalid_input_message:
             self.get_gather_invalid_input_message(ncco)
         if self.prompt_message and self.gather_input and not params.get('timed_out'):
             self.get_prompt_message(ncco, barge_in=True)
@@ -134,7 +137,8 @@ class CallFlow(models.Model):
             }
             if 'dtmf' in self.gather_input_type:
                 input_action['dtmf'] = {
-                    'maxDigits': self.gather_digits,
+                    # Vonage accepts up to 20 digits.
+                    'maxDigits': min(max(self.gather_digits, 1), 20),
                     'timeOut': self.gather_timeout,
                 }
             if 'speech' in self.gather_input_type:
@@ -148,10 +152,13 @@ class CallFlow(models.Model):
             return ncco
         elif self.prompt_message and not params.get('timed_out'):
             self.get_prompt_message(ncco)
-        if self.ring_users:
+        clients = self.ring_users.filtered(
+            lambda u: u.vonage_client_enabled and u.vonage_username)
+        if clients:
             callerId = self.env['connect.channel']._vonage_endpoint_to_uri(
                 request.get('from'))
-            if callerId.startswith('sip:') or callerId.startswith('client:'):
+            if not re.match(r'^\+?\d+$', callerId):
+                # Web phone, SIP or withheld: Vonage needs a phone number.
                 default_callerid = self.env[
                     'connect.vonage.outgoing_callerid'].sudo().search(
                         [('is_default', '=', True)], limit=1)
@@ -174,23 +181,19 @@ class CallFlow(models.Model):
             # Vonage connect takes a single endpoint, so users ring
             # sequentially in priority order: the NCCO advances to the
             # next action when a connect is unanswered (ADR-149).
-            for user in self.ring_users:
-                callflows = self.env['connect.vonage.user_callflow'].sudo().search(
-                    [('callflow_type', '=', 'client'),
-                     ('user', '=', user.id)], order='prio')
-                for callflow in callflows:
-                    ncco.append({
-                        'action': 'connect',
-                        'endpoint': [{
-                            'type': 'app',
-                            'user': user.vonage_username,
-                        }],
-                        'from': callerId.lstrip('+'),
-                        'timeout': user.vonage_client_ring_timeout,
-                        'eventUrl': [
-                            settings.get_vonage_webhook_url('event')],
-                        'eventMethod': 'POST',
-                    })
+            for user in clients:
+                ncco.append({
+                    'action': 'connect',
+                    'endpoint': [{
+                        'type': 'app',
+                        'user': user.vonage_username,
+                    }],
+                    'from': callerId.lstrip('+'),
+                    'timeout': user._vonage_get_ring_timeout(),
+                    'eventUrl': [
+                        settings.get_vonage_webhook_url('event')],
+                    'eventMethod': 'POST',
+                })
             # After the last unanswered connect, fall through to
             # voicemail (or hang up).
             if self.voicemail_enabled and self.voicemail_prompt:
@@ -245,6 +248,7 @@ class CallFlow(models.Model):
             'language': self.language,
         })
 
+    @api.private
     @api.model
     def on_call_action(self, flow_id, request):
         """Synchronous connect event handler for callflow-dialed legs."""
@@ -253,7 +257,7 @@ class CallFlow(models.Model):
             return None
         ncco = []
         callflow = self.browse(flow_id)
-        if callflow.voicemail_prompt:
+        if callflow.voicemail_enabled and callflow.voicemail_prompt:
             vm_recording_url = self.env[
                 'connect.settings'].get_vonage_webhook_url('vm_recording')
             ncco.append({
