@@ -76,10 +76,10 @@ class AccountMove(models.Model):
             if pair:
                 payments |= pair[1].move_id
         dates = payments.mapped("date")
-        if not dates:
-            # Payment methods without an outstanding account post no entry,
-            # so there is nothing reconciled before the bank statement.
-            dates = self.matched_payment_ids.filtered(
-                lambda payment: not payment.move_id
-                and payment.state in ("paid", "reconciled")).mapped("date")
-        return dates
+        # Payment methods without an outstanding account post no entry, so
+        # there is nothing reconciled before the bank statement. A reconciled
+        # one usually has its statement line among the dates above.
+        states = ("paid",) if dates else ("paid", "reconciled")
+        return dates + self.matched_payment_ids.filtered(
+            lambda payment: not payment.move_id
+            and payment.state in states).mapped("date")
