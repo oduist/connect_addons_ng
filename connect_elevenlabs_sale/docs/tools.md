@@ -21,8 +21,9 @@ the active call and its company. If supplied, `partner_id` must match the
 call's contact. On outgoing and internal calls it may also name the employee
 who dialed or the owner of the calling number, since initiation can suggest
 them before the customer is known. Orders always belong to the call's
-contact. The context ends on hangup, post-call processing or after
-24 hours. An anonymous caller has no order access. A catalog lookup without
+contact. The context ends when the caller hangs up or
+after 24 hours. If the status of the caller's own line is unknown, it ends
+with the call or after post-call processing. An anonymous caller has no order access. A catalog lookup without
 a call uses the public site's company.
 
 ## Tool reference
