@@ -1,4 +1,6 @@
-from odoo import release
+from unittest.mock import patch
+
+from odoo import fields, release
 from odoo.tests import tagged
 from odoo.exceptions import ValidationError
 
@@ -76,6 +78,35 @@ class TestConnectUser(ConnectTestCommon):
         result = self.env['connect.user'].with_user(
             self.admin_user).get_user_by_exten_number('no-such-exten-xyz')
         self.assertFalse(result)
+
+    def test_get_user_by_exten_number_empty(self):
+        """An empty number must not match a user without an extension."""
+        users = self.env['connect.user'].with_user(self.admin_user)
+        with patch.object(type(users), '_pbx_number_fields', autospec=True, return_value=['greeting_message']):
+            for query in ('', False, None):
+                self.assertFalse(users.get_user_by_exten_number(query))
+
+    def test_withheld_users_do_not_use_up_the_directory_limit(self):
+        first = self._create_connect_user('limit_case_a')
+        second = self._create_connect_user('limit_case_b', greeting_message='102')
+        first.greeting_message = '101'
+        users = self.env['connect.user'].with_user(self.admin_user)
+        with patch.object(type(users), '_pbx_number_fields', autospec=True, return_value=['greeting_message']), \
+                patch.object(type(users), '_directory_hidden_numbers', autospec=True,
+                             return_value={'greeting_message': {first.id}}):
+            result = users.search_directory('limit_case', limit=1)
+        self.assertEqual([row['id'] for row in result], [second.id])
+
+    def test_originate_origin_matches_short_national_number(self):
+        """An 8-digit national number matches its E.164 form."""
+        user = self.connect_user
+        origin = {'model': 'res.partner', 'res_id': 1, 'number': user._originate_digits('32 12 34 56'),
+                  'at': fields.Datetime.to_string(fields.Datetime.now())}
+        user._set_originate_origin(origin)
+        self.assertFalse(user._pop_originate_origin('+4532123457'))
+        self.assertEqual(user._pop_originate_origin('+4532123456'), {'model': 'res.partner', 'res_id': 1})
+        user._set_originate_origin(dict(origin, number='101'))
+        self.assertFalse(user._pop_originate_origin('+4532123101'))
 
     def test_get_user_by_exten_number_no_group(self):
         """Test non-connect users cannot search by extension."""

@@ -226,6 +226,71 @@ class TestSchedule(ConnectTestCommon):
         self.assertFalse(self.schedule.slot_ids.filtered(
             lambda s: s.slot_type == 'special'))
 
+    def test_overlap_rejected_when_linked_from_schedule(self):
+        days = self.env['connect.schedule.special_day'].create([
+            {'name': 'First', 'date': date(2026, 8, 15), 'work_from': 8.0, 'work_to': 12.0},
+            {'name': 'Second', 'date': date(2026, 8, 15), 'work_from': 11.0, 'work_to': 14.0},
+        ])
+        with self.assertRaises(ValidationError):
+            self.schedule.write({'special_day_ids': [(6, 0, days.ids)]})
+
+    def test_window_rounding_up_to_midnight(self):
+        self.env['connect.schedule.special_day'].create({
+            'name': 'Late', 'date': date(2026, 8, 15), 'work_from': 20.0, 'work_to': 23.995,
+            'schedule_ids': [(4, self.schedule.id)],
+        })
+        day = self.schedule.get_day_data(date(2026, 8, 15), 1)[0]
+        self.assertEqual(day['windows'][0][1].date(), date(2026, 8, 16))
+
+    def test_slots_follow_schedule_name(self):
+        self.schedule.name = 'Renamed'
+        self.assertTrue(all(
+            slot.name.startswith('Renamed: ') for slot in self.schedule.slot_ids))
+
+    def test_slots_regenerated_on_working_hours_change(self):
+        def regular_slots():
+            return self.schedule.slot_ids.filtered(lambda s: s.slot_type == 'schedule')
+
+        self.assertTrue(regular_slots())
+        before = regular_slots().mapped('start')
+        self.calendar.attendance_ids.filtered(
+            lambda a: a.hour_from == 8.0).write({'hour_from': 9.0})
+        after = regular_slots().mapped('start')
+        self.assertNotEqual(before, after)
+        self.schedule.tz = 'UTC'
+        self.assertNotEqual(after, regular_slots().mapped('start'))
+        self.calendar.write({'attendance_ids': [(5, 0, 0)]})
+        self.assertFalse(regular_slots())
+
+    def test_slots_follow_leave_without_calendar(self):
+        """Odoo applies a global leave without a calendar to every calendar."""
+        target = datetime.now(pytz.utc).date() + timedelta(days=7)
+        leave = self.env['resource.calendar.leaves'].create({
+            'name': 'Company day', 'calendar_id': False,
+            'date_from': datetime.combine(target, datetime.min.time()),
+            'date_to': datetime.combine(target, datetime.min.time()) + timedelta(hours=12),
+        })
+        self.assertIn('Office: Company day', self.schedule.slot_ids.mapped('name'))
+        leave.unlink()
+        self.assertNotIn('Office: Company day', self.schedule.slot_ids.mapped('name'))
+
+    def test_full_day_leave_closes_round_the_clock_schedule(self):
+        """A leave ending at 23:59:59 leaves no opening before midnight."""
+        self.calendar.write({'attendance_ids': [(5, 0, 0)] + [
+            (0, 0, {'dayofweek': str(day), 'hour_from': 0.0, 'hour_to': 24.0})
+            for day in range(7)]})
+        # Friday 2026-08-14 00:00:00-23:59:59 local.
+        self.env['resource.calendar.leaves'].create({
+            'name': 'Holiday', 'calendar_id': self.calendar.id,
+            'date_from': datetime(2026, 8, 13, 22, 0),
+            'date_to': datetime(2026, 8, 14, 21, 59, 59),
+        })
+        day = self.schedule.get_day_data(date(2026, 8, 14), 1)[0]
+        self.assertFalse(day['windows'])
+        self.assertEqual(day['source'], 'holiday')
+        status = self._status(datetime(2026, 8, 14, 7, 0))
+        self.assertEqual(status['next_open'], datetime(2026, 8, 14, 22, 0))
+
     def test_preview_html(self):
         self.assertIn('table', self.schedule.preview_html)
 

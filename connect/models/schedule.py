@@ -30,6 +30,8 @@ def float_to_local_datetime(day, value, tz):
     minutes = int(round((value - hours) * 60))
     if minutes == 60:
         hours, minutes = hours + 1, 0
+        if hours == 24:
+            return float_to_local_datetime(day, 24.0, tz)
     return tz.localize(datetime.combine(day, time(hours, minutes)))
 
 
@@ -99,7 +101,15 @@ class Schedule(models.Model):
         calendar = self.calendar_id
         attendances = calendar._attendance_intervals_batch(
             start_dt, stop_dt)[False]
-        leaves = calendar._leave_intervals_batch(start_dt, stop_dt)[False]
+        leave_domain = [('count_as', '=', 'absence')]
+        if calendar.company_id:
+            # Odoo applies a leave without a calendar to every calendar and
+            # routing runs under sudo, so record rules do not keep the
+            # holidays of other companies out.
+            leave_domain += ['|', ('calendar_id', '!=', False),
+                             ('company_id', 'in', [False, calendar.company_id.id])]
+        leaves = calendar._leave_intervals_batch(
+            start_dt, stop_dt, domain=leave_domain)[False]
         att = [(s.astimezone(tz), e.astimezone(tz), r) for s, e, r in attendances]
         lv = [(s.astimezone(tz), e.astimezone(tz), r) for s, e, r in leaves]
         return att, lv
@@ -131,7 +141,10 @@ class Schedule(models.Model):
             day_stop = float_to_local_datetime(day, 24.0, tz)
             day_att = [(s, e) for s, e, _r in attendances
                        if s < day_stop and e > day_start]
-            day_leaves = [(max(s, day_start), min(e, day_stop), r)
+            # Odoo ends a full-day leave at 23:59:59. Close the rest of the
+            # day too, or a round-the-clock schedule opens for that second.
+            day_leaves = [(max(s, day_start),
+                           day_stop if e >= day_stop - timedelta(minutes=1) else e, r)
                           for s, e, r in leaves
                           if s < day_stop and e > day_start]
             day_specials = sorted(
@@ -243,7 +256,7 @@ class Schedule(models.Model):
     # Form preview
     # -------------------------------------------------------------------
 
-    @api.depends('calendar_id', 'special_day_ids',
+    @api.depends('calendar_id', 'special_day_ids', 'tz',
                  'calendar_id.attendance_ids', 'calendar_id.global_leave_ids')
     def _compute_preview_html(self):
         for rec in self:
@@ -346,6 +359,12 @@ class Schedule(models.Model):
                     })
             Slot.create(vals_list)
 
+    @api.constrains('special_day_ids')
+    def _check_special_day_overlap(self):
+        # Linking existing days from the schedule side does not trigger the
+        # constraint on the special day itself.
+        self.special_day_ids._check_overlap()
+
     @api.model_create_multi
     def create(self, vals_list):
         records = super().create(vals_list)
@@ -354,7 +373,8 @@ class Schedule(models.Model):
 
     def write(self, vals):
         res = super().write(vals)
-        if 'calendar_id' in vals or 'special_day_ids' in vals:
+        # The slot names contain the schedule name.
+        if {'name', 'tz', 'calendar_id', 'special_day_ids'}.intersection(vals):
             self.generate_slots()
         return res
 
