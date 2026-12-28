@@ -3,7 +3,7 @@ import logging
 from odoo import api, fields, models
 
 from odoo.addons.connect.models.settings import debug, MAX_EXTEN_LEN
-from odoo.addons.connect.models.res_partner import strip_number
+from odoo.addons.connect.models.res_partner import format_number, strip_number
 
 logger = logging.getLogger(__name__)
 
@@ -22,16 +22,26 @@ class Ticket(models.Model):
     @api.depends('connect_calls')
     @api.depends_context('uid')
     def _get_connect_calls_count(self):
+        if not self.env['connect.call'].has_access('read'):
+            # Helpdesk users do not need a Connect role to read tickets.
+            self.connect_calls_count = 0
+            return
         counts = dict(self.env['connect.call']._read_group(
             [('ticket', 'in', self.ids)], ['ticket'], ['__count']))
         for rec in self:
             rec.connect_calls_count = counts.get(rec._origin, 0)
 
-    @api.depends('partner_phone')
+    @api.depends('partner_phone', 'partner_id.country_id', 'company_id.country_id')
     def _get_phone_normalized(self):
+        raw = self.env['connect.settings'].sudo().get_param('disable_phone_format')
         for rec in self:
             if rec.partner_phone:
-                rec.phone_normalized = '+{}'.format(strip_number(rec.partner_phone))
+                phone = rec.partner_phone
+                if not raw:
+                    country = (rec.partner_id.country_id or rec.company_id.country_id
+                               or self.env.company.country_id)
+                    phone = format_number(self, phone, country.code)
+                rec.phone_normalized = '+{}'.format(strip_number(phone))
             else:
                 rec.phone_normalized = ''
 
@@ -46,6 +56,19 @@ class Ticket(models.Model):
                 call.ticket = recs[0]
         return recs
 
+    @api.model
+    def _connect_routing_team(self, company):
+        """An elevated Helpdesk default may select any company's team."""
+        teams = self.env['helpdesk.team'].with_context(active_test=True)
+        default = self.env['connect.settings'].get_param('auto_create_tickets_team')
+        domain = [('company_id', '=', company.id), ('active', '=', True)]
+        if default:
+            selected = teams.search(domain + [('id', '=', default.id)], limit=1)
+            if selected:
+                return selected
+        candidates = teams.search(domain, limit=2)
+        return candidates if len(candidates) == 1 else teams
+
     def _search_ticket_by_number(self, number):
         open_stages_ids = self.env['helpdesk.stage'].sudo().search(
             [('fold', '=', False)],
@@ -58,6 +81,9 @@ class Ticket(models.Model):
             ('stage_id', '=', False),
             ('phone_normalized', '=', number),
         ]
+        if self.env.context.get('connect_scoped_call'):
+            domain.extend([('company_id', '=', self.env.company.id), '|',
+                           ('partner_id', '=', False), ('partner_id.company_id', 'in', [False, self.env.company.id])])
         found = self.search(domain, order='id desc')
         if len(found) > 1:
             logger.warning(
@@ -69,15 +95,20 @@ class Ticket(models.Model):
         ))
         return found[:1]
 
+    @api.model
+    def _connect_phone_digits(self, number):
+        """Digits of a phone number, or False for a name such as "anonymous"."""
+        digits = strip_number(number)
+        return digits if digits and digits.isdigit() else False
+
     def get_ticket_by_number(self, number, country=None):
-        number = strip_number(number)
-        if not number or len(number) <= MAX_EXTEN_LEN:
+        digits = self._connect_phone_digits(number)
+        if not digits or len(digits) <= MAX_EXTEN_LEN:
             debug(self, 'Ticket by number {}: skip search'.format(number))
             return self.env['helpdesk.ticket']
-        ticket = self._search_ticket_by_number('+{}'.format(number))
-        if ticket:
-            return ticket
-        ticket = self._search_ticket_by_number(number)
-        if ticket:
-            return ticket
+        e164 = format_number(self, number, country or self.env.company.country_id.code)
+        for candidate in dict.fromkeys(['+' + digits, digits, '+' + strip_number(e164)]):
+            ticket = self._search_ticket_by_number(candidate)
+            if ticket:
+                return ticket
         return self.env['helpdesk.ticket']

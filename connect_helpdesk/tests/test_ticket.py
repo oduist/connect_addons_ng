@@ -1,13 +1,18 @@
 from unittest.mock import patch
 
-from odoo.tests import TransactionCase
+from psycopg2.errors import SerializationFailure
+
+from odoo.exceptions import ValidationError
+from odoo.tests import TransactionCase, new_test_user, tagged
 
 
+@tagged('post_install', '-at_install')
 class TestTicketLink(TransactionCase):
 
     def test_terminal_event_links_existing_ticket_before_registration(self):
+        team = self.env['helpdesk.team'].create({'name': 'Terminal events', 'company_id': self.env.company.id})
         ticket = self.env['helpdesk.ticket'].create({
-            'name': 'Existing request', 'partner_phone': '+380671234567',
+            'name': 'Existing request', 'partner_phone': '+380671234567', 'team_id': team.id,
         })
         channel = self.env['connect.channel'].create({
             'sid': 'helpdesk-terminal', 'caller': ticket.partner_phone, 'called': '+380445555555',
@@ -19,13 +24,33 @@ class TestTicketLink(TransactionCase):
         self.assertEqual(channel.call.ticket, ticket)
         self.assertIn(ticket, [args[0] for args, _ in post.call_args_list])
 
+
+@tagged('post_install', '-at_install')
+class TestTicketRouting(TransactionCase):
+
+    def setUp(self):
+        super().setUp()
+        self.office = self.env['res.company'].create({'name': 'Ticket routing office'})
+        self.teams = self.env['helpdesk.team']
+        self.team = self.teams.search([('company_id', '=', self.office.id)], limit=1)
+        if not self.team:
+            self.team = self.teams.create({'name': 'Local team', 'company_id': self.office.id})
+        self.foreign = self.teams.create({'name': 'Elsewhere', 'company_id': self.env.company.id})
+        self.agent = new_test_user(self.env, login='helpdesk_elsewhere', groups='base.group_user')
+        self.settings = self.env['connect.settings'].sudo()
+        for key in ('in_calls', 'in_missed_calls', 'out_calls', 'out_missed_calls'):
+            self.settings.set_param('auto_create_tickets_for_' + key, True)
+        self.settings.set_param('auto_create_tickets_team', self.foreign.id)
+        self.settings.set_param('auto_create_tickets_user', self.agent.id)
+
+    def _call(self, direction='incoming'):
+        return self.env['connect.call'].sudo().with_context(tracking_disable=True).create({
+            'caller': '+12025550038', 'called': '+12025550039', 'status': 'no-answer',
+            'direction': direction, 'routing_company_id': self.office.id})
+
     def test_display_only_caller_does_not_match_or_fill_a_phone(self):
-        settings = self.env['connect.settings'].sudo()
-        settings.set_param('auto_create_tickets_for_in_calls', True)
-        settings.set_param('auto_create_tickets_for_in_missed_calls', True)
-        call = self.env['connect.call'].sudo().create({
-            'caller': 'Anonymous caller', 'called': '+12025550039',
-            'status': 'no-answer', 'direction': 'incoming'})
+        call = self._call()
+        call.caller = 'Anonymous caller'
         with patch.object(type(call), '_get_contact_number', return_value=False), \
                 patch.object(type(self.env['helpdesk.ticket']), 'get_ticket_by_number') as lookup:
             call._match_call_records()
@@ -34,3 +59,102 @@ class TestTicketLink(TransactionCase):
             self.assertTrue(call._auto_create_ticket())
         self.assertEqual(call.ticket.name, call.caller)
         self.assertFalse(call.ticket.partner_phone)
+
+    def test_scoped_ticket_uses_local_team_and_assignee(self):
+        for direction in ('incoming', 'outgoing'):
+            call = self._call(direction)
+            self.assertTrue(call._auto_create_ticket())
+            self.assertEqual(call.ticket.team_id, self.team)
+            self.assertEqual(call.ticket.company_id, self.office)
+            self.assertFalse(call.ticket.user_id)
+        self.agent.write({'company_ids': [(4, self.office.id)]})
+        self.settings.set_param('auto_create_tickets_team', False)
+        call = self._call()
+        self.assertTrue(call._auto_create_ticket())
+        self.assertEqual(call.ticket.team_id, self.team)
+        self.assertEqual(call.ticket.user_id, self.agent)
+
+    def test_ambiguous_team_requires_a_selection(self):
+        extra = self.teams.create({'name': 'Independent team', 'company_id': self.office.id})
+        call = self._call()
+        self.assertFalse(call._auto_create_ticket())
+        self.assertFalse(call.ticket)
+        context = call.create_ticket_button()['context']
+        self.assertFalse(context['default_team_id'])
+        self.assertEqual(context['allowed_company_ids'], [self.office.id])
+        self.settings.set_param('auto_create_tickets_team', extra.id)
+        self.assertTrue(call._auto_create_ticket())
+        self.assertEqual(call.ticket.team_id, extra)
+
+    def test_scoped_lookup_and_manual_links_reject_another_company(self):
+        call = self._call()
+        tickets = self.env['helpdesk.ticket']
+        values = {'name': 'For this customer', 'partner_phone': call.caller}
+        right = tickets.create(dict(values, team_id=self.team.id))
+        wrong = tickets.create(dict(values, team_id=self.foreign.id))
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            call.ticket = wrong
+        call._match_call_records()
+        self.assertEqual(call.ticket, right)
+
+
+@tagged('post_install', '-at_install')
+class TestTicketFromCall(TransactionCase):
+
+    def setUp(self):
+        super().setUp()
+        self.env.company.country_id = self.env.ref('base.us')
+        self.tickets = self.env['helpdesk.ticket']
+        self.team = self.env['helpdesk.team'].create({
+            'name': 'Phone support', 'company_id': self.env.company.id})
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('disable_phone_format', False)
+        settings.set_param('auto_create_tickets_for_in_calls', True)
+        settings.set_param('auto_create_tickets_for_in_missed_calls', True)
+        settings.set_param('auto_create_tickets_team', self.team.id)
+        settings.set_param('auto_create_tickets_user', False)
+
+    def _call(self, **values):
+        return self.env['connect.call'].sudo().with_context(tracking_disable=True).create({
+            'caller': '+12025550141', 'called': '+12025550142', 'status': 'no-answer',
+            'direction': 'incoming', **values})
+
+    def test_conflicting_updates_reach_odoo_retry(self):
+        call = self._call()
+        channel = self.env['connect.channel'].create({
+            'sid': 'helpdesk-conflict', 'call': call.id, 'caller': call.caller, 'called': call.called,
+            'technical_direction': 'inbound', 'status': 'completed'})
+        with patch.object(type(self.tickets), 'get_ticket_by_number', autospec=True,
+                          side_effect=SerializationFailure):
+            with self.assertRaises(SerializationFailure):
+                call._match_call_records()
+        with patch.object(type(call), '_auto_create_ticket', autospec=True, side_effect=SerializationFailure):
+            with self.assertRaises(SerializationFailure):
+                self.env['connect.call'].register_call(channel, {})
+
+    def test_local_phone_format_matches_international_caller(self):
+        ticket = self.tickets.create({
+            'name': 'Local format', 'partner_phone': '(202) 555-0141', 'team_id': self.team.id})
+        self.assertEqual(ticket.phone_normalized, '+12025550141')
+        for number in ('+12025550141', '2025550141'):
+            self.assertEqual(self.tickets.get_ticket_by_number(number), ticket)
+
+    def test_withheld_callers_get_separate_tickets(self):
+        for caller in ('anonymous', False):
+            first, second = self._call(caller=caller), self._call(caller=caller)
+            self.assertTrue(first._auto_create_ticket())
+            self.assertTrue(first.ticket.name)
+            self.assertFalse(first.ticket.partner_phone)
+            second._match_call_records()
+            self.assertFalse(second.ticket)
+            self.assertNotIn('default_partner_phone', second.create_ticket_button()['context'])
+
+    def test_helpdesk_user_without_connect_role_reads_tickets(self):
+        agent = new_test_user(self.env, login='helpdesk_only', groups='helpdesk.group_helpdesk_user')
+        ticket = self.tickets.create({'name': 'No phone role', 'team_id': self.team.id})
+        self._call(ticket=ticket.id)
+        self.assertEqual(ticket.connect_calls_count, 1)
+        self.assertEqual(ticket.with_user(agent).connect_calls_count, 0)
+        view = self.env.ref('helpdesk.helpdesk_tickets_view_tree')
+        arch = self.tickets.with_user(agent).get_view(view.id, 'list')['arch']
+        self.assertNotIn('connect_calls_count', arch)
