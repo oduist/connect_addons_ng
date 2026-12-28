@@ -1,4 +1,6 @@
 import json
+import os
+import tempfile
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -155,7 +157,24 @@ class TestHindsightGateway(BaseCase):
             self.calls = []
             result, acks = self._outbox(self._http_error(status), {})
             self.assertEqual(result, (1, 1))
-            self.assertEqual(acks, [([2], True), ([1], False)])
+            self.assertEqual(acks, [([1], False), ([2], True)])
+
+    def test_finished_events_are_acknowledged_before_an_interruption(self):
+        with self.assertRaises(KeyboardInterrupt):
+            self._outbox({}, KeyboardInterrupt())
+        acks = [params["ids"] for path, params in self.calls if path == "outbox/ack"]
+        self.assertEqual(acks, [[1]])
+
+    def test_dotenv_ignores_inline_comments(self):
+        lines = ('HS_URL=http://localhost:8069   # the Odoo URL\n'
+                 'HS_TOKEN="a #b"  # quoted\nHS_HASH=a#b\nHS_EMPTY=  # nothing\n')
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ):
+            with open(os.path.join(folder, ".env"), "w") as env_file:
+                env_file.write(lines)
+            with patch.object(gateway, "__file__", os.path.join(folder, "gateway.py")):
+                gateway.load_dotenv()
+            values = [os.environ[key] for key in ("HS_URL", "HS_TOKEN", "HS_HASH", "HS_EMPTY")]
+        self.assertEqual(values, ["http://localhost:8069", "a #b", "a#b", ""])
 
     def test_undelivered_answer_does_not_stop_other_requests(self):
         answers = []
