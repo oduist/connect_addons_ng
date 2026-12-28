@@ -11,6 +11,7 @@ from odoo.addons.connect import compat
 from odoo.sql_db import db_connect
 from odoo.tests import tagged
 
+from ..controllers.infobip_webhooks import ConnectInfobipController
 from .common import InfobipTestCommon, call_log_event, make_response
 
 REQUESTS_PATH = 'odoo.addons.connect_infobip.models.settings.requests.request'
@@ -79,9 +80,43 @@ class TestInfobipVoiceEvents(InfobipTestCommon):
         self.assertEqual(params['sid'], 'call-1')
         self.assertEqual(params['technical_direction'], 'inbound')
         self.assertEqual(params['status'], 'ringing')
-        self.assertEqual(params['caller'], '15550002222')
-        self.assertEqual(params['to'], '15550001111')
+        self.assertEqual(params['caller'], '+15550002222')
+        self.assertEqual(params['to'], '+15550001111')
         self.assertNotIn('duration', params)
+
+    def test_foreign_caller_is_matched_with_the_contact(self):
+        # Infobip sends numbers without the plus.
+        self.env.company.country_id = self.env.ref('base.us')
+        partner = self.env['res.partner'].create({
+            'name': 'Foreign customer', 'phone': '+41446681800'})
+        with patch(REQUESTS_PATH, return_value=make_response(json_data={'id': 'dlg-1'})):
+            self.env['connect.call']._on_infobip_voice_event(
+                call_received_event(from_='41446681800'), 'received')
+        channel = self.env['connect.channel'].search([('sid', '=', 'call-1')])
+        self.assertEqual(channel.partner, partner)
+        self.assertEqual(channel.call.caller, '+41446681800')
+
+    def test_map_keeps_short_and_web_phone_numbers(self):
+        Channel = self.env['connect.channel']
+        params = Channel._map_infobip_params(call_received_event(from_='8201'))
+        self.assertEqual(params['caller'], '8201')
+        event = call_status_event('call-2', 'CALL_RINGING', direction='OUTBOUND')
+        event['properties']['call'].update({
+            'from': '12345678', 'endpoint': {'type': 'WEBRTC', 'identity': 'ib-voiceuser1'}})
+        params = Channel._map_infobip_params(event)
+        self.assertEqual(params['caller'], '12345678')
+        self.assertEqual(params['called'], 'client:ib-voiceuser1@infobip')
+
+    def test_events_of_one_conversation_share_a_lock(self):
+        key = ConnectInfobipController._voice_lock_key
+        for event in (
+                call_received_event(),
+                call_log_event('child-1', 'CALL_FAILED', customData={'parent_sid': 'call-1'}),
+                {'type': 'CALL_FINISHED', 'properties': {'callLog': {'callId': 'call-1'}}},
+                {'type': 'DIALOG_FAILED', 'dialogId': 'dlg-1',
+                 'properties': {'dialog': {'id': 'dlg-1', 'parentCallId': 'call-1'}}},
+                {'type': 'SAY_FINISHED', 'callId': 'call-1', 'call': 'call-1'}):
+            self.assertEqual(key(event), 'call-1')
 
     def test_map_failed_codes(self):
         event = call_status_event('call-9', 'CALL_FAILED',
@@ -280,9 +315,9 @@ class TestInfobipVoiceEvents(InfobipTestCommon):
                     'call-1', 'CALL_FINISHED', duration=7))
             Call._on_infobip_voice_event(call_status_event('call-1', 'CALL_RINGING'))
             self.assertEqual(register.call_count, 1)
-        self.assertEqual(channel.caller, '15550002222')
-        self.assertEqual(channel.called, '15550001111')
-        self.assertEqual(channel.to, '15550001111')
+        self.assertEqual(channel.caller, '+15550002222')
+        self.assertEqual(channel.called, '+15550001111')
+        self.assertEqual(channel.to, '+15550001111')
 
     def test_nested_failed_dialog_advances_once(self):
         Call = self.env['connect.call']
