@@ -166,6 +166,11 @@ class CallFlow(models.Model):
                     response = VoiceResponse()
                     response.say('You must configure a default number for caller ID!')
                     return response
+            else:
+                # A registered device reports its bare username.
+                caller_user = self.env['connect.user']._voicetel_request_user(request)
+                if caller_user:
+                    callerId = caller_user.voicetel_caller_id()
             callerId = callerId or None
             if self.record_calls:
                 dial = Dial(callerId=callerId, action=action_url,

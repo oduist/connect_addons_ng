@@ -125,6 +125,32 @@ class TestLedgerEvents(VoiceTelTestCommon):
         channel = self.env['connect.channel'].search([('sid', '=', 'CAbare')])
         self.assertEqual(channel.caller_pbx_user, agent)
         self.assertEqual(channel.call.direction, 'outgoing')
+        self.assertEqual(channel.call.caller, 'vtsoftphone')
+
+    def test_dialed_extension_is_not_a_username(self):
+        agent = self._softphone_user()
+        agent.with_context(skip_voicetel_sync=True).voicetel_username = '7189'
+        users = self.env['connect.user']
+        self.env['connect.call'].on_voicetel_call_status({
+            'CallSid': 'CAdialed', 'Caller': THEIRS, 'Called': '7189', 'To': '7189',
+            'Direction': 'inbound', 'CallStatus': 'ringing'})
+        channel = self.env['connect.channel'].search([('sid', '=', 'CAdialed')])
+        self.assertFalse(channel.called_pbx_user)
+        self.assertEqual(channel.called, '7189')
+        self.assertEqual(users._voicetel_request_user({'Caller': '7189'}), agent)
+        self.assertFalse(users._voicetel_request_user(
+            {'Caller': '7189', 'Direction': 'outbound-api'}))
+
+    def test_call_flow_presents_the_caller_id_of_a_device(self):
+        agent = self._softphone_user()
+        self.env['connect.voicetel.outgoing_callerid'].search([]).is_default = False
+        self.env['connect.voicetel.outgoing_callerid'].create({
+            'friendly_name': 'Default', 'number': OURS,
+            'callerid_type': 'number', 'is_default': True})
+        flow = self.env['connect.voicetel.callflow'].create({
+            'name': 'Ring', 'ring_users': agent.ids})
+        self.assertIn('callerId="%s"' % OURS, str(flow.render(
+            {'Caller': 'vtsoftphone', 'Direction': 'inbound'})))
 
     def test_price_error_does_not_stop_the_batch(self):
         self.settings.set_param('voicetel_fetch_call_prices', True)
@@ -236,12 +262,28 @@ class TestLedgerEvents(VoiceTelTestCommon):
             self.assertEqual(self._receive('SMfrom%s' % contact.id).partner, contact)
             self.messages.search([('message_sid', '=', 'SMnew')]).unlink()
 
+    def test_text_from_a_document_belongs_to_its_contact(self):
+        self.env['connect.voicetel.outgoing_callerid'].create({
+            'friendly_name': 'Default', 'number': OURS,
+            'callerid_type': 'number', 'is_default': True})
+        contacts = self.env['res.partner'].create([
+            {'name': name, 'phone': THEIRS} for name in ('First', 'Second')])
+        for contact in contacts:
+            # Any readable record with a contact will do.
+            document = new_test_user(self.env, login='vtdoc%s' % contact.id)
+            document.partner_id = contact
+            self._send(document)
+            message = self.messages.search([('message_sid', '=', 'SMnew')])
+            self.assertEqual(message.partner, contact)
+            message.unlink()
+
     def test_note_keeps_links_and_media_intact(self):
         message = self._receive(
             'SMlinks', Body='See https://x.test/?a=1', MediaUrl0='https://media.test/1.png',
             MediaContentType0='image/png', NumMedia='1')
         note = str(self.env['mail.message'].search([('connect_message', '=', message.id)]).body)
         self.assertIn('src="https://media.test/1.png"', note)
+        self.assertNotIn('#58;', note)
         self.assertIn('href="https://x.test/?a=1"', note)
 
     def test_repeated_inbound_delivery_is_stored_once(self):

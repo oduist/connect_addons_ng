@@ -39,10 +39,16 @@ class Channel(models.Model):
         """VoiceML webhook adapter: map the Twilio-shaped params and delegate to core."""
         debug(self, 'On channel status: %s' % json.dumps(params, indent=2))
         generic = self._map_voicetel_params(params)
-        for party in ('caller', 'called'):
-            user = self.env['connect.user']._voicetel_user_by_username(generic[party])
-            if user:
-                generic[party + '_pbx_user_id'] = user.id
+        # A device calls with its username, and a leg to a device can name it as
+        # called. The other party is a number: 101 is an extension there.
+        outbound = str(generic['technical_direction'] or '').startswith('outbound')
+        party = 'called' if outbound else 'caller'
+        user = self.env['connect.user']._voicetel_user_by_username(generic[party])
+        if user:
+            generic[party + '_pbx_user_id'] = user.id
+            if user.voicetel_uri:
+                # The ledger shows no number for a bare username.
+                generic[party] = 'sip:{}'.format(user.voicetel_uri)
         return self.process_channel_event(generic)
 
     def _strip_exten_plus(self, number):
