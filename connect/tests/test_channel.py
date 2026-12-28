@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from odoo.tests import tagged
 
 from .common import ConnectTestCommon
@@ -217,6 +219,55 @@ class TestChannel(ConnectTestCommon):
             'status': 'ringing',
         })
         self.assertEqual(ch.called, '+15559998888')
+
+    def test_sparse_event_keeps_reported_values(self):
+        ch = self._create_channel('sparse', to='+15552222222', duration=12, call_type='whatsapp')
+        self.env['connect.channel'].process_channel_event(
+            {'sid': 'sparse', 'status': 'in-progress', 'caller': None, 'duration': None})
+        self.assertEqual(ch.status, 'in-progress')
+        self.assertEqual((ch.caller, ch.called, ch.to), ('+15551111111', '+15552222222', '+15552222222'))
+        self.assertEqual((ch.technical_direction, ch.duration, ch.call_type), ('inbound', 12, 'whatsapp'))
+
+    def test_late_progress_does_not_reopen_an_ended_leg(self):
+        ch = self._create_channel('late-progress', status='completed', duration=30)
+        channels = self.env['connect.channel']
+        channels.process_channel_event({'sid': 'late-progress', 'status': 'ringing', 'duration': 0})
+        self.assertEqual((ch.status, ch.duration), ('completed', 30))
+        channels.process_channel_event({'sid': 'late-progress', 'status': 'busy', 'duration': 0})
+        self.assertEqual((ch.status, ch.duration), ('busy', 0))
+        channels.process_channel_event({'sid': 'late-progress', 'duration': 5})
+        self.assertEqual((ch.status, ch.duration), ('busy', 5))
+
+    def test_late_progress_does_not_register_the_call_again(self):
+        channels = self.env['connect.channel']
+        calls = self.env['connect.call']
+        with self.mock_connect_reload_view(), \
+                patch.object(type(calls), 'register_call', autospec=True) as register:
+            for status in ('ringing', 'no-answer', 'ringing'):
+                leg = channels.process_channel_event({
+                    'sid': 'late-register', 'status': status, 'caller': '+15551111111',
+                    'called': '+15552222222', 'technical_direction': 'inbound'})
+                calls.process_call_event(leg)
+        self.assertEqual(register.call_count, 1)
+        self.assertEqual(leg.call.status, 'no-answer')
+
+    def test_late_parent_sid_links_once_the_parent_arrives(self):
+        channels = self.env['connect.channel']
+        child = channels.process_channel_event({'sid': 'late-link', 'status': 'initiated'})
+        channels.process_channel_event(
+            {'sid': 'late-link', 'status': 'ringing', 'parent_sid': 'late-link-root'})
+        self.assertEqual(child.parent_sid, 'late-link-root')
+        parent = channels.process_channel_event({'sid': 'late-link-root', 'status': 'ringing'})
+        channels.process_channel_event({'sid': 'late-link', 'status': 'in-progress'})
+        self.assertEqual(child.parent_channel, parent)
+
+    def test_softphone_controls_use_the_oldest_duplicate(self):
+        first = self._create_channel('duplicate-control')
+        self._create_channel('duplicate-control')
+        found = self.env['connect.channel'].with_user(self.admin_user)
+        with patch.object(type(found), '_check_softphone_recording_access', return_value=True):
+            self.assertEqual(
+                found._softphone_recording_channel({'channel_sid': 'duplicate-control'}), first)
 
     # --- process_channel_event: a WhatsApp leg is never downgraded ---
     # Click-to-call knows the call is WhatsApp and marks the leg it
