@@ -1,8 +1,4 @@
-import logging
-
 from odoo import models
-
-_logger = logging.getLogger(__name__)
 
 
 class AccountMove(models.Model):
@@ -11,41 +7,58 @@ class AccountMove(models.Model):
     def _post(self, soft=True):
         res = super()._post(soft=soft)
         if self.env["connect.hindsight.mixin"]._memory_enabled():
-            try:  # capture must never break posting (ADR-009)
-                res.filtered(lambda move: move.state == "posted")._memory_sale_capture_posted()
-            except Exception:
-                _logger.exception("memory_sale: invoice post capture failed")
+            with self.env["connect.hindsight.sale.mixin"]._memory_sale_guard("invoice post"):
+                # Sudo: the author may not read everything an event describes.
+                res.sudo().filtered(
+                    lambda move: move.state == "posted")._memory_sale_capture_posted()
         return res
 
     def _memory_sale_capture_posted(self):
         mixin = self.env["connect.hindsight.sale.mixin"]
         for move in self:
-            if move.move_type not in ("out_invoice", "out_refund", "in_invoice", "in_refund"):
+            label = mixin._memory_sale_document_label(move)
+            if not label:
                 continue
             partner = move.partner_id
             if not mixin._memory_sale_should_capture(partner):
                 continue
             role = "vendor" if move.move_type.startswith("in_") else "customer"
-            is_refund = "refund" in move.move_type
-            label = "Credit Note / Refund" if is_refund else "Invoice"
             due = move.invoice_date_due.isoformat() if move.invoice_date_due else None
-            text = "%s %s posted for %s: %g %s due %s." % (
+            # The label tells the direction. The signed amount is negative for
+            # vendor bills and customer credit notes.
+            text = "%s %s posted for %s: %s due %s." % (
                 label, move.name or "", partner.display_name,
-                move.amount_total_signed, move.company_id.currency_id.name,
+                mixin._memory_sale_format_amount(
+                    abs(move.amount_total_signed), move.company_id.currency_id),
                 due or "-")
             tags = mixin._memory_sale_base_tags("account", role, partner.commercial_partner_id.id) \
                 + ["move_type:%s" % move.move_type,
                    "via:account.move", "res:account.move-%s" % move.id]
+            dedup_key = "account.move-%s@posted" % move.id
             envelope = mixin._memory_sale_build(
                 domain="account", kind="lifecycle",
                 scope=mixin._memory_sale_scope(move, partner),
                 source=mixin._memory_sale_source(move),
                 text=text, tags=tags, sensitivity="financial",
-                dedup_key="account.move-%s@posted" % move.id,
+                dedup_key=dedup_key,
                 data={"move_type": move.move_type,
                       "amount_total": move.amount_total,
                       "amount_total_signed": move.amount_total_signed,
                       "company_currency": move.company_id.currency_id.name,
                       "invoice_date_due": due,
                       "payment_state": move.payment_state})
+            envelope["content_hash"] = mixin._memory_sale_repost_hash(dedup_key, text)
             self.env["connect.hindsight.mixin"]._memory_emit(envelope)
+
+    def _memory_sale_digest_invoices(self):
+        """Invoices the customer paid. Refunds and reversed invoices say
+        nothing about payment behavior."""
+        return self.filtered(
+            lambda move: move.move_type == "out_invoice"
+            and move.payment_state != "reversed")
+
+    def _memory_sale_paid_dates(self):
+        self.ensure_one()
+        dates = self._get_reconciled_payments().mapped("date")
+        dates += self._get_reconciled_statement_lines().mapped("date")
+        return dates
