@@ -33,7 +33,7 @@ Open **Connect → FreeSWITCH → Configuration → Settings → Pipecat AI**.
 
 1. Set **Pipecat Sidecar URL** to its externally reachable base URL, for
    example `wss://voice.example.com`. Do not append `/ws`.
-2. Generate a URL-safe token of at least 24 characters and enter it as the
+2. Generate a URL-safe token of 24 to 82 characters and enter it as the
    Pipecat service token.
 3. Set exactly the same value as `PIPECAT_SERVICE_TOKEN` in the sidecar.
 4. Set `ODOO_URL` in the sidecar to Odoo's HTTPS base URL.
@@ -88,7 +88,8 @@ dominate the result.
 
 Upgrade the Odoo module and the worker together. The maximum duration also
 limits how long the caller can stay parked if the sidecar is unavailable.
-A successful transfer ends that timer. The worker retries delivery while
-waiting for the human call to finish for up to about two hours. Avoid
+A successful transfer ends that timer. The worker retries delivery of the
+transcript and summary for up to about two hours, for example while a human
+call is still running or Odoo restarts. Avoid
 restarting it during that period if results are still pending. The call
 keeps the transcript even when no audio recording is available.
